@@ -36,6 +36,8 @@ export const GetSessionResponse = zod.object({
     managerId: zod.string().nullish(),
     status: zod.enum(["active", "disabled"]),
     lastLoginAt: zod.string().nullish(),
+    lastSeenAt: zod.string().nullish(),
+    isOnline: zod.boolean(),
     ptoBalanceHours: zod.number(),
   }),
   permissions: zod.array(zod.string()),
@@ -58,6 +60,8 @@ export const GetSessionResponse = zod.object({
       managerId: zod.string().nullish(),
       status: zod.enum(["active", "disabled"]),
       lastLoginAt: zod.string().nullish(),
+      lastSeenAt: zod.string().nullish(),
+      isOnline: zod.boolean(),
       ptoBalanceHours: zod.number(),
     }),
   ),
@@ -1075,6 +1079,8 @@ export const ListUsersResponseItem = zod.object({
   managerId: zod.string().nullish(),
   status: zod.enum(["active", "disabled"]),
   lastLoginAt: zod.string().nullish(),
+  lastSeenAt: zod.string().nullish(),
+  isOnline: zod.boolean(),
   ptoBalanceHours: zod.number(),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
@@ -1096,6 +1102,7 @@ export const CreateUserBody = zod.object({
     "read_only",
   ]),
   department: zod.string(),
+  phone: zod.string().optional(),
 });
 
 /**
@@ -1107,6 +1114,7 @@ export const UpdateUserParams = zod.object({
 
 export const UpdateUserBody = zod.object({
   name: zod.string().optional(),
+  email: zod.string().optional(),
   role: zod
     .enum([
       "super_admin",
@@ -1121,6 +1129,7 @@ export const UpdateUserBody = zod.object({
     .optional(),
   department: zod.string().optional(),
   status: zod.enum(["active", "disabled"]).optional(),
+  phone: zod.string().optional(),
 });
 
 export const UpdateUserResponse = zod.object({
@@ -1141,7 +1150,16 @@ export const UpdateUserResponse = zod.object({
   managerId: zod.string().nullish(),
   status: zod.enum(["active", "disabled"]),
   lastLoginAt: zod.string().nullish(),
+  lastSeenAt: zod.string().nullish(),
+  isOnline: zod.boolean(),
   ptoBalanceHours: zod.number(),
+});
+
+/**
+ * @summary Delete portal user (super_admin only)
+ */
+export const DeleteUserParams = zod.object({
+  id: zod.coerce.string(),
 });
 
 /**

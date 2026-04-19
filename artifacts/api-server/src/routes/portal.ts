@@ -16,6 +16,8 @@ type PortalUser = {
   managerId?: string | null;
   status: string;
   lastLoginAt?: string | null;
+  lastSeenAt?: string | null;
+  isOnline: boolean;
   ptoBalanceHours: number;
 };
 type AuthedRequest = Request & { portalUser?: PortalUser; permissions?: string[] };
@@ -53,6 +55,8 @@ function dateOnly() {
 }
 
 function userRow(row: any): PortalUser {
+  const lastSeenAt = iso(row.last_seen_at);
+  const isOnline = lastSeenAt ? (Date.now() - new Date(lastSeenAt).getTime()) < 5 * 60 * 1000 : false;
   return {
     id: row.id,
     clerkId: row.clerk_id ?? null,
@@ -63,6 +67,8 @@ function userRow(row: any): PortalUser {
     managerId: row.manager_id ?? null,
     status: row.status,
     lastLoginAt: iso(row.last_login_at),
+    lastSeenAt,
+    isOnline,
     ptoBalanceHours: Number(row.pto_balance_hours ?? 0),
   };
 }
@@ -163,6 +169,7 @@ async function audit(actorId: string, action: string, entityType: string, entity
 
 async function seed() {
   if (seeded) return;
+  await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
   const existing = await pool.query("select count(*)::int as count from portal_users");
   if (existing.rows[0]?.count > 0) {
     seeded = true;
@@ -345,6 +352,7 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
 
   req.portalUser = user;
   req.permissions = rolePermissions[user.role] ?? [];
+  pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]).catch(() => {});
   next();
 }
 
@@ -1006,20 +1014,37 @@ router.get("/admin/users", requirePermission("manage_users"), async (_req, res) 
 });
 
 router.post("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can create users" }); return; }
   const body = api.CreateUserBody.parse(req.body);
   const userId = id("u");
   await pool.query("insert into portal_users (id,name,email,role,department,status,pto_balance_hours) values ($1,$2,$3,$4,$5,'active',80)", [userId, body.name, body.email, body.role, body.department]);
   await audit(req.portalUser!.id, "user_create", "user", userId, `${req.portalUser!.name} created user ${body.name}`);
-  res.status(201).json(api.ListUsersResponseItem.parse({ id: userId, name: body.name, email: body.email, role: body.role, department: body.department, managerId: null, status: "active", lastLoginAt: null, ptoBalanceHours: 80 }));
+  const created = await pool.query("select * from portal_users where id = $1", [userId]);
+  res.status(201).json(api.CreateUserResponse.parse(userRow(created.rows[0])));
 });
 
 router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can edit users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
   const body = api.UpdateUserBody.parse(req.body);
-  const result = await pool.query("update portal_users set name = coalesce($1,name), role = coalesce($2,role), department = coalesce($3,department), status = coalesce($4,status), updated_at = now() where id = $5 returning *", [body.name ?? null, body.role ?? null, body.department ?? null, body.status ?? null, params.id]);
+  const result = await pool.query(
+    "update portal_users set name = coalesce($1,name), email = coalesce($2,email), role = coalesce($3,role), department = coalesce($4,department), status = coalesce($5,status), updated_at = now() where id = $6 returning *",
+    [body.name ?? null, body.email ?? null, body.role ?? null, body.department ?? null, body.status ?? null, params.id],
+  );
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
   await audit(req.portalUser!.id, "user_update", "user", params.id, `${req.portalUser!.name} updated user ${params.id}`, body);
   res.json(api.UpdateUserResponse.parse(userRow(result.rows[0])));
+});
+
+router.delete("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can delete users" }); return; }
+  const params = api.UpdateUserParams.parse(req.params);
+  if (params.id === req.portalUser!.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
+  const existing = await pool.query("select id, name from portal_users where id = $1", [params.id]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  await pool.query("delete from portal_users where id = $1", [params.id]);
+  await audit(req.portalUser!.id, "user_delete", "user", params.id, `${req.portalUser!.name} deleted user ${existing.rows[0].name}`);
+  res.status(204).end();
 });
 
 router.get("/branding", async (_req, res) => {

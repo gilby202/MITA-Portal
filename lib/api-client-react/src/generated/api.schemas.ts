@@ -174,6 +174,8 @@ export interface PortalUser {
   managerId?: string | null;
   status: PortalUserStatus;
   lastLoginAt?: string | null;
+  lastSeenAt?: string | null;
+  isOnline: boolean;
   ptoBalanceHours: number;
 }
 
@@ -557,6 +559,7 @@ export interface UserInput {
   email: string;
   role: UserRole;
   department: string;
+  phone?: string;
 }
 
 export type UserUpdateInputStatus =
@@ -569,9 +572,11 @@ export const UserUpdateInputStatus = {
 
 export interface UserUpdateInput {
   name?: string;
+  email?: string;
   role?: UserRole;
   department?: string;
   status?: UserUpdateInputStatus;
+  phone?: string;
 }
 
 export interface SearchResult {

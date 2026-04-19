@@ -12,4 +12,5 @@ export interface UserInput {
   email: string;
   role: UserRole;
   department: string;
+  phone?: string;
 }

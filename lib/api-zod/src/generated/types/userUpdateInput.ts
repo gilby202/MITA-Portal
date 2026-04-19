@@ -10,7 +10,9 @@ import type { UserUpdateInputStatus } from "./userUpdateInputStatus";
 
 export interface UserUpdateInput {
   name?: string;
+  email?: string;
   role?: UserRole;
   department?: string;
   status?: UserUpdateInputStatus;
+  phone?: string;
 }

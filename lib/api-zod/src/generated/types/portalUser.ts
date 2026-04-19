@@ -17,5 +17,7 @@ export interface PortalUser {
   managerId?: string | null;
   status: PortalUserStatus;
   lastLoginAt?: string | null;
+  lastSeenAt?: string | null;
+  isOnline: boolean;
   ptoBalanceHours: number;
 }

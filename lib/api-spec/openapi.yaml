@@ -638,6 +638,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalUser"
+    delete:
+      operationId: deleteUser
+      tags: [portal]
+      summary: Delete portal user (super_admin only)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /time-clock/settings:
     get:
       operationId: getTimeClockSettings
@@ -1101,8 +1110,10 @@ components:
         managerId: { type: string, nullable: true }
         status: { type: string, enum: [active, disabled] }
         lastLoginAt: { type: string, nullable: true }
+        lastSeenAt: { type: string, nullable: true }
+        isOnline: { type: boolean }
         ptoBalanceHours: { type: number }
-      required: [id, name, email, role, department, status, ptoBalanceHours]
+      required: [id, name, email, role, department, status, ptoBalanceHours, isOnline]
     SessionResponse:
       type: object
       properties:
@@ -1543,15 +1554,18 @@ components:
         role:
           $ref: "#/components/schemas/UserRole"
         department: { type: string }
+        phone: { type: string }
       required: [name, email, role, department]
     UserUpdateInput:
       type: object
       properties:
         name: { type: string }
+        email: { type: string }
         role:
           $ref: "#/components/schemas/UserRole"
         department: { type: string }
         status: { type: string, enum: [active, disabled] }
+        phone: { type: string }
     SearchResult:
       type: object
       properties:
