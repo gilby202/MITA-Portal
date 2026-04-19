@@ -335,14 +335,18 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     user = result.rows[0] ? userRow(result.rows[0]) : null;
   }
 
+  let freshClerkAuth = false;
+
   if (!user && auth?.userId) {
     const result = await pool.query("select * from portal_users where clerk_id = $1 and status = 'active'", [auth.userId]);
-    if (result.rows[0]) user = userRow(result.rows[0]);
+    if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
   }
 
-  if (!user && process.env.NODE_ENV !== "production") {
+  // Dev fallback: if no Clerk match in development, use super admin so developers
+  // can work without a matching Clerk account. Never applies in production.
+  if (!user && !demoId && process.env.NODE_ENV !== "production") {
     const result = await pool.query("select * from portal_users where id = 'u-super'");
-    user = userRow(result.rows[0]);
+    if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
   }
 
   if (!user) {
@@ -350,12 +354,16 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     return;
   }
 
-  const settings = await getCachedSettings();
-  const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
-  const lastSeen = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : null;
-  if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
-    res.status(401).json({ message: "Session expired due to inactivity. Please sign in again." });
-    return;
+  // Inactivity timeout only applies to ongoing demo sessions, not fresh Clerk sign-ins.
+  // A valid Clerk token means the user just actively authenticated — that resets the timer.
+  if (!freshClerkAuth) {
+    const settings = await getCachedSettings();
+    const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
+    const lastSeen = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : null;
+    if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
+      res.status(401).json({ message: "Session expired due to inactivity. Please sign in again." });
+      return;
+    }
   }
 
   req.portalUser = user;
