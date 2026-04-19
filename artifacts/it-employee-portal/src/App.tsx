@@ -168,6 +168,12 @@ function ClerkQueryClientCacheInvalidator() {
         queryClient.clear();
       }
       prevUserIdRef.current = userId;
+      // When a real Clerk user is signed in, clear any stale demo user ID from
+      // localStorage. A stale demo ID causes the API to receive an invalid
+      // X-Demo-User-Id header which blocks the dev fallback and returns 401.
+      if (userId) {
+        window.localStorage.removeItem("portalDemoUserId");
+      }
     });
     return unsubscribe;
   }, [addListener, queryClient]);

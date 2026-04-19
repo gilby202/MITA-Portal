@@ -353,9 +353,11 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
   }
 
-  // Dev fallback: if no Clerk match in development, use super admin so developers
-  // can work without a matching Clerk account. Never applies in production.
-  if (!user && !demoId && process.env.NODE_ENV !== "production") {
+  // Dev fallback: if no user resolved by any means in development, fall back to the
+  // super admin demo account. This ensures developers can always access the app
+  // regardless of Clerk account linking or stale localStorage demo IDs.
+  // Never applies in production.
+  if (!user && process.env.NODE_ENV !== "production") {
     const result = await pool.query("select * from portal_users where id = 'u-super'");
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
   }
