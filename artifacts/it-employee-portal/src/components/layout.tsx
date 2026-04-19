@@ -19,14 +19,15 @@ import {
   LogOut,
   X
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
-import { getGetSessionQueryKey, useGetBranding, useGetSession } from "@workspace/api-client-react";
+import { getGetSessionQueryKey, useGetBranding, useGetSession, setUnauthorizedHandler } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
+import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,6 +66,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { signOut } = useClerk();
   const { data: session } = useGetSession();
   const { data: branding } = useGetBranding();
+
+  useInactivityLogout();
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      signOut(() => setLocation("/"));
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [signOut, setLocation]);
 
   const handleSignOut = () => {
     signOut(() => setLocation("/"));

@@ -1173,6 +1173,7 @@ export const GetTimeClockSettingsResponse = zod.object({
   bannerEnabled: zod.boolean(),
   bannerText: zod.string(),
   promptText: zod.string(),
+  sessionTimeoutMinutes: zod.number(),
 });
 
 /**
@@ -1186,6 +1187,7 @@ export const UpdateTimeClockSettingsBody = zod.object({
   bannerEnabled: zod.boolean(),
   bannerText: zod.string(),
   promptText: zod.string(),
+  sessionTimeoutMinutes: zod.number(),
 });
 
 export const UpdateTimeClockSettingsResponse = zod.object({
@@ -1196,6 +1198,7 @@ export const UpdateTimeClockSettingsResponse = zod.object({
   bannerEnabled: zod.boolean(),
   bannerText: zod.string(),
   promptText: zod.string(),
+  sessionTimeoutMinutes: zod.number(),
 });
 
 /**

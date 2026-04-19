@@ -54,6 +54,12 @@ export function TimeClockSettingsCard() {
             <Input type="number" min={5} value={s.responseSeconds} onChange={(e) => setS({ ...s, responseSeconds: Number(e.target.value) })} data-testid="input-response" />
           </div>
         </div>
+        <hr />
+        <div>
+          <Label>Session inactivity timeout (minutes)</Label>
+          <p className="text-xs text-muted-foreground mb-1.5">Users with no activity for this duration will be automatically signed out. Also controls the "online" indicator in the user directory.</p>
+          <Input type="number" min={5} max={480} className="w-40" value={s.sessionTimeoutMinutes} onChange={(e) => setS({ ...s, sessionTimeoutMinutes: Number(e.target.value) })} data-testid="input-session-timeout" />
+        </div>
         <div className="flex items-center justify-between">
           <div>
             <Label>Auto clock-out on failed check</Label>

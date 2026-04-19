@@ -34,6 +34,7 @@ export interface TimeClockSettings {
   bannerEnabled: boolean;
   bannerText: string;
   promptText: string;
+  sessionTimeoutMinutes: number;
 }
 
 export interface UserSchedule {

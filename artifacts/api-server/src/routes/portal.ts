@@ -54,9 +54,9 @@ function dateOnly() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function userRow(row: any): PortalUser {
+function userRow(row: any, timeoutMinutes = 5): PortalUser {
   const lastSeenAt = iso(row.last_seen_at);
-  const isOnline = lastSeenAt ? (Date.now() - new Date(lastSeenAt).getTime()) < 5 * 60 * 1000 : false;
+  const isOnline = lastSeenAt ? (Date.now() - new Date(lastSeenAt).getTime()) < timeoutMinutes * 60 * 1000 : false;
   return {
     id: row.id,
     clerkId: row.clerk_id ?? null,
@@ -350,6 +350,14 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     return;
   }
 
+  const settings = await getCachedSettings();
+  const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
+  const lastSeen = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : null;
+  if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
+    res.status(401).json({ message: "Session expired due to inactivity. Please sign in again." });
+    return;
+  }
+
   req.portalUser = user;
   req.permissions = rolePermissions[user.role] ?? [];
   pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]).catch(() => {});
@@ -541,6 +549,7 @@ const DEFAULT_TIME_CLOCK_SETTINGS = {
   bannerEnabled: true,
   bannerText: "You are scheduled to be working right now. Please clock in.",
   promptText: "Are you still working? Please confirm you're active.",
+  sessionTimeoutMinutes: 30,
 };
 
 async function getTimeClockSettings() {
@@ -548,6 +557,15 @@ async function getTimeClockSettings() {
   const stored = result.rows[0]?.value ?? {};
   return { ...DEFAULT_TIME_CLOCK_SETTINGS, ...stored };
 }
+
+let _settingsCache: { value: Awaited<ReturnType<typeof getTimeClockSettings>>; at: number } | null = null;
+async function getCachedSettings() {
+  if (!_settingsCache || Date.now() - _settingsCache.at > 60_000) {
+    _settingsCache = { value: await getTimeClockSettings(), at: Date.now() };
+  }
+  return _settingsCache.value;
+}
+function invalidateSettingsCache() { _settingsCache = null; }
 
 router.get("/time-clock/settings", async (_req, res) => {
   res.json(api.GetTimeClockSettingsResponse.parse(await getTimeClockSettings()));
@@ -560,6 +578,7 @@ router.put("/time-clock/settings", async (req: AuthedRequest, res) => {
     "insert into system_settings (key, value, updated_at) values ('time_clock', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
     [body],
   );
+  invalidateSettingsCache();
   await audit(req.portalUser!.id, "settings_update", "settings", "time_clock", `${req.portalUser!.name} updated time clock settings`);
   res.json(api.UpdateTimeClockSettingsResponse.parse(body));
 });
@@ -1010,7 +1029,9 @@ router.get("/reports/overview", requirePermission("reporting"), async (_req, res
 
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
   const result = await pool.query("select * from portal_users order by department, name");
-  res.json(api.ListUsersResponse.parse(result.rows.map(userRow)));
+  const settings = await getCachedSettings();
+  const timeoutMinutes = settings.sessionTimeoutMinutes ?? 30;
+  res.json(api.ListUsersResponse.parse(result.rows.map((row) => userRow(row, timeoutMinutes))));
 });
 
 router.post("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {

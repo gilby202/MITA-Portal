@@ -4,6 +4,7 @@ import {
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
+  useGetTimeClockSettings,
   getListUsersQueryKey,
   type PortalUser,
   UserRole,
@@ -52,10 +53,10 @@ function RoleBadge({ role }: { role: string }) {
   );
 }
 
-function OnlineDot({ isOnline }: { isOnline: boolean }) {
+function OnlineDot({ isOnline, timeoutMinutes = 30 }: { isOnline: boolean; timeoutMinutes?: number }) {
   return (
     <span
-      title={isOnline ? "Online (active in last 5 min)" : "Offline"}
+      title={isOnline ? `Online (active within last ${timeoutMinutes} min)` : `Offline (no activity in ${timeoutMinutes}+ min)`}
       className={`inline-block w-2.5 h-2.5 rounded-full border-2 border-white flex-shrink-0 ${isOnline ? "bg-green-500" : "bg-gray-300"}`}
     />
   );
@@ -75,6 +76,8 @@ const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "",
 
 export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const { data: users = [], isLoading } = useListUsers();
+  const { data: settings } = useGetTimeClockSettings();
+  const timeoutMinutes = settings?.sessionTimeoutMinutes ?? 30;
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
@@ -215,7 +218,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                       {u.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
                     </div>
                     <span className="absolute -bottom-0.5 -right-0.5">
-                      <OnlineDot isOnline={u.isOnline} />
+                      <OnlineDot isOnline={u.isOnline} timeoutMinutes={timeoutMinutes} />
                     </span>
                   </div>
 

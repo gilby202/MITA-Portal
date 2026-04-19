@@ -922,7 +922,9 @@ components:
           type: string
         promptText:
           type: string
-      required: [activityChecksEnabled, intervalMinutes, responseSeconds, autoClockOutOnFail, bannerEnabled, bannerText, promptText]
+        sessionTimeoutMinutes:
+          type: integer
+      required: [activityChecksEnabled, intervalMinutes, responseSeconds, autoClockOutOnFail, bannerEnabled, bannerText, promptText, sessionTimeoutMinutes]
     UserSchedule:
       type: object
       properties:
