@@ -8,9 +8,1151 @@
 import * as zod from "zod";
 
 /**
- * Returns server health status
  * @summary Health check
  */
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary Current signed-in portal session
+ */
+export const GetSessionResponse = zod.object({
+  user: zod.object({
+    id: zod.string(),
+    name: zod.string(),
+    email: zod.string(),
+    role: zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+    department: zod.string(),
+    managerId: zod.string().nullish(),
+    status: zod.enum(["active", "disabled"]),
+    lastLoginAt: zod.string().nullish(),
+    ptoBalanceHours: zod.number(),
+  }),
+  permissions: zod.array(zod.string()),
+  demoAccounts: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      email: zod.string(),
+      role: zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+      department: zod.string(),
+      managerId: zod.string().nullish(),
+      status: zod.enum(["active", "disabled"]),
+      lastLoginAt: zod.string().nullish(),
+      ptoBalanceHours: zod.number(),
+    }),
+  ),
+});
+
+/**
+ * @summary Personalized employee dashboard
+ */
+export const GetDashboardQueryParams = zod.object({
+  role: zod
+    .enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ])
+    .optional(),
+});
+
+export const GetDashboardResponse = zod.object({
+  metrics: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  clock: zod.object({
+    isClockedIn: zod.boolean(),
+    activeEntryId: zod.string().nullable(),
+    clockedInAt: zod.string().nullable(),
+    todayHours: zod.number(),
+    weekHours: zod.number(),
+  }),
+  myTickets: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string(),
+      clientId: zod.string(),
+      clientName: zod.string(),
+      category: zod.string(),
+      priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+      status: zod.enum([
+        "New",
+        "Open",
+        "In Progress",
+        "Waiting on Client",
+        "Waiting on Vendor",
+        "Resolved",
+        "Closed",
+      ]),
+      assignedToId: zod.string().nullish(),
+      assignedToName: zod.string().nullish(),
+      createdByName: zod.string(),
+      dueDate: zod.string(),
+      updatedAt: zod.string(),
+    }),
+  ),
+  myTasks: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string(),
+      assignedToId: zod.string().nullish(),
+      assignedToName: zod.string().nullish(),
+      assignedRole: zod
+        .enum([
+          "super_admin",
+          "admin",
+          "manager",
+          "technician",
+          "dispatcher",
+          "sales",
+          "billing",
+          "read_only",
+        ])
+        .optional(),
+      clientId: zod.string().nullish(),
+      clientName: zod.string().nullish(),
+      ticketId: zod.string().nullish(),
+      dueDate: zod.string(),
+      priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+      status: zod.enum([
+        "Pending",
+        "In Progress",
+        "Waiting",
+        "Completed",
+        "Cancelled",
+      ]),
+      recurring: zod.boolean(),
+      notes: zod.string(),
+    }),
+  ),
+  announcements: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string(),
+      body: zod.string(),
+      pinned: zod.boolean(),
+      targetRoles: zod.array(
+        zod.enum([
+          "super_admin",
+          "admin",
+          "manager",
+          "technician",
+          "dispatcher",
+          "sales",
+          "billing",
+          "read_only",
+        ]),
+      ),
+      publishedByName: zod.string(),
+      publishedAt: zod.string(),
+      read: zod.boolean(),
+    }),
+  ),
+  notifications: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string(),
+      body: zod.string(),
+      type: zod.string(),
+      read: zod.boolean(),
+      createdAt: zod.string(),
+    }),
+  ),
+  checklist: zod.object({
+    id: zod.string(),
+    role: zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+    date: zod.string(),
+    completionPercent: zod.number(),
+    items: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        completed: zod.boolean(),
+        notes: zod.string(),
+      }),
+    ),
+  }),
+  teamActivity: zod.array(
+    zod.object({
+      id: zod.string(),
+      actorId: zod.string(),
+      actorName: zod.string(),
+      action: zod.string(),
+      entityType: zod.string(),
+      entityId: zod.string(),
+      summary: zod.string(),
+      createdAt: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Current time clock status
+ */
+export const GetTimeClockStatusResponse = zod.object({
+  isClockedIn: zod.boolean(),
+  activeEntryId: zod.string().nullable(),
+  clockedInAt: zod.string().nullable(),
+  todayHours: zod.number(),
+  weekHours: zod.number(),
+});
+
+/**
+ * @summary Clock in
+ */
+export const ClockInBody = zod.object({
+  note: zod.string().optional(),
+});
+
+export const ClockInResponse = zod.object({
+  isClockedIn: zod.boolean(),
+  activeEntryId: zod.string().nullable(),
+  clockedInAt: zod.string().nullable(),
+  todayHours: zod.number(),
+  weekHours: zod.number(),
+});
+
+/**
+ * @summary Clock out
+ */
+export const ClockOutBody = zod.object({
+  note: zod.string().optional(),
+});
+
+export const ClockOutResponse = zod.object({
+  isClockedIn: zod.boolean(),
+  activeEntryId: zod.string().nullable(),
+  clockedInAt: zod.string().nullable(),
+  todayHours: zod.number(),
+  weekHours: zod.number(),
+});
+
+/**
+ * @summary Time entry history
+ */
+export const ListTimeEntriesResponseItem = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  clockInAt: zod.string(),
+  clockOutAt: zod.string().nullish(),
+  totalHours: zod.number(),
+  edited: zod.boolean(),
+  editReason: zod.string().nullish(),
+});
+export const ListTimeEntriesResponse = zod.array(ListTimeEntriesResponseItem);
+
+/**
+ * @summary Tickets list
+ */
+export const ListTicketsQueryParams = zod.object({
+  view: zod
+    .enum(["all", "unassigned", "mine", "overdue", "highPriority", "recent"])
+    .optional(),
+});
+
+export const ListTicketsResponseItem = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  clientId: zod.string(),
+  clientName: zod.string(),
+  category: zod.string(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  status: zod.enum([
+    "New",
+    "Open",
+    "In Progress",
+    "Waiting on Client",
+    "Waiting on Vendor",
+    "Resolved",
+    "Closed",
+  ]),
+  assignedToId: zod.string().nullish(),
+  assignedToName: zod.string().nullish(),
+  createdByName: zod.string(),
+  dueDate: zod.string(),
+  updatedAt: zod.string(),
+});
+export const ListTicketsResponse = zod.array(ListTicketsResponseItem);
+
+/**
+ * @summary Create ticket
+ */
+export const CreateTicketBody = zod.object({
+  title: zod.string(),
+  clientId: zod.string(),
+  category: zod.string(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  status: zod.enum([
+    "New",
+    "Open",
+    "In Progress",
+    "Waiting on Client",
+    "Waiting on Vendor",
+    "Resolved",
+    "Closed",
+  ]),
+  assignedToId: zod.string().nullish(),
+  dueDate: zod.string(),
+  internalNotes: zod.string().optional(),
+});
+
+/**
+ * @summary Ticket detail
+ */
+export const GetTicketParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetTicketResponse = zod
+  .object({
+    id: zod.string(),
+    title: zod.string(),
+    clientId: zod.string(),
+    clientName: zod.string(),
+    category: zod.string(),
+    priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+    status: zod.enum([
+      "New",
+      "Open",
+      "In Progress",
+      "Waiting on Client",
+      "Waiting on Vendor",
+      "Resolved",
+      "Closed",
+    ]),
+    assignedToId: zod.string().nullish(),
+    assignedToName: zod.string().nullish(),
+    createdByName: zod.string(),
+    dueDate: zod.string(),
+    updatedAt: zod.string(),
+  })
+  .and(
+    zod.object({
+      internalNotes: zod.string(),
+      comments: zod.array(
+        zod.object({
+          id: zod.string(),
+          actorId: zod.string(),
+          actorName: zod.string(),
+          action: zod.string(),
+          entityType: zod.string(),
+          entityId: zod.string(),
+          summary: zod.string(),
+          createdAt: zod.string(),
+        }),
+      ),
+      history: zod.array(
+        zod.object({
+          id: zod.string(),
+          actorId: zod.string(),
+          actorName: zod.string(),
+          action: zod.string(),
+          entityType: zod.string(),
+          entityId: zod.string(),
+          summary: zod.string(),
+          createdAt: zod.string(),
+        }),
+      ),
+    }),
+  );
+
+/**
+ * @summary Update ticket
+ */
+export const UpdateTicketParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateTicketBody = zod.object({
+  title: zod.string().optional(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]).optional(),
+  status: zod
+    .enum([
+      "New",
+      "Open",
+      "In Progress",
+      "Waiting on Client",
+      "Waiting on Vendor",
+      "Resolved",
+      "Closed",
+    ])
+    .optional(),
+  assignedToId: zod.string().nullish(),
+  dueDate: zod.string().optional(),
+  internalNotes: zod.string().optional(),
+});
+
+export const UpdateTicketResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  clientId: zod.string(),
+  clientName: zod.string(),
+  category: zod.string(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  status: zod.enum([
+    "New",
+    "Open",
+    "In Progress",
+    "Waiting on Client",
+    "Waiting on Vendor",
+    "Resolved",
+    "Closed",
+  ]),
+  assignedToId: zod.string().nullish(),
+  assignedToName: zod.string().nullish(),
+  createdByName: zod.string(),
+  dueDate: zod.string(),
+  updatedAt: zod.string(),
+});
+
+/**
+ * @summary Add ticket comment
+ */
+export const AddTicketCommentParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const AddTicketCommentBody = zod.object({
+  body: zod.string(),
+});
+
+/**
+ * @summary Client list
+ */
+export const ListClientsResponseItem = zod.object({
+  id: zod.string(),
+  businessName: zod.string(),
+  mainContact: zod.string(),
+  phone: zod.string(),
+  email: zod.string(),
+  address: zod.string(),
+  tags: zod.array(zod.string()),
+  openTickets: zod.number(),
+  deviceCount: zod.number(),
+});
+export const ListClientsResponse = zod.array(ListClientsResponseItem);
+
+/**
+ * @summary Create client
+ */
+export const CreateClientBody = zod.object({
+  businessName: zod.string(),
+  mainContact: zod.string(),
+  phone: zod.string(),
+  email: zod.string(),
+  address: zod.string(),
+  tags: zod.array(zod.string()).optional(),
+});
+
+/**
+ * @summary Client detail
+ */
+export const GetClientParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetClientResponse = zod
+  .object({
+    id: zod.string(),
+    businessName: zod.string(),
+    mainContact: zod.string(),
+    phone: zod.string(),
+    email: zod.string(),
+    address: zod.string(),
+    tags: zod.array(zod.string()),
+    openTickets: zod.number(),
+    deviceCount: zod.number(),
+  })
+  .and(
+    zod.object({
+      locations: zod.array(zod.string()),
+      contacts: zod.array(zod.string()),
+      devices: zod.array(zod.string()),
+      notes: zod.array(
+        zod.object({
+          id: zod.string(),
+          clientId: zod.string(),
+          body: zod.string(),
+          visibility: zod.enum([
+            "general_internal",
+            "sales_only",
+            "management_only",
+            "admin_only",
+            "billing_only",
+          ]),
+          createdByName: zod.string(),
+          updatedAt: zod.string(),
+        }),
+      ),
+      tickets: zod.array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          clientId: zod.string(),
+          clientName: zod.string(),
+          category: zod.string(),
+          priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+          status: zod.enum([
+            "New",
+            "Open",
+            "In Progress",
+            "Waiting on Client",
+            "Waiting on Vendor",
+            "Resolved",
+            "Closed",
+          ]),
+          assignedToId: zod.string().nullish(),
+          assignedToName: zod.string().nullish(),
+          createdByName: zod.string(),
+          dueDate: zod.string(),
+          updatedAt: zod.string(),
+        }),
+      ),
+    }),
+  );
+
+/**
+ * @summary Add client note
+ */
+export const CreateClientNoteParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CreateClientNoteBody = zod.object({
+  body: zod.string(),
+  visibility: zod.enum([
+    "general_internal",
+    "sales_only",
+    "management_only",
+    "admin_only",
+    "billing_only",
+  ]),
+});
+
+/**
+ * @summary Secure client vault
+ */
+export const ListClientVaultItemsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListClientVaultItemsResponseItem = zod.object({
+  id: zod.string(),
+  clientId: zod.string(),
+  title: zod.string(),
+  type: zod.enum([
+    "password",
+    "network_note",
+    "configuration",
+    "file",
+    "site_doc",
+    "equipment",
+    "vendor_account",
+  ]),
+  visibility: zod.enum([
+    "general_internal",
+    "sales_only",
+    "management_only",
+    "admin_only",
+    "billing_only",
+  ]),
+  lastAccessedBy: zod.string().nullish(),
+  updatedAt: zod.string(),
+});
+export const ListClientVaultItemsResponse = zod.array(
+  ListClientVaultItemsResponseItem,
+);
+
+/**
+ * @summary Tasks list
+ */
+export const ListTasksQueryParams = zod.object({
+  view: zod.enum(["all", "mineToday", "overdue", "recurring"]).optional(),
+});
+
+export const ListTasksResponseItem = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  assignedToId: zod.string().nullish(),
+  assignedToName: zod.string().nullish(),
+  assignedRole: zod
+    .enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ])
+    .optional(),
+  clientId: zod.string().nullish(),
+  clientName: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  dueDate: zod.string(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  status: zod.enum([
+    "Pending",
+    "In Progress",
+    "Waiting",
+    "Completed",
+    "Cancelled",
+  ]),
+  recurring: zod.boolean(),
+  notes: zod.string(),
+});
+export const ListTasksResponse = zod.array(ListTasksResponseItem);
+
+/**
+ * @summary Create task
+ */
+export const CreateTaskBody = zod.object({
+  title: zod.string(),
+  assignedToId: zod.string().nullish(),
+  assignedRole: zod
+    .enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ])
+    .optional(),
+  clientId: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  dueDate: zod.string(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  status: zod.enum([
+    "Pending",
+    "In Progress",
+    "Waiting",
+    "Completed",
+    "Cancelled",
+  ]),
+  notes: zod.string().optional(),
+});
+
+/**
+ * @summary Update task
+ */
+export const UpdateTaskParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateTaskBody = zod.object({
+  title: zod.string().optional(),
+  assignedToId: zod.string().nullish(),
+  dueDate: zod.string().optional(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]).optional(),
+  status: zod
+    .enum(["Pending", "In Progress", "Waiting", "Completed", "Cancelled"])
+    .optional(),
+  notes: zod.string().optional(),
+});
+
+export const UpdateTaskResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  assignedToId: zod.string().nullish(),
+  assignedToName: zod.string().nullish(),
+  assignedRole: zod
+    .enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ])
+    .optional(),
+  clientId: zod.string().nullish(),
+  clientName: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  dueDate: zod.string(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  status: zod.enum([
+    "Pending",
+    "In Progress",
+    "Waiting",
+    "Completed",
+    "Cancelled",
+  ]),
+  recurring: zod.boolean(),
+  notes: zod.string(),
+});
+
+/**
+ * @summary Recurring task rules
+ */
+export const ListRecurringRulesResponseItem = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly", "quarterly"]),
+  assignmentType: zod.enum(["employee", "role", "team"]),
+  assignee: zod.string(),
+  nextRunAt: zod.string(),
+  active: zod.boolean(),
+});
+export const ListRecurringRulesResponse = zod.array(
+  ListRecurringRulesResponseItem,
+);
+
+/**
+ * @summary Announcements board
+ */
+export const ListAnnouncementsResponseItem = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  body: zod.string(),
+  pinned: zod.boolean(),
+  targetRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+  publishedByName: zod.string(),
+  publishedAt: zod.string(),
+  read: zod.boolean(),
+});
+export const ListAnnouncementsResponse = zod.array(
+  ListAnnouncementsResponseItem,
+);
+
+/**
+ * @summary Publish announcement
+ */
+export const CreateAnnouncementBody = zod.object({
+  title: zod.string(),
+  body: zod.string(),
+  pinned: zod.boolean(),
+  targetRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+});
+
+/**
+ * @summary SOP library
+ */
+export const ListSopsResponseItem = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  description: zod.string(),
+  category: zod.string(),
+  version: zod.string(),
+  ownerName: zod.string(),
+  lastUpdatedAt: zod.string(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+});
+export const ListSopsResponse = zod.array(ListSopsResponseItem);
+
+/**
+ * @summary Asset inventory
+ */
+export const ListAssetsResponseItem = zod.object({
+  id: zod.string(),
+  assetTag: zod.string(),
+  category: zod.string(),
+  assignedUserName: zod.string().nullish(),
+  assignedClientName: zod.string().nullish(),
+  serialNumber: zod.string(),
+  purchaseDate: zod.string(),
+  warrantyDate: zod.string(),
+  status: zod.string(),
+  location: zod.string(),
+  notes: zod.string(),
+});
+export const ListAssetsResponse = zod.array(ListAssetsResponseItem);
+
+/**
+ * @summary Create asset
+ */
+export const CreateAssetBody = zod.object({
+  assetTag: zod.string(),
+  category: zod.string(),
+  assignedUserId: zod.string().nullish(),
+  assignedClientId: zod.string().nullish(),
+  serialNumber: zod.string(),
+  purchaseDate: zod.string().optional(),
+  warrantyDate: zod.string().optional(),
+  status: zod.string(),
+  location: zod.string(),
+  notes: zod.string().optional(),
+});
+
+/**
+ * @summary Notification center
+ */
+export const ListNotificationsResponseItem = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  body: zod.string(),
+  type: zod.string(),
+  read: zod.boolean(),
+  createdAt: zod.string(),
+});
+export const ListNotificationsResponse = zod.array(
+  ListNotificationsResponseItem,
+);
+
+/**
+ * @summary Mark notification read
+ */
+export const MarkNotificationReadParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const MarkNotificationReadResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  body: zod.string(),
+  type: zod.string(),
+  read: zod.boolean(),
+  createdAt: zod.string(),
+});
+
+/**
+ * @summary PTO requests
+ */
+export const ListPtoRequestsResponseItem = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  type: zod.enum(["PTO", "Sick", "Unpaid", "Other"]),
+  startDate: zod.string(),
+  endDate: zod.string(),
+  status: zod.enum(["Pending", "Approved", "Denied"]),
+  notes: zod.string(),
+  approverName: zod.string().nullish(),
+});
+export const ListPtoRequestsResponse = zod.array(ListPtoRequestsResponseItem);
+
+/**
+ * @summary Request time off
+ */
+export const CreatePtoRequestBody = zod.object({
+  type: zod.enum(["PTO", "Sick", "Unpaid", "Other"]),
+  startDate: zod.string(),
+  endDate: zod.string(),
+  notes: zod.string().optional(),
+});
+
+/**
+ * @summary Approve or deny PTO request
+ */
+export const UpdatePtoRequestParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdatePtoRequestBody = zod.object({
+  status: zod.enum(["Approved", "Denied"]),
+  notes: zod.string().optional(),
+});
+
+export const UpdatePtoRequestResponse = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  type: zod.enum(["PTO", "Sick", "Unpaid", "Other"]),
+  startDate: zod.string(),
+  endDate: zod.string(),
+  status: zod.enum(["Pending", "Approved", "Denied"]),
+  notes: zod.string(),
+  approverName: zod.string().nullish(),
+});
+
+/**
+ * @summary Daily checklist
+ */
+export const GetTodayChecklistResponse = zod.object({
+  id: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  date: zod.string(),
+  completionPercent: zod.number(),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      completed: zod.boolean(),
+      notes: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Update checklist item
+ */
+export const UpdateChecklistItemParams = zod.object({
+  id: zod.coerce.string(),
+  itemId: zod.coerce.string(),
+});
+
+export const UpdateChecklistItemBody = zod.object({
+  completed: zod.boolean(),
+  notes: zod.string().optional(),
+});
+
+export const UpdateChecklistItemResponse = zod.object({
+  id: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  date: zod.string(),
+  completionPercent: zod.number(),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      completed: zod.boolean(),
+      notes: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Employee activity log
+ */
+export const ListActivityQueryParams = zod.object({
+  employeeId: zod.coerce.string().optional(),
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const ListActivityResponseItem = zod.object({
+  id: zod.string(),
+  actorId: zod.string(),
+  actorName: zod.string(),
+  action: zod.string(),
+  entityType: zod.string(),
+  entityId: zod.string(),
+  summary: zod.string(),
+  createdAt: zod.string(),
+});
+export const ListActivityResponse = zod.array(ListActivityResponseItem);
+
+/**
+ * @summary Management reports overview
+ */
+export const GetReportsOverviewResponse = zod.object({
+  timeByEmployee: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  ticketStatus: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  taskCompletion: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  ptoUsage: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary User management
+ */
+export const ListUsersResponseItem = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  email: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  department: zod.string(),
+  managerId: zod.string().nullish(),
+  status: zod.enum(["active", "disabled"]),
+  lastLoginAt: zod.string().nullish(),
+  ptoBalanceHours: zod.number(),
+});
+export const ListUsersResponse = zod.array(ListUsersResponseItem);
+
+/**
+ * @summary Create portal user
+ */
+export const CreateUserBody = zod.object({
+  name: zod.string(),
+  email: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  department: zod.string(),
+});
+
+/**
+ * @summary Update portal user
+ */
+export const UpdateUserParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateUserBody = zod.object({
+  name: zod.string().optional(),
+  role: zod
+    .enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ])
+    .optional(),
+  department: zod.string().optional(),
+  status: zod.enum(["active", "disabled"]).optional(),
+});
+
+export const UpdateUserResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  email: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  department: zod.string(),
+  managerId: zod.string().nullish(),
+  status: zod.enum(["active", "disabled"]),
+  lastLoginAt: zod.string().nullish(),
+  ptoBalanceHours: zod.number(),
+});
+
+/**
+ * @summary Global role-aware search
+ */
+export const GlobalSearchQueryParams = zod.object({
+  q: zod.coerce.string(),
+});
+
+export const GlobalSearchResponseItem = zod.object({
+  id: zod.string(),
+  type: zod.string(),
+  title: zod.string(),
+  subtitle: zod.string(),
+  url: zod.string(),
+});
+export const GlobalSearchResponse = zod.array(GlobalSearchResponseItem);

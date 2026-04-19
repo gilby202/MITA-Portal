@@ -337,6 +337,11 @@ export async function customFetch<T = unknown>(
 
   const headers = mergeHeaders(isRequest(input) ? input.headers : undefined, headersInit);
 
+  if (typeof window !== "undefined" && !headers.has("x-demo-user-id")) {
+    const demoUserId = window.localStorage.getItem("portalDemoUserId");
+    if (demoUserId) headers.set("x-demo-user-id", demoUserId);
+  }
+
   if (
     typeof init.body === "string" &&
     !headers.has("content-type") &&

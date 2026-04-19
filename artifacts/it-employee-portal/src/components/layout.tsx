@@ -1,0 +1,201 @@
+import { Link, useLocation } from "wouter";
+import { useUser, useClerk } from "@clerk/react";
+import { 
+  LayoutDashboard, 
+  Ticket, 
+  Users, 
+  CheckSquare, 
+  Megaphone, 
+  FileText, 
+  Monitor, 
+  Bell, 
+  CalendarOff, 
+  ListChecks, 
+  Activity, 
+  BarChart3, 
+  ShieldAlert, 
+  Search,
+  Menu,
+  LogOut,
+  X
+} from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { getGetSessionQueryKey, useGetSession } from "@workspace/api-client-react";
+import { queryClient } from "@/lib/queryClient";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+
+const navigation = [
+  { name: "Dashboard", href: "/portal", icon: LayoutDashboard },
+  { name: "Tickets", href: "/tickets", icon: Ticket },
+  { name: "Clients", href: "/clients", icon: Users },
+  { name: "Tasks", href: "/tasks", icon: CheckSquare },
+  { name: "Announcements", href: "/announcements", icon: Megaphone },
+  { name: "SOPs", href: "/sops", icon: FileText },
+  { name: "Assets", href: "/assets", icon: Monitor },
+  { name: "Notifications", href: "/notifications", icon: Bell },
+  { name: "PTO", href: "/pto", icon: CalendarOff },
+  { name: "Checklists", href: "/checklists", icon: ListChecks },
+  { name: "Activity", href: "/activity", icon: Activity },
+  { name: "Reports", href: "/reports", icon: BarChart3 },
+  { name: "Admin", href: "/admin", icon: ShieldAlert },
+];
+
+export function Layout({ children }: { children: React.ReactNode }) {
+  const [location, setLocation] = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const { user } = useUser();
+  const { signOut } = useClerk();
+  const { data: session } = useGetSession();
+
+  const handleSignOut = () => {
+    signOut(() => setLocation("/"));
+  };
+
+  const handleDemoSwitch = (userId: string) => {
+    window.localStorage.setItem("portalDemoUserId", userId);
+    queryClient.invalidateQueries({ queryKey: getGetSessionQueryKey() });
+    window.location.reload();
+  };
+
+  return (
+    <div className="flex h-screen bg-gray-50 dark:bg-gray-900 overflow-hidden">
+      {/* Mobile sidebar overlay */}
+      {sidebarOpen && (
+        <div 
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <div 
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-gray-950 border-r border-gray-200 dark:border-gray-800 transform transition-transform duration-200 ease-in-out lg:translate-x-0 lg:static lg:h-screen flex flex-col ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 dark:border-gray-800">
+          <Link href="/portal" className="flex items-center gap-2 font-bold text-lg text-primary">
+            <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
+              IT
+            </div>
+            IT Portal
+          </Link>
+          <button 
+            className="lg:hidden text-gray-500 hover:text-gray-700"
+            onClick={() => setSidebarOpen(false)}
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+          {navigation.map((item) => {
+            const isActive = location === item.href || location.startsWith(item.href + "/");
+            return (
+              <Link 
+                key={item.name} 
+                href={item.href}
+                className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                  isActive 
+                    ? "bg-primary/10 text-primary" 
+                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
+                }`}
+                onClick={() => setSidebarOpen(false)}
+              >
+                <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
+                {item.name}
+              </Link>
+            );
+          })}
+        </div>
+
+        <div className="p-4 border-t border-gray-200 dark:border-gray-800">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex items-center gap-3 w-full p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-left">
+                <Avatar className="h-8 w-8">
+                  <AvatarImage src={user?.imageUrl} />
+                  <AvatarFallback>{session?.user.name.charAt(0) || "U"}</AvatarFallback>
+                </Avatar>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                    {session?.user.name || user?.fullName || "User"}
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 truncate capitalize">
+                    {session?.user.role.replace("_", " ") || "Loading..."}
+                  </p>
+                </div>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel>My Account</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="cursor-pointer" onClick={() => setLocation("/portal")}>
+                Dashboard
+              </DropdownMenuItem>
+              {session?.demoAccounts && session.demoAccounts.length > 0 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Demo Accounts</DropdownMenuLabel>
+                  {session.demoAccounts.map(account => (
+                    <DropdownMenuItem key={account.id} className="cursor-pointer text-xs" onClick={() => handleDemoSwitch(account.id)}>
+                      Switch to {account.name} ({account.role})
+                    </DropdownMenuItem>
+                  ))}
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="cursor-pointer text-red-600 focus:text-red-600" onClick={handleSignOut}>
+                <LogOut className="mr-2 h-4 w-4" />
+                Sign out
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+
+      {/* Main content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800">
+          <div className="flex items-center gap-4 lg:hidden">
+            <button 
+              className="text-gray-500 hover:text-gray-700"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu size={24} />
+            </button>
+            <span className="font-bold text-lg text-primary">IT Portal</span>
+          </div>
+
+          <div className="flex-1 lg:flex-none"></div>
+
+          <div className="flex items-center gap-4">
+            <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => setLocation("/search")}>
+              <Search className="mr-2 h-4 w-4" />
+              Search...
+              <kbd className="ml-2 pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
+                <span className="text-xs">⌘</span>K
+              </kbd>
+            </Button>
+            <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setLocation("/search")}>
+              <Search className="h-5 w-5" />
+            </Button>
+          </div>
+        </header>
+
+        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4 sm:p-6 lg:p-8">
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}

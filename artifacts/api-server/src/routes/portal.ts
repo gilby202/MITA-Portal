@@ -1,0 +1,816 @@
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
+import { getAuth } from "@clerk/express";
+import { pool } from "@workspace/db";
+import * as api from "@workspace/api-zod";
+
+const router: IRouter = Router();
+
+type Role = "super_admin" | "admin" | "manager" | "technician" | "dispatcher" | "sales" | "billing" | "read_only";
+type PortalUser = {
+  id: string;
+  clerkId?: string | null;
+  name: string;
+  email: string;
+  role: Role;
+  department: string;
+  managerId?: string | null;
+  status: string;
+  lastLoginAt?: string | null;
+  ptoBalanceHours: number;
+};
+type AuthedRequest = Request & { portalUser?: PortalUser; permissions?: string[] };
+
+const rolePermissions: Record<Role, string[]> = {
+  super_admin: ["*"] ,
+  admin: ["manage_users", "manage_operations", "manage_clients", "view_sensitive", "edit_time", "approve_pto", "publish", "reporting", "export"],
+  manager: ["manage_team", "manage_tickets", "manage_tasks", "view_management", "edit_time", "approve_pto", "publish", "reporting"],
+  technician: ["work_tickets", "work_tasks", "time_clock", "view_clients", "view_general_notes"],
+  dispatcher: ["dispatch", "manage_tickets", "schedule", "view_clients", "publish_limited"],
+  sales: ["view_clients", "view_sales_notes", "manage_sales_notes"],
+  billing: ["billing", "view_clients", "view_billing_notes"],
+  read_only: ["read_only", "view_general_notes"],
+};
+
+let seeded = false;
+
+function id(prefix: string) {
+  return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
+function iso(value: unknown) {
+  if (!value) return null;
+  return new Date(value as string).toISOString();
+}
+
+function today(offsetDays = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return date.toISOString();
+}
+
+function dateOnly() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function userRow(row: any): PortalUser {
+  return {
+    id: row.id,
+    clerkId: row.clerk_id ?? null,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    department: row.department,
+    managerId: row.manager_id ?? null,
+    status: row.status,
+    lastLoginAt: iso(row.last_login_at),
+    ptoBalanceHours: Number(row.pto_balance_hours ?? 0),
+  };
+}
+
+function ticketRow(row: any) {
+  return {
+    id: row.id,
+    title: row.title,
+    clientId: row.client_id,
+    clientName: row.client_name,
+    category: row.category,
+    priority: row.priority,
+    status: row.status,
+    assignedToId: row.assigned_to_id ?? null,
+    assignedToName: row.assigned_to_name ?? null,
+    createdByName: row.created_by_name,
+    dueDate: iso(row.due_date) ?? today(),
+    updatedAt: iso(row.updated_at) ?? today(),
+  };
+}
+
+function taskRow(row: any) {
+  return {
+    id: row.id,
+    title: row.title,
+    assignedToId: row.assigned_to_id ?? null,
+    assignedToName: row.assigned_to_name ?? null,
+    assignedRole: row.assigned_role ?? "technician",
+    clientId: row.client_id ?? null,
+    clientName: row.client_name ?? null,
+    ticketId: row.ticket_id ?? null,
+    dueDate: iso(row.due_date) ?? today(),
+    priority: row.priority,
+    status: row.status,
+    recurring: Boolean(row.recurring),
+    notes: row.notes ?? "",
+  };
+}
+
+function clientRow(row: any) {
+  return {
+    id: row.id,
+    businessName: row.business_name,
+    mainContact: row.main_contact,
+    phone: row.phone,
+    email: row.email,
+    address: row.address,
+    tags: row.tags ?? [],
+    openTickets: Number(row.open_tickets ?? 0),
+    deviceCount: Number(row.device_count ?? (row.devices?.length ?? 0)),
+  };
+}
+
+function noteRow(row: any) {
+  return {
+    id: row.id,
+    clientId: row.client_id,
+    body: row.body,
+    visibility: row.visibility,
+    createdByName: row.created_by_name,
+    updatedAt: iso(row.updated_at) ?? today(),
+  };
+}
+
+function activityRow(row: any) {
+  return {
+    id: row.id,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    action: row.action,
+    entityType: row.entity_type,
+    entityId: row.entity_id,
+    summary: row.summary,
+    createdAt: iso(row.created_at) ?? today(),
+  };
+}
+
+function can(role: Role, permission: string) {
+  const permissions = rolePermissions[role] ?? [];
+  return permissions.includes("*") || permissions.includes(permission);
+}
+
+function visibleTo(role: Role, visibility: string) {
+  if (role === "super_admin" || role === "admin") return true;
+  if (visibility === "general_internal") return true;
+  if (visibility === "sales_only") return role === "sales";
+  if (visibility === "management_only") return role === "manager";
+  if (visibility === "billing_only") return role === "billing";
+  return false;
+}
+
+async function audit(actorId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, unknown> = {}) {
+  await pool.query(
+    "insert into activity_logs (id, actor_id, action, entity_type, entity_id, summary, metadata) values ($1,$2,$3,$4,$5,$6,$7)",
+    [id("act"), actorId, action, entityType, entityId, summary, metadata],
+  );
+}
+
+async function seed() {
+  if (seeded) return;
+  const existing = await pool.query("select count(*)::int as count from portal_users");
+  if (existing.rows[0]?.count > 0) {
+    seeded = true;
+    return;
+  }
+
+  await pool.query(`
+    insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
+    ('u-super','Avery Stone','super.admin@myitassistance.local','super_admin','Executive',null,'active',120,now()),
+    ('u-admin','Morgan Reed','admin@myitassistance.local','admin','Operations','u-super','active',96,now()),
+    ('u-manager','Jordan Lee','manager@myitassistance.local','manager','Service Desk','u-admin','active',88,now()),
+    ('u-tech','Taylor Brooks','technician@myitassistance.local','technician','Service Desk','u-manager','active',72,now()),
+    ('u-dispatch','Riley Carter','dispatcher@myitassistance.local','dispatcher','Dispatch','u-manager','active',80,now()),
+    ('u-sales','Casey Parker','sales@myitassistance.local','sales','Sales','u-admin','active',80,now()),
+    ('u-billing','Jamie Quinn','billing@myitassistance.local','billing','Billing','u-admin','active',80,now()),
+    ('u-readonly','Sam Rivera','readonly@myitassistance.local','read_only','Compliance','u-admin','active',40,now())
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into clients (id, business_name, main_contact, phone, email, address, tags, locations, contacts, devices) values
+    ('c-northstar','Northstar Dental Group','Dr. Elena Ruiz','(555) 010-1111','elena@northstardental.local','410 Market St, Suite 220','["healthcare","managed-services"]','["Market St Clinic","Westside Annex"]','["Dr. Elena Ruiz","Mia Chen - Office Manager"]','["Firewall FW-220","12 Windows workstations","Synology backup NAS"]'),
+    ('c-harbor','Harbor Legal Partners','Victor Shaw','(555) 010-2222','vshaw@harborlegal.local','88 Harbor Ave','["legal","priority-client"]','["Main Office"]','["Victor Shaw","Nora Fields - Paralegal"]','["Meraki firewall","8 laptops","Secure document scanner"]'),
+    ('c-summit','Summit Property Management','Priya Nair','(555) 010-3333','priya@summitpm.local','700 Ridge Pkwy','["property","website-care"]','["Headquarters","Maintenance Depot"]','["Priya Nair","Leo Grant - Facilities"]','["Ubiquiti network","24 phones","Website CMS"]')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into tickets (id, title, client_id, category, priority, status, assigned_to_id, created_by_id, due_date, internal_notes, updated_at) values
+    ('t-1001','Email delivery failures after DNS change','c-harbor','Email','Critical','In Progress','u-tech','u-dispatch',now() + interval '4 hours','Check SPF, DKIM, and transport rules before escalating.',now() - interval '20 minutes'),
+    ('t-1002','New workstation onboarding for hygienist','c-northstar','Endpoint','Medium','Open','u-tech','u-dispatch',now() + interval '2 days','Image laptop, enroll in MDM, verify dental software access.',now() - interval '2 hours'),
+    ('t-1003','Website maintenance request','c-summit','Web','Low','Waiting on Client',null,'u-sales',now() - interval '1 day','Waiting on updated copy from client.',now() - interval '1 day'),
+    ('t-1004','Firewall vendor support escalation','c-northstar','Network','High','Waiting on Vendor','u-manager','u-admin',now() + interval '1 day','Vendor case #VN-8821.',now() - interval '3 hours')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into ticket_comments (id, ticket_id, author_id, body) values
+    ('tc-1','t-1001','u-tech','Confirmed outbound mail is intermittently rejected by two recipient domains.'),
+    ('tc-2','t-1004','u-manager','Escalated to vendor with packet captures and config export.')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into client_notes (id, client_id, body, visibility, created_by_id) values
+    ('n-1','c-northstar','Client prefers after-hours maintenance windows on Tuesdays.','general_internal','u-manager'),
+    ('n-2','c-harbor','Potential Q3 expansion opportunity for secure archive migration.','sales_only','u-sales'),
+    ('n-3','c-northstar','Owner is sensitive to downtime during patient hours.','management_only','u-manager'),
+    ('n-4','c-summit','Billing contact requires PO number on every invoice.','billing_only','u-billing'),
+    ('n-5','c-harbor','Admin-only note: legacy domain admin credential rotation scheduled.','admin_only','u-admin')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into vault_items (id, client_id, title, type, visibility, encrypted_body) values
+    ('v-1','c-northstar','Firewall admin record','password','admin_only','Stored in secure vault placeholder'),
+    ('v-2','c-northstar','Network VLAN map','network_note','management_only','Clinical, guest, admin, and imaging VLAN documentation'),
+    ('v-3','c-harbor','Vendor portal note','vendor_account','billing_only','Billing and account renewal portal details'),
+    ('v-4','c-summit','Website deployment notes','site_doc','general_internal','Hosting, DNS, and maintenance notes')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into tasks (id, title, assigned_to_id, assigned_role, client_id, ticket_id, due_date, priority, status, recurring, notes, created_by_id) values
+    ('task-1','Verify backup status for Northstar','u-tech',null,'c-northstar',null,now(),'High','Pending',true,'Weekly backup verification checklist.','u-manager'),
+    ('task-2','Prepare billing notes for Harbor renewal','u-billing',null,'c-harbor',null,now() + interval '1 day','Medium','In Progress',false,'Confirm contract dates and payment notes.','u-admin'),
+    ('task-3','Monthly patch review','u-tech',null,null,null,now() - interval '1 day','High','Pending',true,'Review endpoint patch compliance.','u-manager'),
+    ('task-4','Dispatcher morning queue review',null,'dispatcher',null,null,now(),'Medium','Pending',true,'Check unassigned, overdue, and critical queues.','u-manager')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into recurring_rules (id, title, cadence, assignment_type, assignee, client_id, next_run_at, active) values
+    ('rr-1','Weekly backup verification','weekly','role','technician','c-northstar',now() + interval '7 days',true),
+    ('rr-2','Monthly patch review','monthly','role','technician',null,now() + interval '30 days',true),
+    ('rr-3','Quarterly client health check','quarterly','role','manager',null,now() + interval '90 days',true),
+    ('rr-4','Website maintenance reminder','monthly','employee','u-tech','c-summit',now() + interval '30 days',true)
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into announcements (id, title, body, pinned, target_roles, published_by_id) values
+    ('a-1','Service desk standup at 8:45 AM','Daily queue review starts in the operations room. Bring blockers and escalation needs.','true','[]','u-manager'),
+    ('a-2','New password vault access policy','Sensitive vault entries now require reason tracking and manager review.','true','["super_admin","admin","manager","technician"]','u-admin'),
+    ('a-3','Billing cutoff reminder','Submit completed ticket billing notes by Friday at noon.','false','["billing","manager","admin"]','u-billing')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into sops (id, title, description, category, version, owner_id, allowed_roles) values
+    ('sop-1','New ticket triage','How dispatch qualifies, prioritizes, and assigns incoming tickets.','Dispatch','1.4','u-manager','["dispatcher","manager","admin"]'),
+    ('sop-2','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','Support','2.1','u-manager','["technician","manager","admin"]'),
+    ('sop-3','Invoice note requirements','Required details before a ticket can be billed.','Billing','1.2','u-billing','["billing","manager","admin"]'),
+    ('sop-4','Security incident escalation','Initial response workflow for suspected compromises.','Security','3.0','u-admin','["super_admin","admin","manager","technician"]')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into assets (id, asset_tag, category, assigned_user_id, assigned_client_id, serial_number, purchase_date, warranty_date, status, location, notes) values
+    ('asset-1','MITA-LT-104','Company laptop','u-tech',null,'DLT104908',now() - interval '9 months',now() + interval '27 months','Assigned','Service desk','Primary technician laptop'),
+    ('asset-2','MITA-FW-220','Client network gear',null,'c-northstar','FW220-7712',now() - interval '18 months',now() + interval '18 months','In Service','Northstar Dental Group','Managed firewall'),
+    ('asset-3','MITA-TOOL-09','Tool kit','u-dispatch',null,'TK-09','2025-01-01','2027-01-01','Available','Office storage','Cable tester and labeler kit')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into notifications (id, user_id, role, title, body, type, read) values
+    ('notif-1','u-tech',null,'Critical ticket assigned','Email delivery failure ticket is assigned to you.','ticket',false),
+    ('notif-2',null,'manager','Overdue work needs review','One ticket and one recurring task are overdue.','overdue',false),
+    ('notif-3','u-billing',null,'PTO request needs payroll visibility','Approved PTO appears on next payroll review.','pto',true)
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into pto_requests (id, user_id, type, start_date, end_date, status, notes, approver_id) values
+    ('pto-1','u-tech','PTO',now() + interval '14 days',now() + interval '16 days','Pending','Family trip',null),
+    ('pto-2','u-dispatch','Sick',now() - interval '5 days',now() - interval '5 days','Approved','One day sick leave','u-manager'),
+    ('pto-3','u-sales','Unpaid',now() + interval '20 days',now() + interval '20 days','Denied','Personal appointment conflict','u-admin')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into daily_checklists (id, user_id, role, date) values
+    ('cl-tech','u-tech','technician',current_date::text),
+    ('cl-dispatch','u-dispatch','dispatcher',current_date::text),
+    ('cl-manager','u-manager','manager',current_date::text),
+    ('cl-billing','u-billing','billing',current_date::text)
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into checklist_items (id, checklist_id, label, completed, notes) values
+    ('cli-1','cl-tech','Review assigned tickets and SLA risk',true,''),
+    ('cli-2','cl-tech','Verify backup alerts',false,''),
+    ('cli-3','cl-tech','Document ticket notes before handoff',false,''),
+    ('cli-4','cl-dispatch','Review unassigned ticket queue',true,''),
+    ('cli-5','cl-dispatch','Confirm today scheduled work',false,''),
+    ('cli-6','cl-manager','Review overdue tickets and time clock exceptions',false,''),
+    ('cli-7','cl-billing','Check ready-to-bill tickets',true,'')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into activity_logs (id, actor_id, action, entity_type, entity_id, summary, metadata, created_at) values
+    ('act-1','u-tech','ticket_update','ticket','t-1001','Taylor moved email delivery ticket to In Progress','{}',now() - interval '20 minutes'),
+    ('act-2','u-dispatch','ticket_create','ticket','t-1002','Riley created onboarding ticket for Northstar','{}',now() - interval '2 hours'),
+    ('act-3','u-manager','vault_view','vault','v-2','Jordan viewed Northstar VLAN map','{}',now() - interval '4 hours'),
+    ('act-4','u-billing','pto_update','pto','pto-2','Jamie recorded approved sick leave','{}',now() - interval '1 day')
+    on conflict (id) do nothing
+  `);
+
+  seeded = true;
+}
+
+async function currentUser(req: AuthedRequest, res: Response, next: NextFunction) {
+  await seed();
+  const demoId = req.header("x-demo-user-id");
+  const auth = getAuth(req);
+  let user: PortalUser | null = null;
+
+  if (demoId) {
+    const result = await pool.query("select * from portal_users where id = $1 and status = 'active'", [demoId]);
+    user = result.rows[0] ? userRow(result.rows[0]) : null;
+  }
+
+  if (!user && auth?.userId) {
+    const result = await pool.query("select * from portal_users where clerk_id = $1 and status = 'active'", [auth.userId]);
+    if (result.rows[0]) user = userRow(result.rows[0]);
+  }
+
+  if (!user && process.env.NODE_ENV !== "production") {
+    const result = await pool.query("select * from portal_users where id = 'u-super'");
+    user = userRow(result.rows[0]);
+  }
+
+  if (!user) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+
+  req.portalUser = user;
+  req.permissions = rolePermissions[user.role] ?? [];
+  next();
+}
+
+function requirePermission(permission: string) {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const user = req.portalUser;
+    if (!user || !can(user.role, permission)) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    next();
+  };
+}
+
+async function tickets(where = "", params: unknown[] = []) {
+  const result = await pool.query(
+    `select t.*, c.business_name as client_name, assignee.name as assigned_to_name, creator.name as created_by_name
+     from tickets t
+     join clients c on c.id = t.client_id
+     left join portal_users assignee on assignee.id = t.assigned_to_id
+     join portal_users creator on creator.id = t.created_by_id
+     ${where}
+     order by t.updated_at desc`,
+    params,
+  );
+  return result.rows.map(ticketRow);
+}
+
+async function tasks(where = "", params: unknown[] = []) {
+  const result = await pool.query(
+    `select tasks.*, users.name as assigned_to_name, clients.business_name as client_name
+     from tasks
+     left join portal_users users on users.id = tasks.assigned_to_id
+     left join clients on clients.id = tasks.client_id
+     ${where}
+     order by tasks.due_date asc`,
+    params,
+  );
+  return result.rows.map(taskRow);
+}
+
+async function todayChecklist(user: PortalUser) {
+  let result = await pool.query("select * from daily_checklists where user_id = $1 and date = $2", [user.id, dateOnly()]);
+  if (!result.rows[0]) {
+    const checklistId = id("cl");
+    await pool.query("insert into daily_checklists (id, user_id, role, date) values ($1,$2,$3,$4)", [checklistId, user.id, user.role, dateOnly()]);
+    const defaults = ["Review assigned work", "Update notes before handoff", "Check notifications"];
+    for (const label of defaults) {
+      await pool.query("insert into checklist_items (id, checklist_id, label, completed, notes) values ($1,$2,$3,false,'')", [id("cli"), checklistId, label]);
+    }
+    result = await pool.query("select * from daily_checklists where id = $1", [checklistId]);
+  }
+
+  const checklist = result.rows[0];
+  const itemsResult = await pool.query("select * from checklist_items where checklist_id = $1 order by id", [checklist.id]);
+  const items = itemsResult.rows.map((item) => ({ id: item.id, label: item.label, completed: Boolean(item.completed), notes: item.notes ?? "" }));
+  const done = items.filter((item) => item.completed).length;
+  return {
+    id: checklist.id,
+    role: checklist.role,
+    date: checklist.date,
+    completionPercent: items.length ? Math.round((done / items.length) * 100) : 0,
+    items,
+  };
+}
+
+router.use(currentUser);
+
+router.get("/session", async (req: AuthedRequest, res) => {
+  const demo = await pool.query("select * from portal_users order by case role when 'super_admin' then 1 when 'admin' then 2 when 'manager' then 3 when 'technician' then 4 when 'dispatcher' then 5 when 'sales' then 6 when 'billing' then 7 else 8 end");
+  await pool.query("update portal_users set last_login_at = now() where id = $1", [req.portalUser!.id]);
+  await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${req.portalUser!.name} opened the portal`);
+  res.json(api.GetSessionResponse.parse({ user: req.portalUser, permissions: req.permissions ?? [], demoAccounts: demo.rows.map(userRow) }));
+});
+
+router.get("/dashboard", async (req: AuthedRequest, res) => {
+  api.GetDashboardQueryParams.parse(req.query);
+  const user = req.portalUser!;
+  const clock = await timeStatus(user.id);
+  const myTickets = await tickets("where t.assigned_to_id = $1 and t.status not in ('Resolved','Closed')", [user.id]);
+  const myTasks = await tasks("where (tasks.assigned_to_id = $1 or tasks.assigned_role = $2) and tasks.status not in ('Completed','Cancelled')", [user.id, user.role]);
+  const announcements = await listAnnouncements(user);
+  const notifications = await listNotifications(user);
+  const checklist = await todayChecklist(user);
+  const teamActivity = (await listActivityItems(user)).slice(0, 8);
+  const counts = await pool.query(`
+    select
+      (select count(*)::int from tickets where status not in ('Resolved','Closed')) as open_tickets,
+      (select count(*)::int from tickets where assigned_to_id is null and status not in ('Resolved','Closed')) as unassigned_tickets,
+      (select count(*)::int from tickets where due_date < now() and status not in ('Resolved','Closed')) as overdue_tickets,
+      (select count(*)::int from tasks where due_date < now() and status not in ('Completed','Cancelled')) as overdue_tasks,
+      (select count(*)::int from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))) as unread_notifications
+  `, [user.id, user.role]);
+  const c = counts.rows[0];
+  res.json(api.GetDashboardResponse.parse({
+    metrics: [
+      { label: "Open tickets", value: c.open_tickets, tone: "blue" },
+      { label: "Unassigned", value: c.unassigned_tickets, tone: "amber" },
+      { label: "Overdue tickets", value: c.overdue_tickets, tone: "red" },
+      { label: "Overdue tasks", value: c.overdue_tasks, tone: "orange" },
+      { label: "Unread notifications", value: c.unread_notifications, tone: "violet" },
+    ],
+    clock,
+    myTickets,
+    myTasks,
+    announcements: announcements.slice(0, 4),
+    notifications: notifications.slice(0, 5),
+    checklist,
+    teamActivity,
+  }));
+});
+
+async function timeStatus(userId: string) {
+  const active = await pool.query("select * from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1", [userId]);
+  const todayHours = await pool.query("select coalesce(sum(extract(epoch from (coalesce(clock_out_at, now()) - clock_in_at))/3600),0)::float as hours from time_entries where user_id = $1 and clock_in_at::date = current_date", [userId]);
+  const weekHours = await pool.query("select coalesce(sum(extract(epoch from (coalesce(clock_out_at, now()) - clock_in_at))/3600),0)::float as hours from time_entries where user_id = $1 and clock_in_at >= date_trunc('week', now())", [userId]);
+  return {
+    isClockedIn: Boolean(active.rows[0]),
+    activeEntryId: active.rows[0]?.id ?? null,
+    clockedInAt: iso(active.rows[0]?.clock_in_at),
+    todayHours: Number(todayHours.rows[0]?.hours ?? 0),
+    weekHours: Number(weekHours.rows[0]?.hours ?? 0),
+  };
+}
+
+router.get("/time-clock/status", async (req: AuthedRequest, res) => {
+  res.json(api.GetTimeClockStatusResponse.parse(await timeStatus(req.portalUser!.id)));
+});
+
+router.post("/time-clock/clock-in", async (req: AuthedRequest, res) => {
+  api.ClockInBody.parse(req.body ?? {});
+  const user = req.portalUser!;
+  const active = await timeStatus(user.id);
+  if (active.isClockedIn) {
+    res.status(409).json({ message: "Already clocked in" });
+    return;
+  }
+  const entryId = id("time");
+  await pool.query("insert into time_entries (id, user_id, clock_in_at, note) values ($1,$2,now(),$3)", [entryId, user.id, req.body?.note ?? ""]);
+  await audit(user.id, "clock_in", "time_entry", entryId, `${user.name} clocked in`);
+  res.json(api.ClockInResponse.parse(await timeStatus(user.id)));
+});
+
+router.post("/time-clock/clock-out", async (req: AuthedRequest, res) => {
+  api.ClockOutBody.parse(req.body ?? {});
+  const user = req.portalUser!;
+  const active = await pool.query("select * from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1", [user.id]);
+  if (!active.rows[0]) {
+    res.status(409).json({ message: "No active clock-in found" });
+    return;
+  }
+  await pool.query("update time_entries set clock_out_at = now(), note = concat(coalesce(note,''), $1) where id = $2", [req.body?.note ? ` ${req.body.note}` : "", active.rows[0].id]);
+  await audit(user.id, "clock_out", "time_entry", active.rows[0].id, `${user.name} clocked out`);
+  res.json(api.ClockOutResponse.parse(await timeStatus(user.id)));
+});
+
+router.get("/time-clock/entries", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const where = can(user.role, "edit_time") ? "" : "where te.user_id = $1";
+  const params = can(user.role, "edit_time") ? [] : [user.id];
+  const result = await pool.query(`select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id ${where} order by te.clock_in_at desc limit 80`, params);
+  res.json(api.ListTimeEntriesResponse.parse(result.rows.map((row) => ({
+    id: row.id,
+    userId: row.user_id,
+    userName: row.user_name,
+    clockInAt: iso(row.clock_in_at) ?? today(),
+    clockOutAt: iso(row.clock_out_at),
+    totalHours: Number(row.clock_out_at ? (new Date(row.clock_out_at).getTime() - new Date(row.clock_in_at).getTime()) / 3600000 : 0),
+    edited: Boolean(row.edited),
+    editReason: row.edit_reason ?? null,
+  }))));
+});
+
+router.get("/tickets", async (req: AuthedRequest, res) => {
+  const parsed = api.ListTicketsQueryParams.parse(req.query);
+  let where = "";
+  let params: unknown[] = [];
+  if (parsed.view === "unassigned") where = "where t.assigned_to_id is null";
+  if (parsed.view === "mine") { where = "where t.assigned_to_id = $1"; params = [req.portalUser!.id]; }
+  if (parsed.view === "overdue") where = "where t.due_date < now() and t.status not in ('Resolved','Closed')";
+  if (parsed.view === "highPriority") where = "where t.priority in ('High','Critical')";
+  res.json(api.ListTicketsResponse.parse(await tickets(where, params)));
+});
+
+router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
+  const body = api.CreateTicketBody.parse(req.body);
+  const ticketId = id("t");
+  await pool.query("insert into tickets (id,title,client_id,category,priority,status,assigned_to_id,created_by_id,due_date,internal_notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", [ticketId, body.title, body.clientId, body.category, body.priority, body.status, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.internalNotes ?? ""]);
+  await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`);
+  const created = await tickets("where t.id = $1", [ticketId]);
+  res.status(201).json(api.ListTicketsResponseItem.parse(created[0]));
+});
+
+router.get("/tickets/:id", async (req, res) => {
+  const params = api.GetTicketParams.parse(req.params);
+  const [ticket] = await tickets("where t.id = $1", [params.id]);
+  if (!ticket) { res.status(404).json({ message: "Ticket not found" }); return; }
+  const raw = await pool.query("select internal_notes from tickets where id = $1", [params.id]);
+  const comments = await pool.query("select tc.id, tc.author_id as actor_id, u.name as actor_name, 'comment' as action, 'ticket' as entity_type, tc.ticket_id as entity_id, tc.body as summary, tc.created_at from ticket_comments tc join portal_users u on u.id = tc.author_id where tc.ticket_id = $1 order by tc.created_at", [params.id]);
+  const history = await pool.query("select al.*, u.name as actor_name from activity_logs al join portal_users u on u.id = al.actor_id where al.entity_type = 'ticket' and al.entity_id = $1 order by al.created_at desc", [params.id]);
+  res.json(api.GetTicketResponse.parse({ ...ticket, internalNotes: raw.rows[0]?.internal_notes ?? "", comments: comments.rows.map(activityRow), history: history.rows.map(activityRow) }));
+});
+
+router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateTicketParams.parse(req.params);
+  const body = api.UpdateTicketBody.parse(req.body);
+  const current = await pool.query("select * from tickets where id = $1", [params.id]);
+  if (!current.rows[0]) { res.status(404).json({ message: "Ticket not found" }); return; }
+  await pool.query(
+    "update tickets set title = coalesce($1,title), priority = coalesce($2,priority), status = coalesce($3,status), assigned_to_id = $4, due_date = coalesce($5,due_date), internal_notes = coalesce($6,internal_notes), resolved_at = case when $3 in ('Resolved','Closed') then now() else resolved_at end, updated_at = now() where id = $7",
+    [body.title ?? null, body.priority ?? null, body.status ?? null, body.assignedToId ?? current.rows[0].assigned_to_id, body.dueDate ?? null, body.internalNotes ?? null, params.id],
+  );
+  await audit(req.portalUser!.id, "ticket_update", "ticket", params.id, `${req.portalUser!.name} updated ticket ${params.id}`, body);
+  const [updated] = await tickets("where t.id = $1", [params.id]);
+  res.json(api.UpdateTicketResponse.parse(updated));
+});
+
+router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
+  const params = api.AddTicketCommentParams.parse(req.params);
+  const body = api.AddTicketCommentBody.parse(req.body);
+  const commentId = id("tc");
+  await pool.query("insert into ticket_comments (id,ticket_id,author_id,body) values ($1,$2,$3,$4)", [commentId, params.id, req.portalUser!.id, body.body]);
+  await audit(req.portalUser!.id, "ticket_comment", "ticket", params.id, `${req.portalUser!.name} commented on ticket ${params.id}`);
+  res.status(201).json(api.ListActivityResponseItem.parse({ id: commentId, actorId: req.portalUser!.id, actorName: req.portalUser!.name, action: "comment", entityType: "ticket", entityId: params.id, summary: body.body, createdAt: today() }));
+});
+
+router.get("/clients", async (_req, res) => {
+  const result = await pool.query(`select c.*, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c order by c.business_name`);
+  res.json(api.ListClientsResponse.parse(result.rows.map(clientRow)));
+});
+
+router.post("/clients", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const body = api.CreateClientBody.parse(req.body);
+  const clientId = id("c");
+  await pool.query("insert into clients (id,business_name,main_contact,phone,email,address,tags,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,'[]','[]','[]')", [clientId, body.businessName, body.mainContact, body.phone, body.email, body.address, JSON.stringify(body.tags ?? [])]);
+  await audit(req.portalUser!.id, "client_create", "client", clientId, `${req.portalUser!.name} created client ${body.businessName}`);
+  const result = await pool.query("select *, 0 as open_tickets, 0 as device_count from clients where id = $1", [clientId]);
+  res.status(201).json(api.ListClientsResponseItem.parse(clientRow(result.rows[0])));
+});
+
+router.get("/clients/:id", async (req: AuthedRequest, res) => {
+  const params = api.GetClientParams.parse(req.params);
+  const clientResult = await pool.query(`select c.*, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c where id = $1`, [params.id]);
+  if (!clientResult.rows[0]) { res.status(404).json({ message: "Client not found" }); return; }
+  const notes = await pool.query("select cn.*, u.name as created_by_name from client_notes cn join portal_users u on u.id = cn.created_by_id where cn.client_id = $1 order by cn.updated_at desc", [params.id]);
+  const clientTickets = await tickets("where t.client_id = $1", [params.id]);
+  const base = clientRow(clientResult.rows[0]);
+  res.json(api.GetClientResponse.parse({
+    ...base,
+    locations: clientResult.rows[0].locations ?? [],
+    contacts: clientResult.rows[0].contacts ?? [],
+    devices: clientResult.rows[0].devices ?? [],
+    notes: notes.rows.filter((note) => visibleTo(req.portalUser!.role, note.visibility)).map(noteRow),
+    tickets: clientTickets,
+  }));
+});
+
+router.post("/clients/:id/notes", async (req: AuthedRequest, res) => {
+  const params = api.CreateClientNoteParams.parse(req.params);
+  const body = api.CreateClientNoteBody.parse(req.body);
+  if (!visibleTo(req.portalUser!.role, body.visibility) || req.portalUser!.role === "read_only") { res.status(403).json({ message: "Forbidden" }); return; }
+  const noteId = id("n");
+  await pool.query("insert into client_notes (id,client_id,body,visibility,created_by_id) values ($1,$2,$3,$4,$5)", [noteId, params.id, body.body, body.visibility, req.portalUser!.id]);
+  await audit(req.portalUser!.id, "client_note_create", "client", params.id, `${req.portalUser!.name} added a ${body.visibility} client note`);
+  res.status(201).json(noteRow({ id: noteId, client_id: params.id, body: body.body, visibility: body.visibility, created_by_name: req.portalUser!.name, updated_at: new Date() }));
+});
+
+router.get("/clients/:id/vault", async (req: AuthedRequest, res) => {
+  const params = api.ListClientVaultItemsParams.parse(req.params);
+  const result = await pool.query("select vi.*, u.name as last_accessed_by from vault_items vi left join portal_users u on u.id = vi.last_accessed_by_id where vi.client_id = $1 order by vi.updated_at desc", [params.id]);
+  const visible = result.rows.filter((item) => visibleTo(req.portalUser!.role, item.visibility));
+  for (const item of visible) {
+    await pool.query("update vault_items set last_accessed_by_id = $1 where id = $2", [req.portalUser!.id, item.id]);
+    await pool.query("insert into document_access_logs (id, actor_id, vault_item_id, action) values ($1,$2,$3,'view')", [id("dal"), req.portalUser!.id, item.id]);
+  }
+  res.json(api.ListClientVaultItemsResponse.parse(visible.map((item) => ({ id: item.id, clientId: item.client_id, title: item.title, type: item.type, visibility: item.visibility, lastAccessedBy: item.last_accessed_by ?? null, updatedAt: iso(item.updated_at) ?? today() }))));
+});
+
+router.get("/tasks", async (req: AuthedRequest, res) => {
+  const parsed = api.ListTasksQueryParams.parse(req.query);
+  let where = "";
+  let params: unknown[] = [];
+  if (parsed.view === "mineToday") { where = "where (tasks.assigned_to_id = $1 or tasks.assigned_role = $2) and tasks.due_date::date <= current_date"; params = [req.portalUser!.id, req.portalUser!.role]; }
+  if (parsed.view === "overdue") where = "where tasks.due_date < now() and tasks.status not in ('Completed','Cancelled')";
+  if (parsed.view === "recurring") where = "where tasks.recurring = true";
+  res.json(api.ListTasksResponse.parse(await tasks(where, params)));
+});
+
+router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedRequest, res) => {
+  const body = api.CreateTaskBody.parse(req.body);
+  const taskId = id("task");
+  await pool.query("insert into tasks (id,title,assigned_to_id,assigned_role,client_id,ticket_id,due_date,priority,status,notes,created_by_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [taskId, body.title, body.assignedToId ?? null, body.assignedRole ?? null, body.clientId ?? null, body.ticketId ?? null, body.dueDate, body.priority, body.status, body.notes ?? "", req.portalUser!.id]);
+  await audit(req.portalUser!.id, "task_create", "task", taskId, `${req.portalUser!.name} created task ${body.title}`);
+  const [created] = await tasks("where tasks.id = $1", [taskId]);
+  res.status(201).json(api.ListTasksResponseItem.parse(created));
+});
+
+router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
+  const params = api.UpdateTaskParams.parse(req.params);
+  const body = api.UpdateTaskBody.parse(req.body);
+  const current = await pool.query("select * from tasks where id = $1", [params.id]);
+  if (!current.rows[0]) { res.status(404).json({ message: "Task not found" }); return; }
+  const owns = current.rows[0].assigned_to_id === req.portalUser!.id || current.rows[0].assigned_role === req.portalUser!.role;
+  if (!owns && !can(req.portalUser!.role, "manage_tasks") && !can(req.portalUser!.role, "manage_team")) { res.status(403).json({ message: "Forbidden" }); return; }
+  await pool.query("update tasks set title = coalesce($1,title), assigned_to_id = coalesce($2,assigned_to_id), due_date = coalesce($3,due_date), priority = coalesce($4,priority), status = coalesce($5,status), notes = coalesce($6,notes), updated_at = now() where id = $7", [body.title ?? null, body.assignedToId ?? null, body.dueDate ?? null, body.priority ?? null, body.status ?? null, body.notes ?? null, params.id]);
+  await audit(req.portalUser!.id, "task_update", "task", params.id, `${req.portalUser!.name} updated task ${params.id}`);
+  const [updated] = await tasks("where tasks.id = $1", [params.id]);
+  res.json(api.UpdateTaskResponse.parse(updated));
+});
+
+router.get("/recurring-rules", async (_req, res) => {
+  const result = await pool.query("select * from recurring_rules order by next_run_at");
+  res.json(api.ListRecurringRulesResponse.parse(result.rows.map((row) => ({ id: row.id, title: row.title, cadence: row.cadence, assignmentType: row.assignment_type, assignee: row.assignee, nextRunAt: iso(row.next_run_at) ?? today(), active: Boolean(row.active) }))));
+});
+
+async function listAnnouncements(user: PortalUser) {
+  const result = await pool.query("select a.*, u.name as published_by_name from announcements a join portal_users u on u.id = a.published_by_id order by a.pinned desc, a.published_at desc");
+  return result.rows.filter((row) => !row.target_roles?.length || row.target_roles.includes(user.role)).map((row) => ({ id: row.id, title: row.title, body: row.body, pinned: Boolean(row.pinned), targetRoles: row.target_roles ?? [], publishedByName: row.published_by_name, publishedAt: iso(row.published_at) ?? today(), read: false }));
+}
+
+router.get("/announcements", async (req: AuthedRequest, res) => {
+  res.json(api.ListAnnouncementsResponse.parse(await listAnnouncements(req.portalUser!)));
+});
+
+router.post("/announcements", requirePermission("publish"), async (req: AuthedRequest, res) => {
+  const body = api.CreateAnnouncementBody.parse(req.body);
+  const announcementId = id("a");
+  await pool.query("insert into announcements (id,title,body,pinned,target_roles,published_by_id) values ($1,$2,$3,$4,$5,$6)", [announcementId, body.title, body.body, body.pinned, JSON.stringify(body.targetRoles), req.portalUser!.id]);
+  await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
+  res.status(201).json(api.ListAnnouncementsResponseItem.parse({ id: announcementId, title: body.title, body: body.body, pinned: body.pinned, targetRoles: body.targetRoles, publishedByName: req.portalUser!.name, publishedAt: today(), read: false }));
+});
+
+router.get("/sops", async (req: AuthedRequest, res) => {
+  const result = await pool.query("select s.*, u.name as owner_name from sops s join portal_users u on u.id = s.owner_id order by s.category, s.title");
+  res.json(api.ListSopsResponse.parse(result.rows.filter((row) => row.allowed_roles.includes(req.portalUser!.role) || can(req.portalUser!.role, "view_sensitive")).map((row) => ({ id: row.id, title: row.title, description: row.description, category: row.category, version: row.version, ownerName: row.owner_name, lastUpdatedAt: iso(row.last_updated_at) ?? today(), allowedRoles: row.allowed_roles }))));
+});
+
+router.get("/assets", async (_req, res) => {
+  const result = await pool.query("select a.*, u.name as assigned_user_name, c.business_name as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id order by a.asset_tag");
+  res.json(api.ListAssetsResponse.parse(result.rows.map((row) => ({ id: row.id, assetTag: row.asset_tag, category: row.category, assignedUserName: row.assigned_user_name ?? null, assignedClientName: row.assigned_client_name ?? null, serialNumber: row.serial_number, purchaseDate: iso(row.purchase_date) ?? today(), warrantyDate: iso(row.warranty_date) ?? today(), status: row.status, location: row.location, notes: row.notes }))));
+});
+
+router.post("/assets", requirePermission("manage_operations"), async (req: AuthedRequest, res) => {
+  const body = api.CreateAssetBody.parse(req.body);
+  const assetId = id("asset");
+  await pool.query("insert into assets (id,asset_tag,category,assigned_user_id,assigned_client_id,serial_number,purchase_date,warranty_date,status,location,notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [assetId, body.assetTag, body.category, body.assignedUserId ?? null, body.assignedClientId ?? null, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? ""]);
+  await audit(req.portalUser!.id, "asset_create", "asset", assetId, `${req.portalUser!.name} created asset ${body.assetTag}`);
+  res.status(201).json(api.ListAssetsResponseItem.parse({ id: assetId, assetTag: body.assetTag, category: body.category, assignedUserName: null, assignedClientName: null, serialNumber: body.serialNumber, purchaseDate: body.purchaseDate ?? today(), warrantyDate: body.warrantyDate ?? today(), status: body.status, location: body.location, notes: body.notes ?? "" }));
+});
+
+async function listNotifications(user: PortalUser) {
+  const result = await pool.query("select * from notifications where user_id = $1 or role = $2 or (user_id is null and role is null) order by read asc, created_at desc", [user.id, user.role]);
+  return result.rows.map((row) => ({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today() }));
+}
+
+router.get("/notifications", async (req: AuthedRequest, res) => {
+  res.json(api.ListNotificationsResponse.parse(await listNotifications(req.portalUser!)));
+});
+
+router.patch("/notifications/:id/read", async (req: AuthedRequest, res) => {
+  const params = api.MarkNotificationReadParams.parse(req.params);
+  const result = await pool.query("update notifications set read = true where id = $1 and (user_id = $2 or role = $3 or user_id is null) returning *", [params.id, req.portalUser!.id, req.portalUser!.role]);
+  if (!result.rows[0]) { res.status(404).json({ message: "Notification not found" }); return; }
+  const row = result.rows[0];
+  res.json(api.MarkNotificationReadResponse.parse({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today() }));
+});
+
+router.get("/pto-requests", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const where = can(user.role, "approve_pto") ? "" : "where p.user_id = $1";
+  const params = can(user.role, "approve_pto") ? [] : [user.id];
+  const result = await pool.query(`select p.*, u.name as user_name, approver.name as approver_name from pto_requests p join portal_users u on u.id = p.user_id left join portal_users approver on approver.id = p.approver_id ${where} order by p.created_at desc`, params);
+  res.json(api.ListPtoRequestsResponse.parse(result.rows.map((row) => ({ id: row.id, userId: row.user_id, userName: row.user_name, type: row.type, startDate: iso(row.start_date) ?? today(), endDate: iso(row.end_date) ?? today(), status: row.status, notes: row.notes, approverName: row.approver_name ?? null }))));
+});
+
+router.post("/pto-requests", async (req: AuthedRequest, res) => {
+  const body = api.CreatePtoRequestBody.parse(req.body);
+  const ptoId = id("pto");
+  await pool.query("insert into pto_requests (id,user_id,type,start_date,end_date,status,notes) values ($1,$2,$3,$4,$5,'Pending',$6)", [ptoId, req.portalUser!.id, body.type, body.startDate, body.endDate, body.notes ?? ""]);
+  await audit(req.portalUser!.id, "pto_request", "pto", ptoId, `${req.portalUser!.name} requested ${body.type}`);
+  res.status(201).json(api.ListPtoRequestsResponseItem.parse({ id: ptoId, userId: req.portalUser!.id, userName: req.portalUser!.name, type: body.type, startDate: body.startDate, endDate: body.endDate, status: "Pending", notes: body.notes ?? "", approverName: null }));
+});
+
+router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: AuthedRequest, res) => {
+  const params = api.UpdatePtoRequestParams.parse(req.params);
+  const body = api.UpdatePtoRequestBody.parse(req.body);
+  const result = await pool.query("update pto_requests set status = $1, notes = concat(notes, $2), approver_id = $3, updated_at = now() where id = $4 returning *", [body.status, body.notes ? ` ${body.notes}` : "", req.portalUser!.id, params.id]);
+  if (!result.rows[0]) { res.status(404).json({ message: "PTO request not found" }); return; }
+  await audit(req.portalUser!.id, "pto_update", "pto", params.id, `${req.portalUser!.name} ${body.status.toLowerCase()} PTO request ${params.id}`);
+  const user = await pool.query("select name from portal_users where id = $1", [result.rows[0].user_id]);
+  res.json(api.UpdatePtoRequestResponse.parse({ id: result.rows[0].id, userId: result.rows[0].user_id, userName: user.rows[0]?.name ?? "Employee", type: result.rows[0].type, startDate: iso(result.rows[0].start_date) ?? today(), endDate: iso(result.rows[0].end_date) ?? today(), status: result.rows[0].status, notes: result.rows[0].notes, approverName: req.portalUser!.name }));
+});
+
+router.get("/checklists/today", async (req: AuthedRequest, res) => {
+  res.json(api.GetTodayChecklistResponse.parse(await todayChecklist(req.portalUser!)));
+});
+
+router.patch("/checklists/:id/items/:itemId", async (req: AuthedRequest, res) => {
+  const params = api.UpdateChecklistItemParams.parse(req.params);
+  const body = api.UpdateChecklistItemBody.parse(req.body);
+  await pool.query("update checklist_items set completed = $1, notes = coalesce($2, notes) where id = $3 and checklist_id = $4", [body.completed, body.notes ?? null, params.itemId, params.id]);
+  await audit(req.portalUser!.id, "checklist_update", "checklist", params.id, `${req.portalUser!.name} updated checklist item`);
+  res.json(api.UpdateChecklistItemResponse.parse(await todayChecklist(req.portalUser!)));
+});
+
+async function listActivityItems(user: PortalUser) {
+  const allowed = can(user.role, "reporting") || can(user.role, "manage_team");
+  const where = allowed ? "" : "where al.actor_id = $1";
+  const params = allowed ? [] : [user.id];
+  const result = await pool.query(`select al.*, u.name as actor_name from activity_logs al join portal_users u on u.id = al.actor_id ${where} order by al.created_at desc limit 120`, params);
+  return result.rows.map(activityRow);
+}
+
+router.get("/activity", async (req: AuthedRequest, res) => {
+  api.ListActivityQueryParams.parse(req.query);
+  res.json(api.ListActivityResponse.parse(await listActivityItems(req.portalUser!)));
+});
+
+router.get("/reports/overview", requirePermission("reporting"), async (_req, res) => {
+  const time = await pool.query("select u.name as label, coalesce(sum(extract(epoch from (coalesce(te.clock_out_at, now()) - te.clock_in_at))/3600),0)::float as value from portal_users u left join time_entries te on te.user_id = u.id group by u.name order by value desc limit 8");
+  const status = await pool.query("select status as label, count(*)::int as value from tickets group by status order by value desc");
+  const tasksResult = await pool.query("select status as label, count(*)::int as value from tasks group by status order by value desc");
+  const pto = await pool.query("select type as label, count(*)::int as value from pto_requests group by type order by value desc");
+  res.json(api.GetReportsOverviewResponse.parse({
+    timeByEmployee: time.rows.map((row) => ({ label: row.label, value: Number(row.value), tone: "blue" })),
+    ticketStatus: status.rows.map((row) => ({ label: row.label, value: Number(row.value), tone: "green" })),
+    taskCompletion: tasksResult.rows.map((row) => ({ label: row.label, value: Number(row.value), tone: "violet" })),
+    ptoUsage: pto.rows.map((row) => ({ label: row.label, value: Number(row.value), tone: "amber" })),
+  }));
+});
+
+router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
+  const result = await pool.query("select * from portal_users order by department, name");
+  res.json(api.ListUsersResponse.parse(result.rows.map(userRow)));
+});
+
+router.post("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const body = api.CreateUserBody.parse(req.body);
+  const userId = id("u");
+  await pool.query("insert into portal_users (id,name,email,role,department,status,pto_balance_hours) values ($1,$2,$3,$4,$5,'active',80)", [userId, body.name, body.email, body.role, body.department]);
+  await audit(req.portalUser!.id, "user_create", "user", userId, `${req.portalUser!.name} created user ${body.name}`);
+  res.status(201).json(api.ListUsersResponseItem.parse({ id: userId, name: body.name, email: body.email, role: body.role, department: body.department, managerId: null, status: "active", lastLoginAt: null, ptoBalanceHours: 80 }));
+});
+
+router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateUserParams.parse(req.params);
+  const body = api.UpdateUserBody.parse(req.body);
+  const result = await pool.query("update portal_users set name = coalesce($1,name), role = coalesce($2,role), department = coalesce($3,department), status = coalesce($4,status), updated_at = now() where id = $5 returning *", [body.name ?? null, body.role ?? null, body.department ?? null, body.status ?? null, params.id]);
+  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  await audit(req.portalUser!.id, "user_update", "user", params.id, `${req.portalUser!.name} updated user ${params.id}`, body);
+  res.json(api.UpdateUserResponse.parse(userRow(result.rows[0])));
+});
+
+router.get("/search", async (req: AuthedRequest, res) => {
+  const parsed = api.GlobalSearchQueryParams.parse(req.query);
+  const q = `%${parsed.q}%`;
+  const results: Array<{ id: string; type: string; title: string; subtitle: string; url: string }> = [];
+  const clients = await pool.query("select id, business_name, main_contact from clients where business_name ilike $1 or main_contact ilike $1 limit 8", [q]);
+  results.push(...clients.rows.map((row) => ({ id: row.id, type: "Client", title: row.business_name, subtitle: row.main_contact, url: `/clients?id=${row.id}` })));
+  const foundTickets = await pool.query("select id, title, status from tickets where title ilike $1 limit 8", [q]);
+  results.push(...foundTickets.rows.map((row) => ({ id: row.id, type: "Ticket", title: row.title, subtitle: row.status, url: `/tickets?id=${row.id}` })));
+  const foundTasks = await pool.query("select id, title, status from tasks where title ilike $1 limit 8", [q]);
+  results.push(...foundTasks.rows.map((row) => ({ id: row.id, type: "Task", title: row.title, subtitle: row.status, url: `/tasks?id=${row.id}` })));
+  const foundSops = await pool.query("select id, title, category, allowed_roles from sops where title ilike $1 or description ilike $1 limit 8", [q]);
+  results.push(...foundSops.rows.filter((row) => row.allowed_roles.includes(req.portalUser!.role) || can(req.portalUser!.role, "view_sensitive")).map((row) => ({ id: row.id, type: "SOP", title: row.title, subtitle: row.category, url: `/sops?id=${row.id}` })));
+  res.json(api.GlobalSearchResponse.parse(results));
+});
+
+export default router;

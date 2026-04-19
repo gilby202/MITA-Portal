@@ -1,0 +1,230 @@
+import { boolean, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+
+export const roleEnum = pgEnum("portal_role", [
+  "super_admin",
+  "admin",
+  "manager",
+  "technician",
+  "dispatcher",
+  "sales",
+  "billing",
+  "read_only",
+]);
+
+export const portalUsersTable = pgTable("portal_users", {
+  id: text("id").primaryKey(),
+  clerkId: text("clerk_id").unique(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  role: roleEnum("role").notNull(),
+  department: text("department").notNull(),
+  managerId: text("manager_id"),
+  status: text("status").notNull().default("active"),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  ptoBalanceHours: numeric("pto_balance_hours").notNull().default("80"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const timeEntriesTable = pgTable("time_entries", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  clockInAt: timestamp("clock_in_at", { withTimezone: true }).notNull().defaultNow(),
+  clockOutAt: timestamp("clock_out_at", { withTimezone: true }),
+  note: text("note").notNull().default(""),
+  edited: boolean("edited").notNull().default(false),
+  editReason: text("edit_reason"),
+  editedById: text("edited_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const clientsTable = pgTable("clients", {
+  id: text("id").primaryKey(),
+  businessName: text("business_name").notNull(),
+  mainContact: text("main_contact").notNull(),
+  phone: text("phone").notNull(),
+  email: text("email").notNull(),
+  address: text("address").notNull(),
+  tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  locations: jsonb("locations").$type<string[]>().notNull().default([]),
+  contacts: jsonb("contacts").$type<string[]>().notNull().default([]),
+  devices: jsonb("devices").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const ticketsTable = pgTable("tickets", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  clientId: text("client_id").notNull(),
+  category: text("category").notNull(),
+  priority: text("priority").notNull(),
+  status: text("status").notNull(),
+  assignedToId: text("assigned_to_id"),
+  createdById: text("created_by_id").notNull(),
+  dueDate: timestamp("due_date", { withTimezone: true }).notNull(),
+  internalNotes: text("internal_notes").notNull().default(""),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const ticketCommentsTable = pgTable("ticket_comments", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id").notNull(),
+  authorId: text("author_id").notNull(),
+  body: text("body").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const clientNotesTable = pgTable("client_notes", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id").notNull(),
+  body: text("body").notNull(),
+  visibility: text("visibility").notNull(),
+  createdById: text("created_by_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const vaultItemsTable = pgTable("vault_items", {
+  id: text("id").primaryKey(),
+  clientId: text("client_id").notNull(),
+  title: text("title").notNull(),
+  type: text("type").notNull(),
+  visibility: text("visibility").notNull(),
+  encryptedBody: text("encrypted_body").notNull(),
+  lastAccessedById: text("last_accessed_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const tasksTable = pgTable("tasks", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  assignedToId: text("assigned_to_id"),
+  assignedRole: roleEnum("assigned_role"),
+  clientId: text("client_id"),
+  ticketId: text("ticket_id"),
+  dueDate: timestamp("due_date", { withTimezone: true }).notNull(),
+  priority: text("priority").notNull(),
+  status: text("status").notNull(),
+  recurring: boolean("recurring").notNull().default(false),
+  notes: text("notes").notNull().default(""),
+  createdById: text("created_by_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const recurringRulesTable = pgTable("recurring_rules", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  cadence: text("cadence").notNull(),
+  assignmentType: text("assignment_type").notNull(),
+  assignee: text("assignee").notNull(),
+  clientId: text("client_id"),
+  nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull(),
+  active: boolean("active").notNull().default(true),
+});
+
+export const announcementsTable = pgTable("announcements", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  pinned: boolean("pinned").notNull().default(false),
+  targetRoles: jsonb("target_roles").$type<string[]>().notNull().default([]),
+  publishedById: text("published_by_id").notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sopsTable = pgTable("sops", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  description: text("description").notNull(),
+  category: text("category").notNull(),
+  version: text("version").notNull(),
+  ownerId: text("owner_id").notNull(),
+  allowedRoles: jsonb("allowed_roles").$type<string[]>().notNull().default([]),
+  lastUpdatedAt: timestamp("last_updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const assetsTable = pgTable("assets", {
+  id: text("id").primaryKey(),
+  assetTag: text("asset_tag").notNull().unique(),
+  category: text("category").notNull(),
+  assignedUserId: text("assigned_user_id"),
+  assignedClientId: text("assigned_client_id"),
+  serialNumber: text("serial_number").notNull(),
+  purchaseDate: timestamp("purchase_date", { withTimezone: true }),
+  warrantyDate: timestamp("warranty_date", { withTimezone: true }),
+  status: text("status").notNull(),
+  location: text("location").notNull(),
+  notes: text("notes").notNull().default(""),
+});
+
+export const notificationsTable = pgTable("notifications", {
+  id: text("id").primaryKey(),
+  userId: text("user_id"),
+  role: roleEnum("role"),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  type: text("type").notNull(),
+  read: boolean("read").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const ptoRequestsTable = pgTable("pto_requests", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  type: text("type").notNull(),
+  startDate: timestamp("start_date", { withTimezone: true }).notNull(),
+  endDate: timestamp("end_date", { withTimezone: true }).notNull(),
+  status: text("status").notNull().default("Pending"),
+  notes: text("notes").notNull().default(""),
+  approverId: text("approver_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const dailyChecklistsTable = pgTable("daily_checklists", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  role: roleEnum("role").notNull(),
+  date: text("date").notNull(),
+});
+
+export const checklistItemsTable = pgTable("checklist_items", {
+  id: text("id").primaryKey(),
+  checklistId: text("checklist_id").notNull(),
+  label: text("label").notNull(),
+  completed: boolean("completed").notNull().default(false),
+  notes: text("notes").notNull().default(""),
+});
+
+export const activityLogsTable = pgTable("activity_logs", {
+  id: text("id").primaryKey(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").notNull(),
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id").notNull(),
+  summary: text("summary").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const documentAccessLogsTable = pgTable("document_access_logs", {
+  id: text("id").primaryKey(),
+  actorId: text("actor_id").notNull(),
+  vaultItemId: text("vault_item_id").notNull(),
+  action: text("action").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const systemSettingsTable = pgTable("system_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type PortalUser = typeof portalUsersTable.$inferSelect;

@@ -1,6 +1,5 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
   description: API specification
@@ -9,14 +8,13 @@ servers:
     description: Base API path
 tags:
   - name: health
-    description: Health operations
+  - name: portal
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +22,1158 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /session:
+    get:
+      operationId: getSession
+      tags: [portal]
+      summary: Current signed-in portal session
+      responses:
+        "200":
+          description: Session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+  /dashboard:
+    get:
+      operationId: getDashboard
+      tags: [portal]
+      summary: Personalized employee dashboard
+      parameters:
+        - $ref: "#/components/parameters/RoleQuery"
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardResponse"
+  /time-clock/status:
+    get:
+      operationId: getTimeClockStatus
+      tags: [portal]
+      summary: Current time clock status
+      responses:
+        "200":
+          description: Time clock status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeClockStatus"
+  /time-clock/clock-in:
+    post:
+      operationId: clockIn
+      tags: [portal]
+      summary: Clock in
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "200":
+          description: Updated status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeClockStatus"
+  /time-clock/clock-out:
+    post:
+      operationId: clockOut
+      tags: [portal]
+      summary: Clock out
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NoteInput"
+      responses:
+        "200":
+          description: Updated status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeClockStatus"
+  /time-clock/entries:
+    get:
+      operationId: listTimeEntries
+      tags: [portal]
+      summary: Time entry history
+      responses:
+        "200":
+          description: Time entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimeEntry"
+  /tickets:
+    get:
+      operationId: listTickets
+      tags: [portal]
+      summary: Tickets list
+      parameters:
+        - name: view
+          in: query
+          schema:
+            type: string
+            enum: [all, unassigned, mine, overdue, highPriority, recent]
+      responses:
+        "200":
+          description: Tickets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Ticket"
+    post:
+      operationId: createTicket
+      tags: [portal]
+      summary: Create ticket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketInput"
+      responses:
+        "201":
+          description: Created ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+  /tickets/{id}:
+    get:
+      operationId: getTicket
+      tags: [portal]
+      summary: Ticket detail
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketDetail"
+    patch:
+      operationId: updateTicket
+      tags: [portal]
+      summary: Update ticket
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketUpdateInput"
+      responses:
+        "200":
+          description: Updated ticket
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+  /tickets/{id}/comments:
+    post:
+      operationId: addTicketComment
+      tags: [portal]
+      summary: Add ticket comment
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentInput"
+      responses:
+        "201":
+          description: Created comment
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityItem"
+  /clients:
+    get:
+      operationId: listClients
+      tags: [portal]
+      summary: Client list
+      responses:
+        "200":
+          description: Clients
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Client"
+    post:
+      operationId: createClient
+      tags: [portal]
+      summary: Create client
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientInput"
+      responses:
+        "201":
+          description: Created client
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Client"
+  /clients/{id}:
+    get:
+      operationId: getClient
+      tags: [portal]
+      summary: Client detail
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Client
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientDetail"
+  /clients/{id}/notes:
+    post:
+      operationId: createClientNote
+      tags: [portal]
+      summary: Add client note
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientNoteInput"
+      responses:
+        "201":
+          description: Created note
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientNote"
+  /clients/{id}/vault:
+    get:
+      operationId: listClientVaultItems
+      tags: [portal]
+      summary: Secure client vault
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Vault items visible to current user
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VaultItem"
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [portal]
+      summary: Tasks list
+      parameters:
+        - name: view
+          in: query
+          schema:
+            type: string
+            enum: [all, mineToday, overdue, recurring]
+      responses:
+        "200":
+          description: Tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+    post:
+      operationId: createTask
+      tags: [portal]
+      summary: Create task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskInput"
+      responses:
+        "201":
+          description: Created task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+  /tasks/{id}:
+    patch:
+      operationId: updateTask
+      tags: [portal]
+      summary: Update task
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdateInput"
+      responses:
+        "200":
+          description: Updated task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+  /recurring-rules:
+    get:
+      operationId: listRecurringRules
+      tags: [portal]
+      summary: Recurring task rules
+      responses:
+        "200":
+          description: Recurring rules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RecurringRule"
+  /announcements:
+    get:
+      operationId: listAnnouncements
+      tags: [portal]
+      summary: Announcements board
+      responses:
+        "200":
+          description: Announcements
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Announcement"
+    post:
+      operationId: createAnnouncement
+      tags: [portal]
+      summary: Publish announcement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnouncementInput"
+      responses:
+        "201":
+          description: Created announcement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Announcement"
+  /sops:
+    get:
+      operationId: listSops
+      tags: [portal]
+      summary: SOP library
+      responses:
+        "200":
+          description: SOPs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Sop"
+  /assets:
+    get:
+      operationId: listAssets
+      tags: [portal]
+      summary: Asset inventory
+      responses:
+        "200":
+          description: Assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Asset"
+    post:
+      operationId: createAsset
+      tags: [portal]
+      summary: Create asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetInput"
+      responses:
+        "201":
+          description: Created asset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [portal]
+      summary: Notification center
+      responses:
+        "200":
+          description: Notifications
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Notification"
+  /notifications/{id}/read:
+    patch:
+      operationId: markNotificationRead
+      tags: [portal]
+      summary: Mark notification read
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Updated notification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notification"
+  /pto-requests:
+    get:
+      operationId: listPtoRequests
+      tags: [portal]
+      summary: PTO requests
+      responses:
+        "200":
+          description: PTO requests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PtoRequest"
+    post:
+      operationId: createPtoRequest
+      tags: [portal]
+      summary: Request time off
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtoRequestInput"
+      responses:
+        "201":
+          description: Created PTO request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtoRequest"
+  /pto-requests/{id}:
+    patch:
+      operationId: updatePtoRequest
+      tags: [portal]
+      summary: Approve or deny PTO request
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtoUpdateInput"
+      responses:
+        "200":
+          description: Updated PTO request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtoRequest"
+  /checklists/today:
+    get:
+      operationId: getTodayChecklist
+      tags: [portal]
+      summary: Daily checklist
+      responses:
+        "200":
+          description: Today's checklist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyChecklist"
+  /checklists/{id}/items/{itemId}:
+    patch:
+      operationId: updateChecklistItem
+      tags: [portal]
+      summary: Update checklist item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChecklistItemUpdateInput"
+      responses:
+        "200":
+          description: Updated checklist
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyChecklist"
+  /activity:
+    get:
+      operationId: listActivity
+      tags: [portal]
+      summary: Employee activity log
+      parameters:
+        - name: employeeId
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Activity log
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityItem"
+  /reports/overview:
+    get:
+      operationId: getReportsOverview
+      tags: [portal]
+      summary: Management reports overview
+      responses:
+        "200":
+          description: Reports
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsOverview"
+  /admin/users:
+    get:
+      operationId: listUsers
+      tags: [portal]
+      summary: User management
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PortalUser"
+    post:
+      operationId: createUser
+      tags: [portal]
+      summary: Create portal user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserInput"
+      responses:
+        "201":
+          description: Created user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalUser"
+  /admin/users/{id}:
+    patch:
+      operationId: updateUser
+      tags: [portal]
+      summary: Update portal user
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdateInput"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalUser"
+  /search:
+    get:
+      operationId: globalSearch
+      tags: [portal]
+      summary: Global role-aware search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SearchResult"
 components:
+  parameters:
+    IdPath:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    RoleQuery:
+      name: role
+      in: query
+      schema:
+        $ref: "#/components/schemas/UserRole"
   schemas:
     HealthStatus:
       type: object
       properties:
         status:
           type: string
-      required:
-        - status
-
+      required: [status]
+    UserRole:
+      type: string
+      enum: [super_admin, admin, manager, technician, dispatcher, sales, billing, read_only]
+    TicketStatus:
+      type: string
+      enum: [New, Open, In Progress, Waiting on Client, Waiting on Vendor, Resolved, Closed]
+    TicketPriority:
+      type: string
+      enum: [Low, Medium, High, Critical]
+    TaskStatus:
+      type: string
+      enum: [Pending, In Progress, Waiting, Completed, Cancelled]
+    NoteVisibility:
+      type: string
+      enum: [general_internal, sales_only, management_only, admin_only, billing_only]
+    PortalUser:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        email: { type: string }
+        role:
+          $ref: "#/components/schemas/UserRole"
+        department: { type: string }
+        managerId: { type: string, nullable: true }
+        status: { type: string, enum: [active, disabled] }
+        lastLoginAt: { type: string, nullable: true }
+        ptoBalanceHours: { type: number }
+      required: [id, name, email, role, department, status, ptoBalanceHours]
+    SessionResponse:
+      type: object
+      properties:
+        user:
+          $ref: "#/components/schemas/PortalUser"
+        permissions:
+          type: array
+          items: { type: string }
+        demoAccounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalUser"
+      required: [user, permissions, demoAccounts]
+    MetricCard:
+      type: object
+      properties:
+        label: { type: string }
+        value: { type: number }
+        tone: { type: string }
+      required: [label, value, tone]
+    DashboardResponse:
+      type: object
+      properties:
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricCard"
+        clock:
+          $ref: "#/components/schemas/TimeClockStatus"
+        myTickets:
+          type: array
+          items:
+            $ref: "#/components/schemas/Ticket"
+        myTasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Task"
+        announcements:
+          type: array
+          items:
+            $ref: "#/components/schemas/Announcement"
+        notifications:
+          type: array
+          items:
+            $ref: "#/components/schemas/Notification"
+        checklist:
+          $ref: "#/components/schemas/DailyChecklist"
+        teamActivity:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityItem"
+      required: [metrics, clock, myTickets, myTasks, announcements, notifications, checklist, teamActivity]
+    TimeClockStatus:
+      type: object
+      properties:
+        isClockedIn: { type: boolean }
+        activeEntryId: { type: string, nullable: true }
+        clockedInAt: { type: string, nullable: true }
+        todayHours: { type: number }
+        weekHours: { type: number }
+      required: [isClockedIn, activeEntryId, clockedInAt, todayHours, weekHours]
+    TimeEntry:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        userName: { type: string }
+        clockInAt: { type: string }
+        clockOutAt: { type: string, nullable: true }
+        totalHours: { type: number }
+        edited: { type: boolean }
+        editReason: { type: string, nullable: true }
+      required: [id, userId, userName, clockInAt, totalHours, edited]
+    NoteInput:
+      type: object
+      properties:
+        note: { type: string }
+    Ticket:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        clientId: { type: string }
+        clientName: { type: string }
+        category: { type: string }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        status:
+          $ref: "#/components/schemas/TicketStatus"
+        assignedToId: { type: string, nullable: true }
+        assignedToName: { type: string, nullable: true }
+        createdByName: { type: string }
+        dueDate: { type: string }
+        updatedAt: { type: string }
+      required: [id, title, clientId, clientName, category, priority, status, createdByName, dueDate, updatedAt]
+    TicketDetail:
+      allOf:
+        - $ref: "#/components/schemas/Ticket"
+        - type: object
+          properties:
+            internalNotes: { type: string }
+            comments:
+              type: array
+              items:
+                $ref: "#/components/schemas/ActivityItem"
+            history:
+              type: array
+              items:
+                $ref: "#/components/schemas/ActivityItem"
+          required: [internalNotes, comments, history]
+    TicketInput:
+      type: object
+      properties:
+        title: { type: string }
+        clientId: { type: string }
+        category: { type: string }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        status:
+          $ref: "#/components/schemas/TicketStatus"
+        assignedToId: { type: string, nullable: true }
+        dueDate: { type: string }
+        internalNotes: { type: string }
+      required: [title, clientId, category, priority, status, dueDate]
+    TicketUpdateInput:
+      type: object
+      properties:
+        title: { type: string }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        status:
+          $ref: "#/components/schemas/TicketStatus"
+        assignedToId: { type: string, nullable: true }
+        dueDate: { type: string }
+        internalNotes: { type: string }
+    CommentInput:
+      type: object
+      properties:
+        body: { type: string }
+      required: [body]
+    Client:
+      type: object
+      properties:
+        id: { type: string }
+        businessName: { type: string }
+        mainContact: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        address: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+        openTickets: { type: number }
+        deviceCount: { type: number }
+      required: [id, businessName, mainContact, phone, email, address, tags, openTickets, deviceCount]
+    ClientDetail:
+      allOf:
+        - $ref: "#/components/schemas/Client"
+        - type: object
+          properties:
+            locations:
+              type: array
+              items: { type: string }
+            contacts:
+              type: array
+              items: { type: string }
+            devices:
+              type: array
+              items: { type: string }
+            notes:
+              type: array
+              items:
+                $ref: "#/components/schemas/ClientNote"
+            tickets:
+              type: array
+              items:
+                $ref: "#/components/schemas/Ticket"
+          required: [locations, contacts, devices, notes, tickets]
+    ClientInput:
+      type: object
+      properties:
+        businessName: { type: string }
+        mainContact: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        address: { type: string }
+        tags:
+          type: array
+          items: { type: string }
+      required: [businessName, mainContact, phone, email, address]
+    ClientNote:
+      type: object
+      properties:
+        id: { type: string }
+        clientId: { type: string }
+        body: { type: string }
+        visibility:
+          $ref: "#/components/schemas/NoteVisibility"
+        createdByName: { type: string }
+        updatedAt: { type: string }
+      required: [id, clientId, body, visibility, createdByName, updatedAt]
+    ClientNoteInput:
+      type: object
+      properties:
+        body: { type: string }
+        visibility:
+          $ref: "#/components/schemas/NoteVisibility"
+      required: [body, visibility]
+    VaultItem:
+      type: object
+      properties:
+        id: { type: string }
+        clientId: { type: string }
+        title: { type: string }
+        type: { type: string, enum: [password, network_note, configuration, file, site_doc, equipment, vendor_account] }
+        visibility:
+          $ref: "#/components/schemas/NoteVisibility"
+        lastAccessedBy: { type: string, nullable: true }
+        updatedAt: { type: string }
+      required: [id, clientId, title, type, visibility, updatedAt]
+    Task:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        assignedToId: { type: string, nullable: true }
+        assignedToName: { type: string, nullable: true }
+        assignedRole:
+          $ref: "#/components/schemas/UserRole"
+        clientId: { type: string, nullable: true }
+        clientName: { type: string, nullable: true }
+        ticketId: { type: string, nullable: true }
+        dueDate: { type: string }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        recurring: { type: boolean }
+        notes: { type: string }
+      required: [id, title, dueDate, priority, status, recurring, notes]
+    TaskInput:
+      type: object
+      properties:
+        title: { type: string }
+        assignedToId: { type: string, nullable: true }
+        assignedRole:
+          $ref: "#/components/schemas/UserRole"
+        clientId: { type: string, nullable: true }
+        ticketId: { type: string, nullable: true }
+        dueDate: { type: string }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        notes: { type: string }
+      required: [title, dueDate, priority, status]
+    TaskUpdateInput:
+      type: object
+      properties:
+        title: { type: string }
+        assignedToId: { type: string, nullable: true }
+        dueDate: { type: string }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        status:
+          $ref: "#/components/schemas/TaskStatus"
+        notes: { type: string }
+    RecurringRule:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        cadence: { type: string, enum: [daily, weekly, monthly, quarterly] }
+        assignmentType: { type: string, enum: [employee, role, team] }
+        assignee: { type: string }
+        nextRunAt: { type: string }
+        active: { type: boolean }
+      required: [id, title, cadence, assignmentType, assignee, nextRunAt, active]
+    Announcement:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        body: { type: string }
+        pinned: { type: boolean }
+        targetRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+        publishedByName: { type: string }
+        publishedAt: { type: string }
+        read: { type: boolean }
+      required: [id, title, body, pinned, targetRoles, publishedByName, publishedAt, read]
+    AnnouncementInput:
+      type: object
+      properties:
+        title: { type: string }
+        body: { type: string }
+        pinned: { type: boolean }
+        targetRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+      required: [title, body, pinned, targetRoles]
+    Sop:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        version: { type: string }
+        ownerName: { type: string }
+        lastUpdatedAt: { type: string }
+        allowedRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+      required: [id, title, description, category, version, ownerName, lastUpdatedAt, allowedRoles]
+    Asset:
+      type: object
+      properties:
+        id: { type: string }
+        assetTag: { type: string }
+        category: { type: string }
+        assignedUserName: { type: string, nullable: true }
+        assignedClientName: { type: string, nullable: true }
+        serialNumber: { type: string }
+        purchaseDate: { type: string }
+        warrantyDate: { type: string }
+        status: { type: string }
+        location: { type: string }
+        notes: { type: string }
+      required: [id, assetTag, category, serialNumber, purchaseDate, warrantyDate, status, location, notes]
+    AssetInput:
+      type: object
+      properties:
+        assetTag: { type: string }
+        category: { type: string }
+        assignedUserId: { type: string, nullable: true }
+        assignedClientId: { type: string, nullable: true }
+        serialNumber: { type: string }
+        purchaseDate: { type: string }
+        warrantyDate: { type: string }
+        status: { type: string }
+        location: { type: string }
+        notes: { type: string }
+      required: [assetTag, category, serialNumber, status, location]
+    Notification:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        body: { type: string }
+        type: { type: string }
+        read: { type: boolean }
+        createdAt: { type: string }
+      required: [id, title, body, type, read, createdAt]
+    PtoRequest:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        userName: { type: string }
+        type: { type: string, enum: [PTO, Sick, Unpaid, Other] }
+        startDate: { type: string }
+        endDate: { type: string }
+        status: { type: string, enum: [Pending, Approved, Denied] }
+        notes: { type: string }
+        approverName: { type: string, nullable: true }
+      required: [id, userId, userName, type, startDate, endDate, status, notes]
+    PtoRequestInput:
+      type: object
+      properties:
+        type: { type: string, enum: [PTO, Sick, Unpaid, Other] }
+        startDate: { type: string }
+        endDate: { type: string }
+        notes: { type: string }
+      required: [type, startDate, endDate]
+    PtoUpdateInput:
+      type: object
+      properties:
+        status: { type: string, enum: [Approved, Denied] }
+        notes: { type: string }
+      required: [status]
+    DailyChecklist:
+      type: object
+      properties:
+        id: { type: string }
+        role:
+          $ref: "#/components/schemas/UserRole"
+        date: { type: string }
+        completionPercent: { type: number }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChecklistItem"
+      required: [id, role, date, completionPercent, items]
+    ChecklistItem:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        completed: { type: boolean }
+        notes: { type: string }
+      required: [id, label, completed, notes]
+    ChecklistItemUpdateInput:
+      type: object
+      properties:
+        completed: { type: boolean }
+        notes: { type: string }
+      required: [completed]
+    ActivityItem:
+      type: object
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        actorName: { type: string }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { type: string }
+        summary: { type: string }
+        createdAt: { type: string }
+      required: [id, actorId, actorName, action, entityType, entityId, summary, createdAt]
+    ReportsOverview:
+      type: object
+      properties:
+        timeByEmployee:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricCard"
+        ticketStatus:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricCard"
+        taskCompletion:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricCard"
+        ptoUsage:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricCard"
+      required: [timeByEmployee, ticketStatus, taskCompletion, ptoUsage]
+    UserInput:
+      type: object
+      properties:
+        name: { type: string }
+        email: { type: string }
+        role:
+          $ref: "#/components/schemas/UserRole"
+        department: { type: string }
+      required: [name, email, role, department]
+    UserUpdateInput:
+      type: object
+      properties:
+        name: { type: string }
+        role:
+          $ref: "#/components/schemas/UserRole"
+        department: { type: string }
+        status: { type: string, enum: [active, disabled] }
+    SearchResult:
+      type: object
+      properties:
+        id: { type: string }
+        type: { type: string }
+        title: { type: string }
+        subtitle: { type: string }
+        url: { type: string }
+      required: [id, type, title, subtitle, url]

@@ -8,3 +8,540 @@
 export interface HealthStatus {
   status: string;
 }
+
+export type UserRole = (typeof UserRole)[keyof typeof UserRole];
+
+export const UserRole = {
+  super_admin: "super_admin",
+  admin: "admin",
+  manager: "manager",
+  technician: "technician",
+  dispatcher: "dispatcher",
+  sales: "sales",
+  billing: "billing",
+  read_only: "read_only",
+} as const;
+
+export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus];
+
+export const TicketStatus = {
+  New: "New",
+  Open: "Open",
+  In_Progress: "In Progress",
+  Waiting_on_Client: "Waiting on Client",
+  Waiting_on_Vendor: "Waiting on Vendor",
+  Resolved: "Resolved",
+  Closed: "Closed",
+} as const;
+
+export type TicketPriority =
+  (typeof TicketPriority)[keyof typeof TicketPriority];
+
+export const TicketPriority = {
+  Low: "Low",
+  Medium: "Medium",
+  High: "High",
+  Critical: "Critical",
+} as const;
+
+export type TaskStatus = (typeof TaskStatus)[keyof typeof TaskStatus];
+
+export const TaskStatus = {
+  Pending: "Pending",
+  In_Progress: "In Progress",
+  Waiting: "Waiting",
+  Completed: "Completed",
+  Cancelled: "Cancelled",
+} as const;
+
+export type NoteVisibility =
+  (typeof NoteVisibility)[keyof typeof NoteVisibility];
+
+export const NoteVisibility = {
+  general_internal: "general_internal",
+  sales_only: "sales_only",
+  management_only: "management_only",
+  admin_only: "admin_only",
+  billing_only: "billing_only",
+} as const;
+
+export type PortalUserStatus =
+  (typeof PortalUserStatus)[keyof typeof PortalUserStatus];
+
+export const PortalUserStatus = {
+  active: "active",
+  disabled: "disabled",
+} as const;
+
+export interface PortalUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  department: string;
+  managerId?: string | null;
+  status: PortalUserStatus;
+  lastLoginAt?: string | null;
+  ptoBalanceHours: number;
+}
+
+export interface SessionResponse {
+  user: PortalUser;
+  permissions: string[];
+  demoAccounts: PortalUser[];
+}
+
+export interface MetricCard {
+  label: string;
+  value: number;
+  tone: string;
+}
+
+export interface TimeClockStatus {
+  isClockedIn: boolean;
+  activeEntryId: string | null;
+  clockedInAt: string | null;
+  todayHours: number;
+  weekHours: number;
+}
+
+export interface Ticket {
+  id: string;
+  title: string;
+  clientId: string;
+  clientName: string;
+  category: string;
+  priority: TicketPriority;
+  status: TicketStatus;
+  assignedToId?: string | null;
+  assignedToName?: string | null;
+  createdByName: string;
+  dueDate: string;
+  updatedAt: string;
+}
+
+export interface Task {
+  id: string;
+  title: string;
+  assignedToId?: string | null;
+  assignedToName?: string | null;
+  assignedRole?: UserRole;
+  clientId?: string | null;
+  clientName?: string | null;
+  ticketId?: string | null;
+  dueDate: string;
+  priority: TicketPriority;
+  status: TaskStatus;
+  recurring: boolean;
+  notes: string;
+}
+
+export interface Announcement {
+  id: string;
+  title: string;
+  body: string;
+  pinned: boolean;
+  targetRoles: UserRole[];
+  publishedByName: string;
+  publishedAt: string;
+  read: boolean;
+}
+
+export interface Notification {
+  id: string;
+  title: string;
+  body: string;
+  type: string;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  completed: boolean;
+  notes: string;
+}
+
+export interface DailyChecklist {
+  id: string;
+  role: UserRole;
+  date: string;
+  completionPercent: number;
+  items: ChecklistItem[];
+}
+
+export interface ActivityItem {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface DashboardResponse {
+  metrics: MetricCard[];
+  clock: TimeClockStatus;
+  myTickets: Ticket[];
+  myTasks: Task[];
+  announcements: Announcement[];
+  notifications: Notification[];
+  checklist: DailyChecklist;
+  teamActivity: ActivityItem[];
+}
+
+export interface TimeEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  clockInAt: string;
+  clockOutAt?: string | null;
+  totalHours: number;
+  edited: boolean;
+  editReason?: string | null;
+}
+
+export interface NoteInput {
+  note?: string;
+}
+
+export type TicketDetail = Ticket & {
+  internalNotes: string;
+  comments: ActivityItem[];
+  history: ActivityItem[];
+};
+
+export interface TicketInput {
+  title: string;
+  clientId: string;
+  category: string;
+  priority: TicketPriority;
+  status: TicketStatus;
+  assignedToId?: string | null;
+  dueDate: string;
+  internalNotes?: string;
+}
+
+export interface TicketUpdateInput {
+  title?: string;
+  priority?: TicketPriority;
+  status?: TicketStatus;
+  assignedToId?: string | null;
+  dueDate?: string;
+  internalNotes?: string;
+}
+
+export interface CommentInput {
+  body: string;
+}
+
+export interface Client {
+  id: string;
+  businessName: string;
+  mainContact: string;
+  phone: string;
+  email: string;
+  address: string;
+  tags: string[];
+  openTickets: number;
+  deviceCount: number;
+}
+
+export interface ClientNote {
+  id: string;
+  clientId: string;
+  body: string;
+  visibility: NoteVisibility;
+  createdByName: string;
+  updatedAt: string;
+}
+
+export type ClientDetail = Client & {
+  locations: string[];
+  contacts: string[];
+  devices: string[];
+  notes: ClientNote[];
+  tickets: Ticket[];
+};
+
+export interface ClientInput {
+  businessName: string;
+  mainContact: string;
+  phone: string;
+  email: string;
+  address: string;
+  tags?: string[];
+}
+
+export interface ClientNoteInput {
+  body: string;
+  visibility: NoteVisibility;
+}
+
+export type VaultItemType = (typeof VaultItemType)[keyof typeof VaultItemType];
+
+export const VaultItemType = {
+  password: "password",
+  network_note: "network_note",
+  configuration: "configuration",
+  file: "file",
+  site_doc: "site_doc",
+  equipment: "equipment",
+  vendor_account: "vendor_account",
+} as const;
+
+export interface VaultItem {
+  id: string;
+  clientId: string;
+  title: string;
+  type: VaultItemType;
+  visibility: NoteVisibility;
+  lastAccessedBy?: string | null;
+  updatedAt: string;
+}
+
+export interface TaskInput {
+  title: string;
+  assignedToId?: string | null;
+  assignedRole?: UserRole;
+  clientId?: string | null;
+  ticketId?: string | null;
+  dueDate: string;
+  priority: TicketPriority;
+  status: TaskStatus;
+  notes?: string;
+}
+
+export interface TaskUpdateInput {
+  title?: string;
+  assignedToId?: string | null;
+  dueDate?: string;
+  priority?: TicketPriority;
+  status?: TaskStatus;
+  notes?: string;
+}
+
+export type RecurringRuleCadence =
+  (typeof RecurringRuleCadence)[keyof typeof RecurringRuleCadence];
+
+export const RecurringRuleCadence = {
+  daily: "daily",
+  weekly: "weekly",
+  monthly: "monthly",
+  quarterly: "quarterly",
+} as const;
+
+export type RecurringRuleAssignmentType =
+  (typeof RecurringRuleAssignmentType)[keyof typeof RecurringRuleAssignmentType];
+
+export const RecurringRuleAssignmentType = {
+  employee: "employee",
+  role: "role",
+  team: "team",
+} as const;
+
+export interface RecurringRule {
+  id: string;
+  title: string;
+  cadence: RecurringRuleCadence;
+  assignmentType: RecurringRuleAssignmentType;
+  assignee: string;
+  nextRunAt: string;
+  active: boolean;
+}
+
+export interface AnnouncementInput {
+  title: string;
+  body: string;
+  pinned: boolean;
+  targetRoles: UserRole[];
+}
+
+export interface Sop {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  version: string;
+  ownerName: string;
+  lastUpdatedAt: string;
+  allowedRoles: UserRole[];
+}
+
+export interface Asset {
+  id: string;
+  assetTag: string;
+  category: string;
+  assignedUserName?: string | null;
+  assignedClientName?: string | null;
+  serialNumber: string;
+  purchaseDate: string;
+  warrantyDate: string;
+  status: string;
+  location: string;
+  notes: string;
+}
+
+export interface AssetInput {
+  assetTag: string;
+  category: string;
+  assignedUserId?: string | null;
+  assignedClientId?: string | null;
+  serialNumber: string;
+  purchaseDate?: string;
+  warrantyDate?: string;
+  status: string;
+  location: string;
+  notes?: string;
+}
+
+export type PtoRequestType =
+  (typeof PtoRequestType)[keyof typeof PtoRequestType];
+
+export const PtoRequestType = {
+  PTO: "PTO",
+  Sick: "Sick",
+  Unpaid: "Unpaid",
+  Other: "Other",
+} as const;
+
+export type PtoRequestStatus =
+  (typeof PtoRequestStatus)[keyof typeof PtoRequestStatus];
+
+export const PtoRequestStatus = {
+  Pending: "Pending",
+  Approved: "Approved",
+  Denied: "Denied",
+} as const;
+
+export interface PtoRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  type: PtoRequestType;
+  startDate: string;
+  endDate: string;
+  status: PtoRequestStatus;
+  notes: string;
+  approverName?: string | null;
+}
+
+export type PtoRequestInputType =
+  (typeof PtoRequestInputType)[keyof typeof PtoRequestInputType];
+
+export const PtoRequestInputType = {
+  PTO: "PTO",
+  Sick: "Sick",
+  Unpaid: "Unpaid",
+  Other: "Other",
+} as const;
+
+export interface PtoRequestInput {
+  type: PtoRequestInputType;
+  startDate: string;
+  endDate: string;
+  notes?: string;
+}
+
+export type PtoUpdateInputStatus =
+  (typeof PtoUpdateInputStatus)[keyof typeof PtoUpdateInputStatus];
+
+export const PtoUpdateInputStatus = {
+  Approved: "Approved",
+  Denied: "Denied",
+} as const;
+
+export interface PtoUpdateInput {
+  status: PtoUpdateInputStatus;
+  notes?: string;
+}
+
+export interface ChecklistItemUpdateInput {
+  completed: boolean;
+  notes?: string;
+}
+
+export interface ReportsOverview {
+  timeByEmployee: MetricCard[];
+  ticketStatus: MetricCard[];
+  taskCompletion: MetricCard[];
+  ptoUsage: MetricCard[];
+}
+
+export interface UserInput {
+  name: string;
+  email: string;
+  role: UserRole;
+  department: string;
+}
+
+export type UserUpdateInputStatus =
+  (typeof UserUpdateInputStatus)[keyof typeof UserUpdateInputStatus];
+
+export const UserUpdateInputStatus = {
+  active: "active",
+  disabled: "disabled",
+} as const;
+
+export interface UserUpdateInput {
+  name?: string;
+  role?: UserRole;
+  department?: string;
+  status?: UserUpdateInputStatus;
+}
+
+export interface SearchResult {
+  id: string;
+  type: string;
+  title: string;
+  subtitle: string;
+  url: string;
+}
+
+export type RoleQueryParameter = UserRole;
+
+export type GetDashboardParams = {
+  role?: RoleQueryParameter;
+};
+
+export type ListTicketsParams = {
+  view?: ListTicketsView;
+};
+
+export type ListTicketsView =
+  (typeof ListTicketsView)[keyof typeof ListTicketsView];
+
+export const ListTicketsView = {
+  all: "all",
+  unassigned: "unassigned",
+  mine: "mine",
+  overdue: "overdue",
+  highPriority: "highPriority",
+  recent: "recent",
+} as const;
+
+export type ListTasksParams = {
+  view?: ListTasksView;
+};
+
+export type ListTasksView = (typeof ListTasksView)[keyof typeof ListTasksView];
+
+export const ListTasksView = {
+  all: "all",
+  mineToday: "mineToday",
+  overdue: "overdue",
+  recurring: "recurring",
+} as const;
+
+export type ListActivityParams = {
+  employeeId?: string;
+  from?: string;
+  to?: string;
+};
+
+export type GlobalSearchParams = {
+  q: string;
+};

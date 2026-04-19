@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "My IT Assistance Employee Portal"
+version = "1.0.0"
+id = "artifacts/it-employee-portal"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 21212
+
+[services.development]
+run = "pnpm --filter @workspace/it-employee-portal run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/it-employee-portal", "run", "build" ]
+publicDir = "artifacts/it-employee-portal/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "21212"
+BASE_PATH = "/"
