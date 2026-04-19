@@ -85,11 +85,11 @@ export default function TicketDetail() {
 
   const { data: employees } = useQuery<{ id: string; name: string; role: string }[]>({
     queryKey: ["employees"],
-    queryFn: () => customFetch("/employees"),
+    queryFn: () => customFetch<{ id: string; name: string; role: string }[]>("/api/employees"),
   });
   const { data: slaLevels } = useQuery<{ id: string; name: string; responseHours: number; resolutionHours: number; color: string }[]>({
-    queryKey: ["listSlaLevels"],
-    queryFn: () => customFetch("/sla-levels"),
+    queryKey: ["/api/sla-levels"],
+    queryFn: () => customFetch<{ id: string; name: string; responseHours: number; resolutionHours: number; color: string }[]>("/api/sla-levels"),
   });
 
   const role = session?.user.role ?? "";

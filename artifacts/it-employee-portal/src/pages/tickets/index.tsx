@@ -65,7 +65,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
   const { data: slaLevels } = useListSlaLevels();
   const { data: employees } = useQuery<{ id: string; name: string; role: string }[]>({
     queryKey: ["employees"],
-    queryFn: () => customFetch("/employees"),
+    queryFn: () => customFetch<{ id: string; name: string; role: string }[]>("/api/employees"),
   });
   const { data: session } = useGetSession();
   const qc = useQueryClient();
