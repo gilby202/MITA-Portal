@@ -501,21 +501,247 @@ router.post("/time-clock/clock-out", async (req: AuthedRequest, res) => {
   res.json(api.ClockOutResponse.parse(await timeStatus(user.id)));
 });
 
-router.get("/time-clock/entries", async (req: AuthedRequest, res) => {
-  const user = req.portalUser!;
-  const where = can(user.role, "edit_time") ? "" : "where te.user_id = $1";
-  const params = can(user.role, "edit_time") ? [] : [user.id];
-  const result = await pool.query(`select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id ${where} order by te.clock_in_at desc limit 80`, params);
-  res.json(api.ListTimeEntriesResponse.parse(result.rows.map((row) => ({
+function timeEntryRow(row: any) {
+  return {
     id: row.id,
     userId: row.user_id,
     userName: row.user_name,
     clockInAt: iso(row.clock_in_at) ?? today(),
     clockOutAt: iso(row.clock_out_at),
     totalHours: Number(row.clock_out_at ? (new Date(row.clock_out_at).getTime() - new Date(row.clock_in_at).getTime()) / 3600000 : 0),
+    entryType: row.entry_type ?? "normal",
+    autoClockOutReason: row.auto_clock_out_reason ?? null,
     edited: Boolean(row.edited),
     editReason: row.edit_reason ?? null,
+    note: row.note ?? "",
+  };
+}
+
+router.get("/time-clock/entries", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const where = can(user.role, "edit_time") ? "" : "where te.user_id = $1";
+  const params = can(user.role, "edit_time") ? [] : [user.id];
+  const result = await pool.query(`select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id ${where} order by te.clock_in_at desc limit 80`, params);
+  res.json(api.ListTimeEntriesResponse.parse(result.rows.map(timeEntryRow)));
+});
+
+const DEFAULT_TIME_CLOCK_SETTINGS = {
+  activityChecksEnabled: true,
+  intervalMinutes: 20,
+  responseSeconds: 60,
+  autoClockOutOnFail: true,
+  bannerEnabled: true,
+  bannerText: "You are scheduled to be working right now. Please clock in.",
+  promptText: "Are you still working? Please confirm you're active.",
+};
+
+async function getTimeClockSettings() {
+  const result = await pool.query("select value from system_settings where key = 'time_clock'");
+  const stored = result.rows[0]?.value ?? {};
+  return { ...DEFAULT_TIME_CLOCK_SETTINGS, ...stored };
+}
+
+router.get("/time-clock/settings", async (_req, res) => {
+  res.json(api.GetTimeClockSettingsResponse.parse(await getTimeClockSettings()));
+});
+
+router.put("/time-clock/settings", async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Forbidden" }); return; }
+  const body = api.UpdateTimeClockSettingsBody.parse(req.body);
+  await pool.query(
+    "insert into system_settings (key, value, updated_at) values ('time_clock', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
+    [body],
+  );
+  await audit(req.portalUser!.id, "settings_update", "settings", "time_clock", `${req.portalUser!.name} updated time clock settings`);
+  res.json(api.UpdateTimeClockSettingsResponse.parse(body));
+});
+
+const DEFAULT_SCHEDULE = { daysOfWeek: [1, 2, 3, 4, 5], startTime: "09:00", endTime: "17:00", expectedDailyHours: 8, lunchMinutes: 30, active: true };
+
+async function getSchedule(userId: string) {
+  const result = await pool.query("select s.*, u.name as user_name from user_schedules s join portal_users u on u.id = s.user_id where s.user_id = $1", [userId]);
+  if (result.rows[0]) {
+    const r = result.rows[0];
+    return {
+      userId: r.user_id,
+      userName: r.user_name,
+      daysOfWeek: r.days_of_week ?? DEFAULT_SCHEDULE.daysOfWeek,
+      startTime: r.start_time,
+      endTime: r.end_time,
+      expectedDailyHours: Number(r.expected_daily_hours),
+      lunchMinutes: r.lunch_minutes,
+      active: r.active,
+    };
+  }
+  const u = await pool.query("select name from portal_users where id = $1", [userId]);
+  return { userId, userName: u.rows[0]?.name ?? "User", ...DEFAULT_SCHEDULE };
+}
+
+router.get("/time-clock/schedule/me", async (req: AuthedRequest, res) => {
+  res.json(api.GetMyScheduleResponse.parse(await getSchedule(req.portalUser!.id)));
+});
+
+router.get("/admin/schedules", async (req: AuthedRequest, res) => {
+  if (!can(req.portalUser!.role, "manage_users") && !can(req.portalUser!.role, "manage_team")) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  const users = await pool.query("select id from portal_users where status = 'active' order by name");
+  const all = await Promise.all(users.rows.map((r) => getSchedule(r.id)));
+  res.json(api.ListSchedulesResponse.parse(all));
+});
+
+router.put("/admin/schedules/:id", async (req: AuthedRequest, res) => {
+  if (!can(req.portalUser!.role, "manage_users") && !can(req.portalUser!.role, "manage_team")) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  const params = api.UpdateUserScheduleParams.parse(req.params);
+  const body = api.UpdateUserScheduleBody.parse(req.body);
+  await pool.query(
+    `insert into user_schedules (user_id, days_of_week, start_time, end_time, expected_daily_hours, lunch_minutes, active, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7, now())
+     on conflict (user_id) do update set days_of_week = excluded.days_of_week, start_time = excluded.start_time, end_time = excluded.end_time,
+       expected_daily_hours = excluded.expected_daily_hours, lunch_minutes = excluded.lunch_minutes, active = excluded.active, updated_at = now()`,
+    [params.id, JSON.stringify(body.daysOfWeek), body.startTime, body.endTime, String(body.expectedDailyHours), body.lunchMinutes, body.active],
+  );
+  await audit(req.portalUser!.id, "schedule_update", "user", params.id, `${req.portalUser!.name} updated schedule for user ${params.id}`);
+  res.json(api.UpdateUserScheduleResponse.parse(await getSchedule(params.id)));
+});
+
+router.get("/time-clock/timesheet", async (req: AuthedRequest, res) => {
+  const parsed = api.GetMyTimesheetQueryParams.parse(req.query);
+  const user = req.portalUser!;
+  const weekStart = parsed.weekStart ? new Date(parsed.weekStart) : (() => {
+    const d = new Date();
+    const day = d.getDay();
+    const diff = (day + 6) % 7; // monday-start
+    d.setDate(d.getDate() - diff);
+    d.setHours(0, 0, 0, 0);
+    return d;
+  })();
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 7);
+  const entries = await pool.query(
+    `select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id
+     where te.user_id = $1 and te.clock_in_at >= $2 and te.clock_in_at < $3
+     order by te.clock_in_at`,
+    [user.id, weekStart, weekEnd],
+  );
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(weekStart);
+    d.setDate(d.getDate() + i);
+    return { date: d.toISOString().slice(0, 10), dayOfWeek: ((i + 1) % 7), hours: 0, entries: [] as ReturnType<typeof timeEntryRow>[] };
+  });
+  for (const row of entries.rows) {
+    const e = timeEntryRow(row);
+    const idx = Math.floor((new Date(e.clockInAt).getTime() - weekStart.getTime()) / 86400000);
+    if (idx >= 0 && idx < 7) {
+      days[idx].entries.push(e);
+      days[idx].hours += e.totalHours;
+    }
+  }
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayHours = days.find((d) => d.date === todayIso)?.hours ?? 0;
+  const weekHours = days.reduce((s, d) => s + d.hours, 0);
+  res.json(api.GetMyTimesheetResponse.parse({
+    weekStart: weekStart.toISOString().slice(0, 10),
+    weekEnd: new Date(weekEnd.getTime() - 1).toISOString().slice(0, 10),
+    weekHours,
+    todayHours,
+    days,
+  }));
+});
+
+router.patch("/time-clock/entries/:id", async (req: AuthedRequest, res) => {
+  const params = api.EditTimeEntryParams.parse(req.params);
+  const body = api.EditTimeEntryBody.parse(req.body);
+  const user = req.portalUser!;
+  const result = await pool.query("select * from time_entries where id = $1", [params.id]);
+  if (!result.rows[0]) { res.status(404).json({ message: "Entry not found" }); return; }
+  const entry = result.rows[0];
+  const isOwner = entry.user_id === user.id;
+  const canEditOthers = can(user.role, "edit_time");
+  if (!isOwner && !canEditOthers) { res.status(403).json({ message: "Forbidden" }); return; }
+  if (!body.reason || !body.reason.trim()) { res.status(400).json({ message: "Reason required" }); return; }
+
+  const editorName = user.name;
+  const updates: string[] = ["edited = true", "edit_reason = $1", "edited_by_id = $2", "updated_at = now()"];
+  const values: unknown[] = [body.reason, user.id];
+  let i = 3;
+  const audits: Array<{ field: string; oldValue: string | null; newValue: string | null }> = [];
+
+  if (body.clockInAt !== undefined && body.clockInAt !== null) {
+    audits.push({ field: "clockInAt", oldValue: iso(entry.clock_in_at), newValue: new Date(body.clockInAt).toISOString() });
+    updates.push(`clock_in_at = $${i++}`);
+    values.push(new Date(body.clockInAt));
+  }
+  if (body.clockOutAt !== undefined) {
+    const newOut = body.clockOutAt ? new Date(body.clockOutAt) : null;
+    audits.push({ field: "clockOutAt", oldValue: iso(entry.clock_out_at), newValue: newOut?.toISOString() ?? null });
+    updates.push(`clock_out_at = $${i++}`);
+    values.push(newOut);
+  }
+  if (body.note !== undefined && body.note !== null) {
+    audits.push({ field: "note", oldValue: entry.note ?? "", newValue: body.note });
+    updates.push(`note = $${i++}`);
+    values.push(body.note);
+  }
+  values.push(params.id);
+  await pool.query(`update time_entries set ${updates.join(", ")} where id = $${i}`, values);
+
+  for (const a of audits) {
+    await pool.query(
+      "insert into time_entry_edits (id, entry_id, editor_id, field, old_value, new_value, reason) values ($1,$2,$3,$4,$5,$6,$7)",
+      [id("tee"), params.id, user.id, a.field, a.oldValue, a.newValue, body.reason],
+    );
+  }
+  await audit(user.id, "time_entry_edit", "time_entry", params.id, `${editorName} edited time entry: ${body.reason}`);
+
+  const updated = await pool.query(`select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id where te.id = $1`, [params.id]);
+  res.json(api.EditTimeEntryResponse.parse(timeEntryRow(updated.rows[0])));
+});
+
+router.get("/time-clock/entries/:id/edits", async (req: AuthedRequest, res) => {
+  const params = api.ListTimeEntryEditsParams.parse(req.params);
+  const result = await pool.query(
+    `select e.*, u.name as editor_name from time_entry_edits e join portal_users u on u.id = e.editor_id
+     where e.entry_id = $1 order by e.created_at desc`,
+    [params.id],
+  );
+  res.json(api.ListTimeEntryEditsResponse.parse(result.rows.map((r) => ({
+    id: r.id, entryId: r.entry_id, editorId: r.editor_id, editorName: r.editor_name,
+    field: r.field, oldValue: r.old_value, newValue: r.new_value, reason: r.reason,
+    createdAt: iso(r.created_at) ?? today(),
   }))));
+});
+
+router.post("/time-clock/auto-clock-out", async (req: AuthedRequest, res) => {
+  const body = api.AutoClockOutBody.parse(req.body);
+  const user = req.portalUser!;
+  const active = await pool.query("select * from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1", [user.id]);
+  if (active.rows[0]) {
+    await pool.query(
+      "update time_entries set clock_out_at = now(), entry_type = 'auto_clock_out', auto_clock_out_reason = $1, updated_at = now() where id = $2",
+      [body.reason, active.rows[0].id],
+    );
+    await audit(user.id, "auto_clock_out", "time_entry", active.rows[0].id, `${user.name} auto clocked out: ${body.reason}`);
+  }
+  res.json(api.AutoClockOutResponse.parse(await timeStatus(user.id)));
+});
+
+router.get("/admin/timesheets", async (req: AuthedRequest, res) => {
+  if (!can(req.portalUser!.role, "edit_time")) { res.status(403).json({ message: "Forbidden" }); return; }
+  const parsed = api.ListAdminTimesheetsQueryParams.parse(req.query);
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (parsed.userId) { params.push(parsed.userId); where.push(`te.user_id = $${params.length}`); }
+  if (parsed.from) { params.push(new Date(parsed.from)); where.push(`te.clock_in_at >= $${params.length}`); }
+  if (parsed.to) { params.push(new Date(parsed.to)); where.push(`te.clock_in_at <= $${params.length}`); }
+  if (parsed.status === "edited") where.push("te.edited = true");
+  if (parsed.status === "auto_clock_out") where.push("te.entry_type = 'auto_clock_out'");
+  if (parsed.status === "missed") where.push("te.clock_out_at is null and te.clock_in_at < now() - interval '1 day'");
+  const sql = `select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id ${where.length ? "where " + where.join(" and ") : ""} order by te.clock_in_at desc limit 200`;
+  const result = await pool.query(sql, params);
+  res.json(api.ListAdminTimesheetsResponse.parse(result.rows.map(timeEntryRow)));
 });
 
 router.get("/tickets", async (req: AuthedRequest, res) => {

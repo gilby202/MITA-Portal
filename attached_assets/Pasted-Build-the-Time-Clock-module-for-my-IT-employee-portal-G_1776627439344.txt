@@ -1,0 +1,138 @@
+Build the Time Clock module for my IT employee portal.
+
+Goal:
+Create a professional employee time clock system that is always visible in the top header and gives admins full control over schedules, worked hours, and time clock rules.
+
+Core requirements:
+
+1. Header Time Clock Widget
+- Add a time clock section in the main header/navigation bar.
+- If the user is clocked out, show a clear "Clock In" button.
+- If the user is clocked in, show:
+  - "Clock Out" button
+  - live running timer showing total time clocked in for the current shift
+  - current status as Clocked In
+- The header should also include a link to the user profile page where they can view:
+  - total worked hours
+  - today’s hours
+  - weekly hours
+  - schedule
+  - recent time entries
+
+2. Time Clock Functions
+- Employees must be able to:
+  - clock in
+  - clock out
+  - view today’s hours
+  - view weekly timesheet
+  - request or submit edits to time entries with a required reason
+- Any manual edit to a time entry must store:
+  - original value
+  - new value
+  - reason for edit
+  - who made the edit
+  - timestamp of the edit
+- Show edit history for accountability
+
+3. Activity Check While Clocked In
+- Every 20 minutes, if a user is clocked in, the system must run an activity confirmation check.
+- This can be a popup, banner, or modal asking the user to confirm they are still active.
+- If the user confirms, continue the shift normally.
+- If the user does not confirm within the allowed response time, mark the check as failed.
+- If the check fails, automatically clock the user out.
+- Save the auto clock-out event in the logs with the reason "Activity check failed".
+
+4. Admin-Controlled Activity Settings
+- Add settings in the Super Admin / Admin settings page so Super Admin can control:
+  - whether activity checks are enabled
+  - how often checks happen
+  - how long the user has to respond
+  - whether failed checks auto clock out the user
+  - banner/popup wording
+- These settings should be editable from the admin dashboard without code changes.
+
+5. Schedule Management
+- Add per-user schedule settings.
+- Admin must be able to assign and edit for each user:
+  - scheduled work days
+  - start time
+  - end time
+  - expected daily hours
+  - optional lunch duration
+  - active/inactive schedule status
+- Users should be able to view their own schedule on their profile page.
+- Admin can edit schedule and working hour expectations per user.
+
+6. Worked Hours and Timesheets
+- Create a timesheet area where users can see:
+  - today’s worked time
+  - total weekly worked time
+  - each clock in/out entry for the week
+  - status notes like manual edit or auto clock out
+- Admin should be able to review all employee timesheets.
+- Add filtering by employee, date range, and status.
+
+7. Banner Reminder
+- Show a visible banner on screen if the user is scheduled to be working but is not clocked in.
+- Example logic:
+  - if current time falls inside the user’s assigned schedule
+  - and the user is not clocked in
+  - show a warning banner such as:
+    "You are scheduled to be working right now. Please clock in."
+- Banner should disappear once the user clocks in.
+- Admin should be able to enable or disable this reminder system.
+
+8. User Profile Time Section
+- Add a profile page or profile section where the user can see:
+  - assigned schedule
+  - total hours worked this week
+  - total hours worked today
+  - recent timesheet entries
+  - edit requests submitted
+- Admin should have permission to edit user schedule, expected hours, and time settings from the admin side.
+
+9. Roles and Permissions
+- Employee:
+  - can clock in/out
+  - can view own hours and schedule
+  - can submit edit requests with reason
+- Admin:
+  - can view and edit employee schedules
+  - can review timesheets
+  - can approve or edit time entries
+- Super Admin:
+  - full control over all time clock settings
+  - can change activity-check rules and global time clock configuration
+
+10. Data and Audit Requirements
+- Store all time clock data in a structured database.
+- Each time entry should include:
+  - user ID
+  - clock in time
+  - clock out time
+  - total duration
+  - entry type
+  - edit reason if changed
+  - auto clock-out reason if applicable
+  - created at / updated at timestamps
+- Maintain a full audit trail for compliance and accountability.
+
+11. UI Expectations
+- Clean, modern, professional interface
+- Easy to use on desktop first, but responsive for mobile
+- Header timer should update live in real time
+- Timesheet should be easy to read with cards or table layout
+- Use color indicators for:
+  - clocked in
+  - clocked out
+  - missed clock-in
+  - auto clock-out
+  - edited entries
+
+12. Build Notes
+- Make this module production-ready and scalable
+- Use clear component structure
+- Separate frontend UI, backend logic, and admin settings
+- Include dummy sample users and sample time entries for testing
+- Include comments in code where important business logic exists
+- Make sure schedule reminder logic, activity checks, and auto clock-out logic are all working together properly

@@ -10,9 +10,12 @@ export interface TimeEntry {
   id: string;
   userId: string;
   userName: string;
-  clockInAt: string;
-  clockOutAt?: string | null;
+  clockInAt: Date;
+  clockOutAt: Date | null;
   totalHours: number;
+  entryType: string;
+  autoClockOutReason: string | null;
   edited: boolean;
-  editReason?: string | null;
+  editReason: string | null;
+  note: string;
 }

@@ -22,6 +22,7 @@ import type {
   AnnouncementInput,
   Asset,
   AssetInput,
+  AutoClockOutInput,
   Branding,
   BrandingInput,
   ChecklistItemUpdateInput,
@@ -34,9 +35,11 @@ import type {
   DailyChecklist,
   DashboardResponse,
   GetDashboardParams,
+  GetMyTimesheetParams,
   GlobalSearchParams,
   HealthStatus,
   ListActivityParams,
+  ListAdminTimesheetsParams,
   ListTasksParams,
   ListTicketsParams,
   NoteInput,
@@ -57,9 +60,15 @@ import type {
   TicketDetail,
   TicketInput,
   TicketUpdateInput,
+  TimeClockSettings,
   TimeClockStatus,
   TimeEntry,
+  TimeEntryEdit,
+  TimeEntryEditInput,
+  Timesheet,
   UserInput,
+  UserSchedule,
+  UserScheduleInput,
   UserUpdateInput,
   VaultItem,
 } from "./api.schemas";
@@ -3203,6 +3212,845 @@ export const useUpdateUser = <
 > => {
   return useMutation(getUpdateUserMutationOptions(options));
 };
+
+/**
+ * @summary Get time clock settings (activity checks, banner)
+ */
+export const getGetTimeClockSettingsUrl = () => {
+  return `/api/time-clock/settings`;
+};
+
+export const getTimeClockSettings = async (
+  options?: RequestInit,
+): Promise<TimeClockSettings> => {
+  return customFetch<TimeClockSettings>(getGetTimeClockSettingsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetTimeClockSettingsQueryKey = () => {
+  return [`/api/time-clock/settings`] as const;
+};
+
+export const getGetTimeClockSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTimeClockSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTimeClockSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTimeClockSettingsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getTimeClockSettings>>
+  > = ({ signal }) => getTimeClockSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTimeClockSettings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetTimeClockSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTimeClockSettings>>
+>;
+export type GetTimeClockSettingsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get time clock settings (activity checks, banner)
+ */
+
+export function useGetTimeClockSettings<
+  TData = Awaited<ReturnType<typeof getTimeClockSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getTimeClockSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetTimeClockSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update time clock settings (super_admin only)
+ */
+export const getUpdateTimeClockSettingsUrl = () => {
+  return `/api/time-clock/settings`;
+};
+
+export const updateTimeClockSettings = async (
+  timeClockSettings: TimeClockSettings,
+  options?: RequestInit,
+): Promise<TimeClockSettings> => {
+  return customFetch<TimeClockSettings>(getUpdateTimeClockSettingsUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(timeClockSettings),
+  });
+};
+
+export const getUpdateTimeClockSettingsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateTimeClockSettings>>,
+    TError,
+    { data: BodyType<TimeClockSettings> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateTimeClockSettings>>,
+  TError,
+  { data: BodyType<TimeClockSettings> },
+  TContext
+> => {
+  const mutationKey = ["updateTimeClockSettings"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateTimeClockSettings>>,
+    { data: BodyType<TimeClockSettings> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateTimeClockSettings(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateTimeClockSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateTimeClockSettings>>
+>;
+export type UpdateTimeClockSettingsMutationBody = BodyType<TimeClockSettings>;
+export type UpdateTimeClockSettingsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update time clock settings (super_admin only)
+ */
+export const useUpdateTimeClockSettings = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateTimeClockSettings>>,
+    TError,
+    { data: BodyType<TimeClockSettings> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateTimeClockSettings>>,
+  TError,
+  { data: BodyType<TimeClockSettings> },
+  TContext
+> => {
+  return useMutation(getUpdateTimeClockSettingsMutationOptions(options));
+};
+
+/**
+ * @summary Get the current user's schedule
+ */
+export const getGetMyScheduleUrl = () => {
+  return `/api/time-clock/schedule/me`;
+};
+
+export const getMySchedule = async (
+  options?: RequestInit,
+): Promise<UserSchedule> => {
+  return customFetch<UserSchedule>(getGetMyScheduleUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMyScheduleQueryKey = () => {
+  return [`/api/time-clock/schedule/me`] as const;
+};
+
+export const getGetMyScheduleQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMySchedule>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMySchedule>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMyScheduleQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMySchedule>>> = ({
+    signal,
+  }) => getMySchedule({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMySchedule>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMyScheduleQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMySchedule>>
+>;
+export type GetMyScheduleQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the current user's schedule
+ */
+
+export function useGetMySchedule<
+  TData = Awaited<ReturnType<typeof getMySchedule>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMySchedule>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMyScheduleQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Weekly timesheet for the current user
+ */
+export const getGetMyTimesheetUrl = (params?: GetMyTimesheetParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/time-clock/timesheet?${stringifiedParams}`
+    : `/api/time-clock/timesheet`;
+};
+
+export const getMyTimesheet = async (
+  params?: GetMyTimesheetParams,
+  options?: RequestInit,
+): Promise<Timesheet> => {
+  return customFetch<Timesheet>(getGetMyTimesheetUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMyTimesheetQueryKey = (params?: GetMyTimesheetParams) => {
+  return [`/api/time-clock/timesheet`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetMyTimesheetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMyTimesheet>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetMyTimesheetParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMyTimesheet>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMyTimesheetQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyTimesheet>>> = ({
+    signal,
+  }) => getMyTimesheet(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMyTimesheet>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMyTimesheetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMyTimesheet>>
+>;
+export type GetMyTimesheetQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Weekly timesheet for the current user
+ */
+
+export function useGetMyTimesheet<
+  TData = Awaited<ReturnType<typeof getMyTimesheet>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetMyTimesheetParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMyTimesheet>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMyTimesheetQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getEditTimeEntryUrl = (id: string) => {
+  return `/api/time-clock/entries/${id}`;
+};
+
+export const editTimeEntry = async (
+  id: string,
+  timeEntryEditInput: TimeEntryEditInput,
+  options?: RequestInit,
+): Promise<TimeEntry> => {
+  return customFetch<TimeEntry>(getEditTimeEntryUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(timeEntryEditInput),
+  });
+};
+
+export const getEditTimeEntryMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof editTimeEntry>>,
+    TError,
+    { id: string; data: BodyType<TimeEntryEditInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof editTimeEntry>>,
+  TError,
+  { id: string; data: BodyType<TimeEntryEditInput> },
+  TContext
+> => {
+  const mutationKey = ["editTimeEntry"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof editTimeEntry>>,
+    { id: string; data: BodyType<TimeEntryEditInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return editTimeEntry(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type EditTimeEntryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof editTimeEntry>>
+>;
+export type EditTimeEntryMutationBody = BodyType<TimeEntryEditInput>;
+export type EditTimeEntryMutationError = ErrorType<unknown>;
+
+export const useEditTimeEntry = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof editTimeEntry>>,
+    TError,
+    { id: string; data: BodyType<TimeEntryEditInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof editTimeEntry>>,
+  TError,
+  { id: string; data: BodyType<TimeEntryEditInput> },
+  TContext
+> => {
+  return useMutation(getEditTimeEntryMutationOptions(options));
+};
+
+export const getListTimeEntryEditsUrl = (id: string) => {
+  return `/api/time-clock/entries/${id}/edits`;
+};
+
+export const listTimeEntryEdits = async (
+  id: string,
+  options?: RequestInit,
+): Promise<TimeEntryEdit[]> => {
+  return customFetch<TimeEntryEdit[]>(getListTimeEntryEditsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListTimeEntryEditsQueryKey = (id: string) => {
+  return [`/api/time-clock/entries/${id}/edits`] as const;
+};
+
+export const getListTimeEntryEditsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTimeEntryEdits>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listTimeEntryEdits>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListTimeEntryEditsQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listTimeEntryEdits>>
+  > = ({ signal }) => listTimeEntryEdits(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTimeEntryEdits>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListTimeEntryEditsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listTimeEntryEdits>>
+>;
+export type ListTimeEntryEditsQueryError = ErrorType<unknown>;
+
+export function useListTimeEntryEdits<
+  TData = Awaited<ReturnType<typeof listTimeEntryEdits>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listTimeEntryEdits>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListTimeEntryEditsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Mark current shift as auto clocked out due to a failed activity check
+ */
+export const getAutoClockOutUrl = () => {
+  return `/api/time-clock/auto-clock-out`;
+};
+
+export const autoClockOut = async (
+  autoClockOutInput: AutoClockOutInput,
+  options?: RequestInit,
+): Promise<TimeClockStatus> => {
+  return customFetch<TimeClockStatus>(getAutoClockOutUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(autoClockOutInput),
+  });
+};
+
+export const getAutoClockOutMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof autoClockOut>>,
+    TError,
+    { data: BodyType<AutoClockOutInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof autoClockOut>>,
+  TError,
+  { data: BodyType<AutoClockOutInput> },
+  TContext
+> => {
+  const mutationKey = ["autoClockOut"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof autoClockOut>>,
+    { data: BodyType<AutoClockOutInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return autoClockOut(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AutoClockOutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof autoClockOut>>
+>;
+export type AutoClockOutMutationBody = BodyType<AutoClockOutInput>;
+export type AutoClockOutMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Mark current shift as auto clocked out due to a failed activity check
+ */
+export const useAutoClockOut = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof autoClockOut>>,
+    TError,
+    { data: BodyType<AutoClockOutInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof autoClockOut>>,
+  TError,
+  { data: BodyType<AutoClockOutInput> },
+  TContext
+> => {
+  return useMutation(getAutoClockOutMutationOptions(options));
+};
+
+/**
+ * @summary List all user schedules (admin)
+ */
+export const getListSchedulesUrl = () => {
+  return `/api/admin/schedules`;
+};
+
+export const listSchedules = async (
+  options?: RequestInit,
+): Promise<UserSchedule[]> => {
+  return customFetch<UserSchedule[]>(getListSchedulesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSchedulesQueryKey = () => {
+  return [`/api/admin/schedules`] as const;
+};
+
+export const getListSchedulesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSchedules>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSchedules>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSchedulesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSchedules>>> = ({
+    signal,
+  }) => listSchedules({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSchedules>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSchedulesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSchedules>>
+>;
+export type ListSchedulesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List all user schedules (admin)
+ */
+
+export function useListSchedules<
+  TData = Awaited<ReturnType<typeof listSchedules>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSchedules>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSchedulesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update a user's schedule (admin)
+ */
+export const getUpdateUserScheduleUrl = (id: string) => {
+  return `/api/admin/schedules/${id}`;
+};
+
+export const updateUserSchedule = async (
+  id: string,
+  userScheduleInput: UserScheduleInput,
+  options?: RequestInit,
+): Promise<UserSchedule> => {
+  return customFetch<UserSchedule>(getUpdateUserScheduleUrl(id), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(userScheduleInput),
+  });
+};
+
+export const getUpdateUserScheduleMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateUserSchedule>>,
+    TError,
+    { id: string; data: BodyType<UserScheduleInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateUserSchedule>>,
+  TError,
+  { id: string; data: BodyType<UserScheduleInput> },
+  TContext
+> => {
+  const mutationKey = ["updateUserSchedule"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateUserSchedule>>,
+    { id: string; data: BodyType<UserScheduleInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateUserSchedule(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateUserScheduleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateUserSchedule>>
+>;
+export type UpdateUserScheduleMutationBody = BodyType<UserScheduleInput>;
+export type UpdateUserScheduleMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update a user's schedule (admin)
+ */
+export const useUpdateUserSchedule = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateUserSchedule>>,
+    TError,
+    { id: string; data: BodyType<UserScheduleInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateUserSchedule>>,
+  TError,
+  { id: string; data: BodyType<UserScheduleInput> },
+  TContext
+> => {
+  return useMutation(getUpdateUserScheduleMutationOptions(options));
+};
+
+/**
+ * @summary All employee time entries with filters (admin)
+ */
+export const getListAdminTimesheetsUrl = (
+  params?: ListAdminTimesheetsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/timesheets?${stringifiedParams}`
+    : `/api/admin/timesheets`;
+};
+
+export const listAdminTimesheets = async (
+  params?: ListAdminTimesheetsParams,
+  options?: RequestInit,
+): Promise<TimeEntry[]> => {
+  return customFetch<TimeEntry[]>(getListAdminTimesheetsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAdminTimesheetsQueryKey = (
+  params?: ListAdminTimesheetsParams,
+) => {
+  return [`/api/admin/timesheets`, ...(params ? [params] : [])] as const;
+};
+
+export const getListAdminTimesheetsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAdminTimesheets>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListAdminTimesheetsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAdminTimesheets>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAdminTimesheetsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAdminTimesheets>>
+  > = ({ signal }) =>
+    listAdminTimesheets(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAdminTimesheets>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAdminTimesheetsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAdminTimesheets>>
+>;
+export type ListAdminTimesheetsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary All employee time entries with filters (admin)
+ */
+
+export function useListAdminTimesheets<
+  TData = Awaited<ReturnType<typeof listAdminTimesheets>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListAdminTimesheetsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAdminTimesheets>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAdminTimesheetsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Get current branding settings (logo)

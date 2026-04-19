@@ -272,11 +272,14 @@ export const ListTimeEntriesResponseItem = zod.object({
   id: zod.string(),
   userId: zod.string(),
   userName: zod.string(),
-  clockInAt: zod.string(),
-  clockOutAt: zod.string().nullish(),
+  clockInAt: zod.coerce.date(),
+  clockOutAt: zod.coerce.date().nullable(),
   totalHours: zod.number(),
+  entryType: zod.string(),
+  autoClockOutReason: zod.string().nullable(),
   edited: zod.boolean(),
-  editReason: zod.string().nullish(),
+  editReason: zod.string().nullable(),
+  note: zod.string(),
 });
 export const ListTimeEntriesResponse = zod.array(ListTimeEntriesResponseItem);
 
@@ -1140,6 +1143,220 @@ export const UpdateUserResponse = zod.object({
   lastLoginAt: zod.string().nullish(),
   ptoBalanceHours: zod.number(),
 });
+
+/**
+ * @summary Get time clock settings (activity checks, banner)
+ */
+export const GetTimeClockSettingsResponse = zod.object({
+  activityChecksEnabled: zod.boolean(),
+  intervalMinutes: zod.number(),
+  responseSeconds: zod.number(),
+  autoClockOutOnFail: zod.boolean(),
+  bannerEnabled: zod.boolean(),
+  bannerText: zod.string(),
+  promptText: zod.string(),
+});
+
+/**
+ * @summary Update time clock settings (super_admin only)
+ */
+export const UpdateTimeClockSettingsBody = zod.object({
+  activityChecksEnabled: zod.boolean(),
+  intervalMinutes: zod.number(),
+  responseSeconds: zod.number(),
+  autoClockOutOnFail: zod.boolean(),
+  bannerEnabled: zod.boolean(),
+  bannerText: zod.string(),
+  promptText: zod.string(),
+});
+
+export const UpdateTimeClockSettingsResponse = zod.object({
+  activityChecksEnabled: zod.boolean(),
+  intervalMinutes: zod.number(),
+  responseSeconds: zod.number(),
+  autoClockOutOnFail: zod.boolean(),
+  bannerEnabled: zod.boolean(),
+  bannerText: zod.string(),
+  promptText: zod.string(),
+});
+
+/**
+ * @summary Get the current user's schedule
+ */
+export const GetMyScheduleResponse = zod.object({
+  userId: zod.string(),
+  userName: zod.string(),
+  daysOfWeek: zod.array(zod.number()),
+  startTime: zod.string(),
+  endTime: zod.string(),
+  expectedDailyHours: zod.number(),
+  lunchMinutes: zod.number(),
+  active: zod.boolean(),
+});
+
+/**
+ * @summary Weekly timesheet for the current user
+ */
+export const GetMyTimesheetQueryParams = zod.object({
+  weekStart: zod.date().optional(),
+});
+
+export const GetMyTimesheetResponse = zod.object({
+  weekStart: zod.coerce.date(),
+  weekEnd: zod.coerce.date(),
+  weekHours: zod.number(),
+  todayHours: zod.number(),
+  days: zod.array(
+    zod.object({
+      date: zod.coerce.date(),
+      dayOfWeek: zod.number(),
+      hours: zod.number(),
+      entries: zod.array(
+        zod.object({
+          id: zod.string(),
+          userId: zod.string(),
+          userName: zod.string(),
+          clockInAt: zod.coerce.date(),
+          clockOutAt: zod.coerce.date().nullable(),
+          totalHours: zod.number(),
+          entryType: zod.string(),
+          autoClockOutReason: zod.string().nullable(),
+          edited: zod.boolean(),
+          editReason: zod.string().nullable(),
+          note: zod.string(),
+        }),
+      ),
+    }),
+  ),
+});
+
+export const EditTimeEntryParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const EditTimeEntryBody = zod.object({
+  clockInAt: zod.coerce.date().nullish(),
+  clockOutAt: zod.coerce.date().nullish(),
+  note: zod.string().nullish(),
+  reason: zod.string(),
+});
+
+export const EditTimeEntryResponse = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  clockInAt: zod.coerce.date(),
+  clockOutAt: zod.coerce.date().nullable(),
+  totalHours: zod.number(),
+  entryType: zod.string(),
+  autoClockOutReason: zod.string().nullable(),
+  edited: zod.boolean(),
+  editReason: zod.string().nullable(),
+  note: zod.string(),
+});
+
+export const ListTimeEntryEditsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListTimeEntryEditsResponseItem = zod.object({
+  id: zod.string(),
+  entryId: zod.string(),
+  editorId: zod.string(),
+  editorName: zod.string(),
+  field: zod.string(),
+  oldValue: zod.string().nullable(),
+  newValue: zod.string().nullable(),
+  reason: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+export const ListTimeEntryEditsResponse = zod.array(
+  ListTimeEntryEditsResponseItem,
+);
+
+/**
+ * @summary Mark current shift as auto clocked out due to a failed activity check
+ */
+export const AutoClockOutBody = zod.object({
+  reason: zod.string(),
+});
+
+export const AutoClockOutResponse = zod.object({
+  isClockedIn: zod.boolean(),
+  activeEntryId: zod.string().nullable(),
+  clockedInAt: zod.string().nullable(),
+  todayHours: zod.number(),
+  weekHours: zod.number(),
+});
+
+/**
+ * @summary List all user schedules (admin)
+ */
+export const ListSchedulesResponseItem = zod.object({
+  userId: zod.string(),
+  userName: zod.string(),
+  daysOfWeek: zod.array(zod.number()),
+  startTime: zod.string(),
+  endTime: zod.string(),
+  expectedDailyHours: zod.number(),
+  lunchMinutes: zod.number(),
+  active: zod.boolean(),
+});
+export const ListSchedulesResponse = zod.array(ListSchedulesResponseItem);
+
+/**
+ * @summary Update a user's schedule (admin)
+ */
+export const UpdateUserScheduleParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateUserScheduleBody = zod.object({
+  daysOfWeek: zod.array(zod.number()),
+  startTime: zod.string(),
+  endTime: zod.string(),
+  expectedDailyHours: zod.number(),
+  lunchMinutes: zod.number(),
+  active: zod.boolean(),
+});
+
+export const UpdateUserScheduleResponse = zod.object({
+  userId: zod.string(),
+  userName: zod.string(),
+  daysOfWeek: zod.array(zod.number()),
+  startTime: zod.string(),
+  endTime: zod.string(),
+  expectedDailyHours: zod.number(),
+  lunchMinutes: zod.number(),
+  active: zod.boolean(),
+});
+
+/**
+ * @summary All employee time entries with filters (admin)
+ */
+export const ListAdminTimesheetsQueryParams = zod.object({
+  userId: zod.coerce.string().optional(),
+  from: zod.date().optional(),
+  to: zod.date().optional(),
+  status: zod.enum(["all", "edited", "auto_clock_out", "missed"]).optional(),
+});
+
+export const ListAdminTimesheetsResponseItem = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  clockInAt: zod.coerce.date(),
+  clockOutAt: zod.coerce.date().nullable(),
+  totalHours: zod.number(),
+  entryType: zod.string(),
+  autoClockOutReason: zod.string().nullable(),
+  edited: zod.boolean(),
+  editReason: zod.string().nullable(),
+  note: zod.string(),
+});
+export const ListAdminTimesheetsResponse = zod.array(
+  ListAdminTimesheetsResponseItem,
+);
 
 /**
  * @summary Get current branding settings (logo)

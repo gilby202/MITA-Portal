@@ -38,10 +38,34 @@ export const timeEntriesTable = pgTable("time_entries", {
   clockInAt: timestamp("clock_in_at", { withTimezone: true }).notNull().defaultNow(),
   clockOutAt: timestamp("clock_out_at", { withTimezone: true }),
   note: text("note").notNull().default(""),
+  entryType: text("entry_type").notNull().default("normal"),
+  autoClockOutReason: text("auto_clock_out_reason"),
   edited: boolean("edited").notNull().default(false),
   editReason: text("edit_reason"),
   editedById: text("edited_by_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const timeEntryEditsTable = pgTable("time_entry_edits", {
+  id: text("id").primaryKey(),
+  entryId: text("entry_id").notNull(),
+  editorId: text("editor_id").notNull(),
+  field: text("field").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userSchedulesTable = pgTable("user_schedules", {
+  userId: text("user_id").primaryKey(),
+  daysOfWeek: jsonb("days_of_week").$type<number[]>().notNull().default([1, 2, 3, 4, 5]),
+  startTime: text("start_time").notNull().default("09:00"),
+  endTime: text("end_time").notNull().default("17:00"),
+  expectedDailyHours: numeric("expected_daily_hours").notNull().default("8"),
+  lunchMinutes: integer("lunch_minutes").notNull().default(30),
+  active: boolean("active").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

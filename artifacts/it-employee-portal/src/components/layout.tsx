@@ -22,6 +22,9 @@ import {
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { TimeClockWidget } from "@/components/time-clock-widget";
+import { ActivityCheckModal } from "@/components/activity-check-modal";
+import { ScheduleBanner } from "@/components/schedule-banner";
 import { getGetSessionQueryKey, useGetBranding, useGetSession } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
 import {
@@ -187,7 +190,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           <div className="flex-1 lg:flex-none"></div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <TimeClockWidget />
             <ThemeToggle />
             <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => setLocation("/search")}>
               <Search className="mr-2 h-4 w-4" />
@@ -202,10 +206,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
+        <ScheduleBanner />
+
         <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4 sm:p-6 lg:p-8">
           {children}
         </main>
       </div>
+      <ActivityCheckModal />
     </div>
   );
 }

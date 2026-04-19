@@ -22,6 +22,88 @@ export const UserRole = {
   read_only: "read_only",
 } as const;
 
+export interface AutoClockOutInput {
+  reason: string;
+}
+
+export interface TimeClockSettings {
+  activityChecksEnabled: boolean;
+  intervalMinutes: number;
+  responseSeconds: number;
+  autoClockOutOnFail: boolean;
+  bannerEnabled: boolean;
+  bannerText: string;
+  promptText: string;
+}
+
+export interface UserSchedule {
+  userId: string;
+  userName: string;
+  daysOfWeek: number[];
+  startTime: string;
+  endTime: string;
+  expectedDailyHours: number;
+  lunchMinutes: number;
+  active: boolean;
+}
+
+export interface UserScheduleInput {
+  daysOfWeek: number[];
+  startTime: string;
+  endTime: string;
+  expectedDailyHours: number;
+  lunchMinutes: number;
+  active: boolean;
+}
+
+export interface TimeEntry {
+  id: string;
+  userId: string;
+  userName: string;
+  clockInAt: string;
+  clockOutAt: string | null;
+  totalHours: number;
+  entryType: string;
+  autoClockOutReason: string | null;
+  edited: boolean;
+  editReason: string | null;
+  note: string;
+}
+
+export interface TimeEntryEdit {
+  id: string;
+  entryId: string;
+  editorId: string;
+  editorName: string;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  reason: string;
+  createdAt: string;
+}
+
+export interface TimeEntryEditInput {
+  clockInAt?: string | null;
+  clockOutAt?: string | null;
+  note?: string | null;
+  reason: string;
+}
+
+export type TimesheetDaysItem = {
+  date: string;
+  dayOfWeek: number;
+  hours: number;
+  entries: TimeEntry[];
+};
+
+export interface Timesheet {
+  weekStart: string;
+  weekEnd: string;
+  weekHours: number;
+  todayHours: number;
+  days: TimesheetDaysItem[];
+}
+
 export interface Branding {
   logoDataUrl: string | null;
   updatedAt: string | null;
@@ -201,17 +283,6 @@ export interface DashboardResponse {
   notifications: Notification[];
   checklist: DailyChecklist;
   teamActivity: ActivityItem[];
-}
-
-export interface TimeEntry {
-  id: string;
-  userId: string;
-  userName: string;
-  clockInAt: string;
-  clockOutAt?: string | null;
-  totalHours: number;
-  edited: boolean;
-  editReason?: string | null;
 }
 
 export interface NoteInput {
@@ -551,6 +622,27 @@ export type ListActivityParams = {
   from?: string;
   to?: string;
 };
+
+export type GetMyTimesheetParams = {
+  weekStart?: string;
+};
+
+export type ListAdminTimesheetsParams = {
+  userId?: string;
+  from?: string;
+  to?: string;
+  status?: ListAdminTimesheetsStatus;
+};
+
+export type ListAdminTimesheetsStatus =
+  (typeof ListAdminTimesheetsStatus)[keyof typeof ListAdminTimesheetsStatus];
+
+export const ListAdminTimesheetsStatus = {
+  all: "all",
+  edited: "edited",
+  auto_clock_out: "auto_clock_out",
+  missed: "missed",
+} as const;
 
 export type GlobalSearchParams = {
   q: string;

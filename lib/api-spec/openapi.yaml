@@ -638,6 +638,186 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalUser"
+  /time-clock/settings:
+    get:
+      operationId: getTimeClockSettings
+      tags: [portal]
+      summary: Get time clock settings (activity checks, banner)
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeClockSettings"
+    put:
+      operationId: updateTimeClockSettings
+      tags: [portal]
+      summary: Update time clock settings (super_admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimeClockSettings"
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeClockSettings"
+  /time-clock/schedule/me:
+    get:
+      operationId: getMySchedule
+      tags: [portal]
+      summary: Get the current user's schedule
+      responses:
+        "200":
+          description: Schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSchedule"
+  /time-clock/timesheet:
+    get:
+      operationId: getMyTimesheet
+      tags: [portal]
+      summary: Weekly timesheet for the current user
+      parameters:
+        - name: weekStart
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Timesheet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Timesheet"
+  /time-clock/entries/{id}:
+    patch:
+      operationId: editTimeEntry
+      tags: [portal]
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimeEntryEditInput"
+      responses:
+        "200":
+          description: Updated entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeEntry"
+  /time-clock/entries/{id}/edits:
+    get:
+      operationId: listTimeEntryEdits
+      tags: [portal]
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Edit history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimeEntryEdit"
+  /time-clock/auto-clock-out:
+    post:
+      operationId: autoClockOut
+      tags: [portal]
+      summary: Mark current shift as auto clocked out due to a failed activity check
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutoClockOutInput"
+      responses:
+        "200":
+          description: Updated time clock status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeClockStatus"
+  /admin/schedules:
+    get:
+      operationId: listSchedules
+      tags: [portal]
+      summary: List all user schedules (admin)
+      responses:
+        "200":
+          description: Schedules
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserSchedule"
+  /admin/schedules/{id}:
+    put:
+      operationId: updateUserSchedule
+      tags: [portal]
+      summary: Update a user's schedule (admin)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserScheduleInput"
+      responses:
+        "200":
+          description: Updated schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSchedule"
+  /admin/timesheets:
+    get:
+      operationId: listAdminTimesheets
+      tags: [portal]
+      summary: All employee time entries with filters (admin)
+      parameters:
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, edited, auto_clock_out, missed]
+      responses:
+        "200":
+          description: Time entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimeEntry"
   /branding:
     get:
       operationId: getBranding
@@ -710,6 +890,174 @@ components:
     UserRole:
       type: string
       enum: [super_admin, admin, manager, technician, dispatcher, sales, billing, read_only]
+    AutoClockOutInput:
+      type: object
+      properties:
+        reason:
+          type: string
+      required: [reason]
+    TimeClockSettings:
+      type: object
+      properties:
+        activityChecksEnabled:
+          type: boolean
+        intervalMinutes:
+          type: integer
+        responseSeconds:
+          type: integer
+        autoClockOutOnFail:
+          type: boolean
+        bannerEnabled:
+          type: boolean
+        bannerText:
+          type: string
+        promptText:
+          type: string
+      required: [activityChecksEnabled, intervalMinutes, responseSeconds, autoClockOutOnFail, bannerEnabled, bannerText, promptText]
+    UserSchedule:
+      type: object
+      properties:
+        userId:
+          type: string
+        userName:
+          type: string
+        daysOfWeek:
+          type: array
+          items:
+            type: integer
+        startTime:
+          type: string
+        endTime:
+          type: string
+        expectedDailyHours:
+          type: number
+        lunchMinutes:
+          type: integer
+        active:
+          type: boolean
+      required: [userId, userName, daysOfWeek, startTime, endTime, expectedDailyHours, lunchMinutes, active]
+    UserScheduleInput:
+      type: object
+      properties:
+        daysOfWeek:
+          type: array
+          items:
+            type: integer
+        startTime:
+          type: string
+        endTime:
+          type: string
+        expectedDailyHours:
+          type: number
+        lunchMinutes:
+          type: integer
+        active:
+          type: boolean
+      required: [daysOfWeek, startTime, endTime, expectedDailyHours, lunchMinutes, active]
+    TimeEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        userName:
+          type: string
+        clockInAt:
+          type: string
+          format: date-time
+        clockOutAt:
+          type: string
+          format: date-time
+          nullable: true
+        totalHours:
+          type: number
+        entryType:
+          type: string
+        autoClockOutReason:
+          type: string
+          nullable: true
+        edited:
+          type: boolean
+        editReason:
+          type: string
+          nullable: true
+        note:
+          type: string
+      required: [id, userId, userName, clockInAt, clockOutAt, totalHours, entryType, autoClockOutReason, edited, editReason, note]
+    TimeEntryEdit:
+      type: object
+      properties:
+        id:
+          type: string
+        entryId:
+          type: string
+        editorId:
+          type: string
+        editorName:
+          type: string
+        field:
+          type: string
+        oldValue:
+          type: string
+          nullable: true
+        newValue:
+          type: string
+          nullable: true
+        reason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required: [id, entryId, editorId, editorName, field, oldValue, newValue, reason, createdAt]
+    TimeEntryEditInput:
+      type: object
+      properties:
+        clockInAt:
+          type: string
+          format: date-time
+          nullable: true
+        clockOutAt:
+          type: string
+          format: date-time
+          nullable: true
+        note:
+          type: string
+          nullable: true
+        reason:
+          type: string
+      required: [reason]
+    Timesheet:
+      type: object
+      properties:
+        weekStart:
+          type: string
+          format: date
+        weekEnd:
+          type: string
+          format: date
+        weekHours:
+          type: number
+        todayHours:
+          type: number
+        days:
+          type: array
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                format: date
+              dayOfWeek:
+                type: integer
+              hours:
+                type: number
+              entries:
+                type: array
+                items:
+                  $ref: "#/components/schemas/TimeEntry"
+            required: [date, dayOfWeek, hours, entries]
+      required: [weekStart, weekEnd, weekHours, todayHours, days]
     Branding:
       type: object
       properties:
@@ -816,18 +1164,6 @@ components:
         todayHours: { type: number }
         weekHours: { type: number }
       required: [isClockedIn, activeEntryId, clockedInAt, todayHours, weekHours]
-    TimeEntry:
-      type: object
-      properties:
-        id: { type: string }
-        userId: { type: string }
-        userName: { type: string }
-        clockInAt: { type: string }
-        clockOutAt: { type: string, nullable: true }
-        totalHours: { type: number }
-        edited: { type: boolean }
-        editReason: { type: string, nullable: true }
-      required: [id, userId, userName, clockInAt, totalHours, edited]
     NoteInput:
       type: object
       properties:

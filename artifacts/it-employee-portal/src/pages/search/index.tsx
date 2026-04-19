@@ -1,4 +1,4 @@
-import { useGlobalSearch } from "@workspace/api-client-react";
+import { useGlobalSearch, getGlobalSearchQueryKey } from "@workspace/api-client-react";
 import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -6,7 +6,7 @@ import { Search as SearchIcon } from "lucide-react";
 
 export default function Search() {
   const [query, setQuery] = useState("");
-  const { data: results, isLoading } = useGlobalSearch({ q: query }, { query: { enabled: query.length > 2 } });
+  const { data: results, isLoading } = useGlobalSearch({ q: query }, { query: { queryKey: getGlobalSearchQueryKey({ q: query }), enabled: query.length > 2 } });
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
