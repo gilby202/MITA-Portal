@@ -10,7 +10,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload, Trash2, ImageIcon } from "lucide-react";
 
-const MAX_BYTES = 1_500_000;
+const MAX_BYTES = 15 * 1024 * 1024;
 
 export function BrandingUpload() {
   const { data, isLoading } = useGetBranding();
@@ -47,7 +47,7 @@ export function BrandingUpload() {
       return;
     }
     if (file.size > MAX_BYTES) {
-      toast({ title: "Image too large", description: "Please choose an image under 1.5 MB.", variant: "destructive" });
+      toast({ title: "Image too large", description: "Please choose an image under 15 MB.", variant: "destructive" });
       return;
     }
     const reader = new FileReader();
@@ -70,7 +70,7 @@ export function BrandingUpload() {
         <CardTitle>Portal Branding</CardTitle>
         <CardDescription>
           Upload a new logo for the portal. Visible to all users in the sidebar and on the public landing page.
-          PNG, JPG, SVG, or WebP up to 1.5 MB.
+          PNG, JPG, SVG, or WebP up to 15 MB.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

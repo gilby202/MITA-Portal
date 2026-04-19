@@ -817,8 +817,8 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
     res.status(400).json({ message: "logoDataUrl must be a data:image/* URL" });
     return;
   }
-  if (body.logoDataUrl && body.logoDataUrl.length > 2_000_000) {
-    res.status(413).json({ message: "Logo image is too large (max ~1.5MB)" });
+  if (body.logoDataUrl && body.logoDataUrl.length > 21_000_000) {
+    res.status(413).json({ message: "Logo image is too large (max 15 MB)" });
     return;
   }
   const result = await pool.query(
