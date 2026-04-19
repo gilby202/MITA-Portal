@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { getGetSessionQueryKey, useGetBranding, useGetSession } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
 import {
@@ -187,6 +188,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex-1 lg:flex-none"></div>
 
           <div className="flex items-center gap-4">
+            <ThemeToggle />
             <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => setLocation("/search")}>
               <Search className="mr-2 h-4 w-4" />
               Search...
