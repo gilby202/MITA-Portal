@@ -638,6 +638,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalUser"
+  /branding:
+    get:
+      operationId: getBranding
+      tags: [portal]
+      summary: Get current branding settings (logo)
+      responses:
+        "200":
+          description: Branding settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branding"
+    put:
+      operationId: updateBranding
+      tags: [portal]
+      summary: Update branding (super_admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BrandingInput"
+      responses:
+        "200":
+          description: Updated branding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branding"
   /search:
     get:
       operationId: globalSearch
@@ -681,6 +710,25 @@ components:
     UserRole:
       type: string
       enum: [super_admin, admin, manager, technician, dispatcher, sales, billing, read_only]
+    Branding:
+      type: object
+      properties:
+        logoDataUrl:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required: [logoDataUrl, updatedAt]
+    BrandingInput:
+      type: object
+      properties:
+        logoDataUrl:
+          type: string
+          nullable: true
+          description: Data URL of the new logo image, or null to clear
+      required: [logoDataUrl]
     TicketStatus:
       type: string
       enum: [New, Open, In Progress, Waiting on Client, Waiting on Vendor, Resolved, Closed]

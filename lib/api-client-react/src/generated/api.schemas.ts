@@ -22,6 +22,16 @@ export const UserRole = {
   read_only: "read_only",
 } as const;
 
+export interface Branding {
+  logoDataUrl: string | null;
+  updatedAt: string | null;
+}
+
+export interface BrandingInput {
+  /** Data URL of the new logo image, or null to clear */
+  logoDataUrl: string | null;
+}
+
 export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus];
 
 export const TicketStatus = {

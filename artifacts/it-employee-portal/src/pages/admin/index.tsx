@@ -1,10 +1,13 @@
-import { useListUsers } from "@workspace/api-client-react";
+import { useGetSession, useListUsers } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
+import { BrandingUpload } from "@/components/branding-upload";
 
 export default function Admin() {
   const { data: users, isLoading } = useListUsers();
+  const { data: session } = useGetSession();
+  const isSuperAdmin = session?.user.role === "super_admin";
 
   return (
     <div className="space-y-6">
@@ -15,9 +18,13 @@ export default function Admin() {
         </Button>
       </div>
 
+      {isSuperAdmin && <BrandingUpload />}
+
       <Card>
         <CardContent className="p-6">
-          <div className="text-sm text-gray-500">Users and admin settings placeholder...</div>
+          <div className="text-sm text-gray-500">
+            {isLoading ? "Loading users..." : `${users?.length ?? 0} users in the directory.`}
+          </div>
         </CardContent>
       </Card>
     </div>

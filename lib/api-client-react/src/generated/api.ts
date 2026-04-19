@@ -22,6 +22,8 @@ import type {
   AnnouncementInput,
   Asset,
   AssetInput,
+  Branding,
+  BrandingInput,
   ChecklistItemUpdateInput,
   Client,
   ClientDetail,
@@ -3200,6 +3202,165 @@ export const useUpdateUser = <
   TContext
 > => {
   return useMutation(getUpdateUserMutationOptions(options));
+};
+
+/**
+ * @summary Get current branding settings (logo)
+ */
+export const getGetBrandingUrl = () => {
+  return `/api/branding`;
+};
+
+export const getBranding = async (options?: RequestInit): Promise<Branding> => {
+  return customFetch<Branding>(getGetBrandingUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBrandingQueryKey = () => {
+  return [`/api/branding`] as const;
+};
+
+export const getGetBrandingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBranding>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBranding>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetBrandingQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBranding>>> = ({
+    signal,
+  }) => getBranding({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBranding>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetBrandingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBranding>>
+>;
+export type GetBrandingQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get current branding settings (logo)
+ */
+
+export function useGetBranding<
+  TData = Awaited<ReturnType<typeof getBranding>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getBranding>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetBrandingQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update branding (super_admin only)
+ */
+export const getUpdateBrandingUrl = () => {
+  return `/api/branding`;
+};
+
+export const updateBranding = async (
+  brandingInput: BrandingInput,
+  options?: RequestInit,
+): Promise<Branding> => {
+  return customFetch<Branding>(getUpdateBrandingUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(brandingInput),
+  });
+};
+
+export const getUpdateBrandingMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBranding>>,
+    TError,
+    { data: BodyType<BrandingInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateBranding>>,
+  TError,
+  { data: BodyType<BrandingInput> },
+  TContext
+> => {
+  const mutationKey = ["updateBranding"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateBranding>>,
+    { data: BodyType<BrandingInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateBranding(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateBrandingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateBranding>>
+>;
+export type UpdateBrandingMutationBody = BodyType<BrandingInput>;
+export type UpdateBrandingMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update branding (super_admin only)
+ */
+export const useUpdateBranding = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBranding>>,
+    TError,
+    { data: BodyType<BrandingInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateBranding>>,
+  TError,
+  { data: BodyType<BrandingInput> },
+  TContext
+> => {
+  return useMutation(getUpdateBrandingMutationOptions(options));
 };
 
 /**

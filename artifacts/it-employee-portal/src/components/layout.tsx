@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { getGetSessionQueryKey, useGetSession } from "@workspace/api-client-react";
+import { getGetSessionQueryKey, useGetBranding, useGetSession } from "@workspace/api-client-react";
 import { queryClient } from "@/lib/queryClient";
 import {
   DropdownMenu,
@@ -55,6 +55,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { user } = useUser();
   const { signOut } = useClerk();
   const { data: session } = useGetSession();
+  const { data: branding } = useGetBranding();
 
   const handleSignOut = () => {
     signOut(() => setLocation("/"));
@@ -84,9 +85,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
       >
         <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 dark:border-gray-800">
           <Link href="/portal" className="flex items-center gap-2 font-bold text-lg text-primary">
-            <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
-              IT
-            </div>
+            {branding?.logoDataUrl ? (
+              <img src={branding.logoDataUrl} alt="Logo" className="h-8 w-8 rounded object-contain bg-white" />
+            ) : (
+              <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
+                IT
+              </div>
+            )}
             IT Portal
           </Link>
           <button 
@@ -173,6 +178,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             >
               <Menu size={24} />
             </button>
+            {branding?.logoDataUrl && (
+              <img src={branding.logoDataUrl} alt="Logo" className="h-7 w-7 rounded object-contain" />
+            )}
             <span className="font-bold text-lg text-primary">IT Portal</span>
           </div>
 

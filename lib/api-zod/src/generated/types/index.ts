@@ -11,6 +11,8 @@ export * from "./announcement";
 export * from "./announcementInput";
 export * from "./asset";
 export * from "./assetInput";
+export * from "./branding";
+export * from "./brandingInput";
 export * from "./checklistItem";
 export * from "./checklistItemUpdateInput";
 export * from "./client";

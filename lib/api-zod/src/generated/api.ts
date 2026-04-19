@@ -1142,6 +1142,29 @@ export const UpdateUserResponse = zod.object({
 });
 
 /**
+ * @summary Get current branding settings (logo)
+ */
+export const GetBrandingResponse = zod.object({
+  logoDataUrl: zod.string().nullable(),
+  updatedAt: zod.coerce.date().nullable(),
+});
+
+/**
+ * @summary Update branding (super_admin only)
+ */
+export const UpdateBrandingBody = zod.object({
+  logoDataUrl: zod
+    .string()
+    .nullable()
+    .describe("Data URL of the new logo image, or null to clear"),
+});
+
+export const UpdateBrandingResponse = zod.object({
+  logoDataUrl: zod.string().nullable(),
+  updatedAt: zod.coerce.date().nullable(),
+});
+
+/**
  * @summary Global role-aware search
  */
 export const GlobalSearchQueryParams = zod.object({

@@ -798,6 +798,41 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
   res.json(api.UpdateUserResponse.parse(userRow(result.rows[0])));
 });
 
+router.get("/branding", async (_req, res) => {
+  const result = await pool.query("select value, updated_at from app_settings where key = 'logo_data_url'");
+  const row = result.rows[0];
+  res.json(api.GetBrandingResponse.parse({
+    logoDataUrl: row?.value ?? null,
+    updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
+  }));
+});
+
+router.put("/branding", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") {
+    res.status(403).json({ message: "Only super admins can update branding" });
+    return;
+  }
+  const body = api.UpdateBrandingBody.parse(req.body);
+  if (body.logoDataUrl && !body.logoDataUrl.startsWith("data:image/")) {
+    res.status(400).json({ message: "logoDataUrl must be a data:image/* URL" });
+    return;
+  }
+  if (body.logoDataUrl && body.logoDataUrl.length > 2_000_000) {
+    res.status(413).json({ message: "Logo image is too large (max ~1.5MB)" });
+    return;
+  }
+  const result = await pool.query(
+    "insert into app_settings (key, value, updated_at) values ('logo_data_url', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now() returning value, updated_at",
+    [body.logoDataUrl],
+  );
+  await audit(req.portalUser!.id, "branding_update", "settings", "logo_data_url", `${req.portalUser!.name} updated portal logo`, { cleared: !body.logoDataUrl });
+  const row = result.rows[0];
+  res.json(api.UpdateBrandingResponse.parse({
+    logoDataUrl: row.value ?? null,
+    updatedAt: new Date(row.updated_at).toISOString(),
+  }));
+});
+
 router.get("/search", async (req: AuthedRequest, res) => {
   const parsed = api.GlobalSearchQueryParams.parse(req.query);
   const q = `%${parsed.q}%`;

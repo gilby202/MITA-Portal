@@ -1,15 +1,21 @@
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { ShieldCheck, Server, Clock, Users, ArrowRight } from "lucide-react";
+import { useGetBranding } from "@workspace/api-client-react";
 
 export default function Home() {
+  const { data: branding } = useGetBranding();
   return (
     <div className="min-h-[100dvh] flex flex-col bg-gray-50 text-gray-900">
       <header className="px-6 py-4 flex items-center justify-between border-b border-gray-200 bg-white">
         <div className="flex items-center gap-2 font-bold text-xl text-primary">
-          <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-white">
-            IT
-          </div>
+          {branding?.logoDataUrl ? (
+            <img src={branding.logoDataUrl} alt="Logo" className="h-8 w-8 rounded object-contain bg-white" />
+          ) : (
+            <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-white">
+              IT
+            </div>
+          )}
           My IT Assistance
         </div>
         <div className="flex items-center gap-4">
