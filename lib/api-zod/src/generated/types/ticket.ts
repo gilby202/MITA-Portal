@@ -5,20 +5,31 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { BillingStatus } from "./billingStatus";
 import type { TicketPriority } from "./ticketPriority";
+import type { TicketSource } from "./ticketSource";
 import type { TicketStatus } from "./ticketStatus";
 
 export interface Ticket {
   id: string;
+  ticketNumber: number;
   title: string;
+  description: string;
   clientId: string;
   clientName: string;
   category: string;
+  source: TicketSource;
   priority: TicketPriority;
   status: TicketStatus;
+  slaLevelId?: string | null;
+  slaLevelName?: string | null;
+  slaResponseHours?: number | null;
   assignedToId?: string | null;
   assignedToName?: string | null;
   createdByName: string;
+  billingStatus: BillingStatus;
   dueDate: string;
   updatedAt: string;
+  totalWorkedMinutes: number;
+  hasActiveWork: boolean;
 }

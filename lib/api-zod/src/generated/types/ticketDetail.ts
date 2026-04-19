@@ -7,9 +7,11 @@
  */
 import type { ActivityItem } from "./activityItem";
 import type { Ticket } from "./ticket";
+import type { TicketWorkSummary } from "./ticketWorkSummary";
 
 export type TicketDetail = Ticket & {
   internalNotes: string;
   comments: ActivityItem[];
   history: ActivityItem[];
+  workSummary: TicketWorkSummary;
 };

@@ -200,6 +200,114 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ActivityItem"
+  /tickets/{id}/work/start:
+    post:
+      operationId: startTicketWork
+      tags: [portal]
+      summary: Start a work session on a ticket
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Active work session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketWorkSession"
+  /tickets/{id}/work/stop:
+    post:
+      operationId: stopTicketWork
+      tags: [portal]
+      summary: Stop the active work session on a ticket
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkSessionNoteInput"
+      responses:
+        "200":
+          description: Completed work session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketWorkSession"
+  /tickets/{id}/work:
+    get:
+      operationId: listTicketWork
+      tags: [portal]
+      summary: List work sessions for a ticket
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Work sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketWorkSummary"
+  /sla-levels:
+    get:
+      operationId: listSlaLevels
+      tags: [portal]
+      summary: List SLA levels
+      responses:
+        "200":
+          description: SLA levels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SlaLevel"
+    post:
+      operationId: createSlaLevel
+      tags: [portal]
+      summary: Create SLA level
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlaLevelInput"
+      responses:
+        "201":
+          description: Created SLA level
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaLevel"
+  /sla-levels/{id}:
+    patch:
+      operationId: updateSlaLevel
+      tags: [portal]
+      summary: Update SLA level
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlaLevelInput"
+      responses:
+        "200":
+          description: Updated SLA level
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaLevel"
+    delete:
+      operationId: deleteSlaLevel
+      tags: [portal]
+      summary: Delete SLA level
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /clients:
     get:
       operationId: listClients
@@ -1271,24 +1379,86 @@ components:
       type: object
       properties:
         note: { type: string }
+    TicketSource:
+      type: string
+      enum: [Phone, Email, Portal, Walk-in, Chat]
+    BillingStatus:
+      type: string
+      enum: [Non-billable, Billable, Contract-covered, Invoiced]
+    SlaLevel:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        responseHours: { type: number }
+        resolutionHours: { type: number }
+        color: { type: string }
+      required: [id, name, responseHours, resolutionHours, color]
+    SlaLevelInput:
+      type: object
+      properties:
+        name: { type: string }
+        responseHours: { type: number }
+        resolutionHours: { type: number }
+        color: { type: string }
+      required: [name, responseHours, resolutionHours, color]
+    TicketWorkSession:
+      type: object
+      properties:
+        id: { type: string }
+        ticketId: { type: string }
+        userId: { type: string }
+        userName: { type: string }
+        startedAt: { type: string }
+        stoppedAt: { type: string, nullable: true }
+        durationMinutes: { type: number, nullable: true }
+        notes: { type: string }
+      required: [id, ticketId, userId, userName, startedAt, notes]
+    TicketWorkSummary:
+      type: object
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketWorkSession"
+        totalMinutes: { type: number }
+        activeSession:
+          $ref: "#/components/schemas/TicketWorkSession"
+          nullable: true
+      required: [sessions, totalMinutes]
+    WorkSessionNoteInput:
+      type: object
+      properties:
+        notes: { type: string }
     Ticket:
       type: object
       properties:
         id: { type: string }
+        ticketNumber: { type: number }
         title: { type: string }
+        description: { type: string }
         clientId: { type: string }
         clientName: { type: string }
         category: { type: string }
+        source:
+          $ref: "#/components/schemas/TicketSource"
         priority:
           $ref: "#/components/schemas/TicketPriority"
         status:
           $ref: "#/components/schemas/TicketStatus"
+        slaLevelId: { type: string, nullable: true }
+        slaLevelName: { type: string, nullable: true }
+        slaResponseHours: { type: number, nullable: true }
         assignedToId: { type: string, nullable: true }
         assignedToName: { type: string, nullable: true }
         createdByName: { type: string }
+        billingStatus:
+          $ref: "#/components/schemas/BillingStatus"
         dueDate: { type: string }
         updatedAt: { type: string }
-      required: [id, title, clientId, clientName, category, priority, status, createdByName, dueDate, updatedAt]
+        totalWorkedMinutes: { type: number }
+        hasActiveWork: { type: boolean }
+      required: [id, ticketNumber, title, description, clientId, clientName, category, source, priority, status, createdByName, billingStatus, dueDate, updatedAt, totalWorkedMinutes, hasActiveWork]
     TicketDetail:
       allOf:
         - $ref: "#/components/schemas/Ticket"
@@ -1303,31 +1473,46 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/ActivityItem"
-          required: [internalNotes, comments, history]
+            workSummary:
+              $ref: "#/components/schemas/TicketWorkSummary"
+          required: [internalNotes, comments, history, workSummary]
     TicketInput:
       type: object
       properties:
         title: { type: string }
+        description: { type: string }
         clientId: { type: string }
         category: { type: string }
+        source:
+          $ref: "#/components/schemas/TicketSource"
         priority:
           $ref: "#/components/schemas/TicketPriority"
         status:
           $ref: "#/components/schemas/TicketStatus"
+        slaLevelId: { type: string, nullable: true }
         assignedToId: { type: string, nullable: true }
         dueDate: { type: string }
+        billingStatus:
+          $ref: "#/components/schemas/BillingStatus"
         internalNotes: { type: string }
       required: [title, clientId, category, priority, status, dueDate]
     TicketUpdateInput:
       type: object
       properties:
         title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        source:
+          $ref: "#/components/schemas/TicketSource"
         priority:
           $ref: "#/components/schemas/TicketPriority"
         status:
           $ref: "#/components/schemas/TicketStatus"
+        slaLevelId: { type: string, nullable: true }
         assignedToId: { type: string, nullable: true }
         dueDate: { type: string }
+        billingStatus:
+          $ref: "#/components/schemas/BillingStatus"
         internalNotes: { type: string }
     CommentInput:
       type: object
@@ -1346,6 +1531,8 @@ components:
         tags:
           type: array
           items: { type: string }
+        slaLevelId: { type: string, nullable: true }
+        slaLevelName: { type: string, nullable: true }
         openTickets: { type: number }
         deviceCount: { type: number }
       required: [id, businessName, mainContact, phone, email, address, tags, openTickets, deviceCount]
@@ -1383,6 +1570,7 @@ components:
         tags:
           type: array
           items: { type: string }
+        slaLevelId: { type: string, nullable: true }
       required: [businessName, mainContact, phone, email, address]
     ClientNote:
       type: object

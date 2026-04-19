@@ -14,6 +14,8 @@ export interface Client {
   email: string;
   address: string;
   tags: string[];
+  slaLevelId?: string | null;
+  slaLevelName?: string | null;
   openTickets: number;
   deviceCount: number;
 }

@@ -1,73 +1,527 @@
+import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "wouter";
-import { useGetTicket } from "@workspace/api-client-react";
+import {
+  useGetTicket, useUpdateTicket, useAddTicketComment, useStartTicketWork, useStopTicketWork, useListTicketWork,
+  useGetSession, customFetch,
+} from "@workspace/api-client-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeft, Clock, MessageSquare, Paperclip, Activity } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap } from "lucide-react";
+import { formatDistanceToNow, format } from "date-fns";
+
+const PRIORITY_COLORS: Record<string, string> = {
+  Critical: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400",
+  High: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400",
+  Medium: "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400",
+  Low: "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400",
+};
+
+const STATUS_COLORS: Record<string, string> = {
+  New: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400",
+  "In Progress": "bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400",
+  Waiting: "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400",
+  Resolved: "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400",
+  Closed: "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400",
+};
+
+const BILLING_COLORS: Record<string, string> = {
+  "Non-billable": "bg-gray-100 text-gray-600",
+  Billable: "bg-green-100 text-green-700",
+  "Contract-covered": "bg-blue-100 text-blue-700",
+  Invoiced: "bg-violet-100 text-violet-700",
+};
+
+function formatMinutes(mins: number) {
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+}
+
+function ElapsedTimer({ startedAt }: { startedAt: string }) {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = new Date(startedAt).getTime();
+    const update = () => setElapsed(Math.floor((Date.now() - start) / 1000));
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [startedAt]);
+  const h = Math.floor(elapsed / 3600);
+  const m = Math.floor((elapsed % 3600) / 60);
+  const s = elapsed % 60;
+  return (
+    <span className="font-mono text-sm tabular-nums">
+      {h > 0 && `${h}h `}{String(m).padStart(2, "0")}m {String(s).padStart(2, "0")}s
+    </span>
+  );
+}
 
 export default function TicketDetail() {
   const { id } = useParams<{ id: string }>();
-  const { data: ticket, isLoading } = useGetTicket(id || "");
+  const { data: session } = useGetSession();
+  const { data: ticket, isLoading, refetch } = useGetTicket(id || "");
+  const { data: workData, refetch: refetchWork } = useListTicketWork(id || "");
+  const qc = useQueryClient();
 
-  if (isLoading) return <div className="p-8"><Skeleton className="h-64 w-full" /></div>;
-  if (!ticket) return <div>Ticket not found</div>;
+  const updateTicket = useUpdateTicket();
+  const addComment = useAddTicketComment();
+  const startWork = useStartTicketWork();
+  const stopWork = useStopTicketWork();
+
+  const [tab, setTab] = useState("activity");
+  const [comment, setComment] = useState("");
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [workingTimer, setWorkingTimer] = useState(false);
+  const [stopNotes, setStopNotes] = useState("");
+  const [showStopModal, setShowStopModal] = useState(false);
+
+  const { data: employees } = useQuery<{ id: string; name: string; role: string }[]>({
+    queryKey: ["employees"],
+    queryFn: () => customFetch("/employees"),
+  });
+  const { data: slaLevels } = useQuery<{ id: string; name: string; responseHours: number; resolutionHours: number; color: string }[]>({
+    queryKey: ["listSlaLevels"],
+    queryFn: () => customFetch("/sla-levels"),
+  });
+
+  const role = session?.user.role ?? "";
+  const canManage = ["manager", "admin", "super_admin", "dispatcher"].includes(role);
+  const canSeeBilling = ["manager", "admin", "super_admin", "billing"].includes(role);
+
+  const userId = session?.user.id ?? "";
+  const activeSession = workData?.activeSession;
+  const myActiveSession = activeSession?.userId === userId ? activeSession : null;
+
+  async function handleToggleWork() {
+    if (myActiveSession) {
+      setShowStopModal(true);
+    } else {
+      setWorkingTimer(true);
+      try {
+        await startWork.mutateAsync({ id: id! });
+        refetch();
+        refetchWork();
+      } finally {
+        setWorkingTimer(false);
+      }
+    }
+  }
+
+  async function handleStopWork() {
+    setWorkingTimer(true);
+    try {
+      await stopWork.mutateAsync({ id: id!, data: { notes: stopNotes || undefined } });
+      setShowStopModal(false);
+      setStopNotes("");
+      refetch();
+      refetchWork();
+      qc.invalidateQueries({ queryKey: ["listTickets"] });
+    } finally {
+      setWorkingTimer(false);
+    }
+  }
+
+  async function handleComment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!comment.trim()) return;
+    setSubmittingComment(true);
+    try {
+      await addComment.mutateAsync({ id: id!, data: { body: comment } });
+      setComment("");
+      refetch();
+    } finally {
+      setSubmittingComment(false);
+    }
+  }
+
+  async function handlePatch(updates: Record<string, unknown>) {
+    await updateTicket.mutateAsync({ id: id!, data: updates as any });
+    refetch();
+    qc.invalidateQueries({ queryKey: ["listTickets"] });
+  }
+
+  if (isLoading) return (
+    <div className="space-y-4 max-w-5xl mx-auto">
+      <Skeleton className="h-8 w-48" />
+      <Skeleton className="h-32 w-full" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+  if (!ticket) return <div className="p-8 text-center text-gray-500">Ticket not found</div>;
+
+  const sessions = workData?.sessions ?? [];
+  const totalMinutes = workData?.totalMinutes ?? 0;
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
-      <div>
-        <Link href="/tickets" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 mb-4">
-          <ArrowLeft className="mr-1 h-4 w-4" /> Back to tickets
-        </Link>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-              {ticket.title}
-            </h1>
-            <div className="flex items-center gap-2 mt-2 text-sm text-gray-500">
-              <span>Ticket #{ticket.id.slice(0,8)}</span>
-              <span>•</span>
-              <span className="font-medium text-gray-900 dark:text-gray-100">{ticket.clientName}</span>
+    <div className="max-w-5xl mx-auto space-y-6">
+      <Link href="/tickets" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-900 dark:hover:text-gray-100">
+        <ArrowLeft className="mr-1 h-4 w-4" /> Back to tickets
+      </Link>
+
+      <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <span className="text-xs font-mono text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded">
+                #{ticket.ticketNumber}
+              </span>
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS_COLORS[ticket.status] ?? ""}`}>
+                {ticket.status}
+              </span>
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${PRIORITY_COLORS[ticket.priority] ?? ""}`}>
+                {ticket.priority}
+              </span>
+              {ticket.slaLevelName && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-violet-100 text-violet-700 border border-violet-200 dark:bg-violet-900/30 dark:text-violet-400">
+                  <Zap className="h-3 w-3" /> {ticket.slaLevelName}
+                </span>
+              )}
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-sm px-3 py-1">{ticket.status}</Badge>
-            <Badge variant={ticket.priority === 'Critical' || ticket.priority === 'High' ? 'destructive' : 'secondary'} className="text-sm px-3 py-1">
-              {ticket.priority}
-            </Badge>
-          </div>
-        </div>
-      </div>
-      
-      {/* Detail placeholder for task constraints */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="md:col-span-2 space-y-6">
-          <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
-            <h3 className="font-semibold text-lg mb-4">Description</h3>
-            <p className="text-gray-700 dark:text-gray-300 text-sm whitespace-pre-wrap">
-              This is a placeholder for the ticket description.
+            <h1 className="text-xl font-bold text-gray-900 dark:text-white">{ticket.title}</h1>
+            <p className="text-sm text-gray-500 mt-1">
+              {ticket.clientName} · {ticket.category} · via {ticket.source}
             </p>
           </div>
-        </div>
-        <div className="space-y-6">
-           <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
-             <h3 className="font-semibold mb-4 text-sm uppercase tracking-wider text-gray-500">Details</h3>
-             <dl className="space-y-3 text-sm">
-               <div className="flex justify-between">
-                 <dt className="text-gray-500">Assigned To</dt>
-                 <dd className="font-medium">{ticket.assignedToName || 'Unassigned'}</dd>
-               </div>
-               <div className="flex justify-between">
-                 <dt className="text-gray-500">Category</dt>
-                 <dd className="font-medium">{ticket.category}</dd>
-               </div>
-               <div className="flex justify-between">
-                 <dt className="text-gray-500">Created By</dt>
-                 <dd className="font-medium">{ticket.createdByName}</dd>
-               </div>
-             </dl>
-           </div>
+
+          <div className="flex flex-col items-end gap-2 shrink-0">
+            {myActiveSession ? (
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span className="text-xs font-medium">Timer running</span>
+                  <ElapsedTimer startedAt={myActiveSession.startedAt} />
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="border-red-200 text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400"
+                  onClick={handleToggleWork}
+                  disabled={workingTimer}
+                >
+                  <StopCircle className="mr-1.5 h-4 w-4" /> Stop Timer
+                </Button>
+              </div>
+            ) : (
+              <Button size="sm" onClick={handleToggleWork} disabled={workingTimer || ticket.status === "Closed"}>
+                <Timer className="mr-1.5 h-4 w-4" /> Start Timer
+              </Button>
+            )}
+            {activeSession && activeSession.userId !== userId && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                {activeSession.userName} is working on this
+              </p>
+            )}
+            {totalMinutes > 0 && (
+              <span className="text-xs text-gray-500 flex items-center gap-1">
+                <Clock className="h-3 w-3" /> Total: {formatMinutes(totalMinutes)}
+              </span>
+            )}
+          </div>
         </div>
       </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-4">
+          {ticket.description && (
+            <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+              <h3 className="font-semibold text-sm mb-3 text-gray-700 dark:text-gray-300">Description</h3>
+              <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{ticket.description}</p>
+            </div>
+          )}
+
+          <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800">
+            <Tabs value={tab} onValueChange={setTab}>
+              <div className="px-5 pt-4 border-b border-gray-100 dark:border-gray-800">
+                <TabsList className="h-auto bg-transparent p-0 gap-1">
+                  <TabsTrigger value="activity" className="text-xs data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-3 pb-3 pt-1">
+                    <MessageSquare className="h-3.5 w-3.5 mr-1.5" /> Activity
+                  </TabsTrigger>
+                  <TabsTrigger value="worklog" className="text-xs data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-3 pb-3 pt-1">
+                    <Timer className="h-3.5 w-3.5 mr-1.5" /> Work Log
+                    {totalMinutes > 0 && (
+                      <span className="ml-1.5 text-[10px] bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-1.5 py-0.5 rounded-full font-medium">
+                        {formatMinutes(totalMinutes)}
+                      </span>
+                    )}
+                  </TabsTrigger>
+                  <TabsTrigger value="history" className="text-xs data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-3 pb-3 pt-1">
+                    <Activity className="h-3.5 w-3.5 mr-1.5" /> History
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+
+              <TabsContent value="activity" className="p-5">
+                <div className="space-y-3 mb-5">
+                  {ticket.comments.length === 0 ? (
+                    <p className="text-sm text-gray-500 text-center py-4">No comments yet. Be the first to comment.</p>
+                  ) : ticket.comments.map(c => (
+                    <div key={c.id} className="flex gap-3">
+                      <div className="h-8 w-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-xs font-medium text-indigo-700 dark:text-indigo-400 shrink-0">
+                        {c.actorName?.slice(0, 2).toUpperCase() ?? "??"}
+                      </div>
+                      <div className="flex-1">
+                        <div className="flex items-baseline gap-2 mb-1">
+                          <span className="text-sm font-medium">{c.actorName}</span>
+                          <span className="text-xs text-gray-400">
+                            {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
+                          </span>
+                        </div>
+                        <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-300">
+                          {c.summary}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <form onSubmit={handleComment} className="flex gap-2">
+                  <Textarea
+                    placeholder="Add a comment..."
+                    value={comment}
+                    onChange={e => setComment(e.target.value)}
+                    className="resize-none text-sm"
+                    rows={2}
+                  />
+                  <Button type="submit" size="sm" disabled={submittingComment || !comment.trim()}>
+                    {submittingComment ? "..." : "Post"}
+                  </Button>
+                </form>
+              </TabsContent>
+
+              <TabsContent value="worklog" className="p-5">
+                {sessions.length === 0 ? (
+                  <div className="text-center py-8 text-gray-500">
+                    <Timer className="h-8 w-8 mx-auto mb-2 opacity-40" />
+                    <p className="text-sm">No work sessions logged yet.</p>
+                    <p className="text-xs mt-1">Use the Start Timer button to begin tracking time.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100 dark:border-gray-800">
+                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        Total logged time: <span className="text-indigo-600 dark:text-indigo-400">{formatMinutes(totalMinutes)}</span>
+                      </span>
+                      <span className="text-xs text-gray-500">{sessions.length} session{sessions.length !== 1 ? "s" : ""}</span>
+                    </div>
+                    {sessions.map(s => (
+                      <div key={s.id} className={`rounded-lg border p-3 ${!s.stoppedAt ? "border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/20" : "border-gray-100 dark:border-gray-800"}`}>
+                        <div className="flex items-center justify-between mb-1">
+                          <div className="flex items-center gap-2">
+                            <div className="h-6 w-6 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-[10px] font-medium text-indigo-700 shrink-0">
+                              {s.userName?.slice(0, 2).toUpperCase()}
+                            </div>
+                            <span className="text-sm font-medium">{s.userName}</span>
+                            {!s.stoppedAt && (
+                              <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded-full">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Active
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-sm font-semibold text-indigo-700 dark:text-indigo-400">
+                            {s.stoppedAt ? formatMinutes(s.durationMinutes ?? 0) : <ElapsedTimer startedAt={s.startedAt} />}
+                          </span>
+                        </div>
+                        <div className="text-xs text-gray-500 ml-8">
+                          {format(new Date(s.startedAt), "MMM d, h:mma")}
+                          {s.stoppedAt && ` – ${format(new Date(s.stoppedAt), "h:mma")}`}
+                        </div>
+                        {s.notes && <p className="text-xs text-gray-600 dark:text-gray-400 ml-8 mt-1 italic">"{s.notes}"</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
+
+              <TabsContent value="history" className="p-5">
+                {ticket.history.length === 0 ? (
+                  <p className="text-sm text-gray-500 text-center py-4">No history yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {ticket.history.map(h => (
+                      <div key={h.id} className="flex items-start gap-3 text-sm">
+                        <div className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600 mt-2 shrink-0" />
+                        <div>
+                          <span className="font-medium">{h.actorName}</span>
+                          <span className="text-gray-500"> — {h.summary}</span>
+                          <span className="text-xs text-gray-400 block">{formatDistanceToNow(new Date(h.createdAt), { addSuffix: true })}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4">Details</h3>
+            <div className="space-y-4 text-sm">
+              {canManage && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-gray-500">Status</Label>
+                  <Select value={ticket.status} onValueChange={v => handlePatch({ status: v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["New", "In Progress", "Waiting", "Resolved", "Closed"].map(s => (
+                        <SelectItem key={s} value={s} className="text-xs">{s}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {canManage && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-gray-500">Priority</Label>
+                  <Select value={ticket.priority} onValueChange={v => handlePatch({ priority: v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["Low", "Medium", "High", "Critical"].map(p => (
+                        <SelectItem key={p} value={p} className="text-xs">{p}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {canManage && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-gray-500">Assigned To</Label>
+                  <Select value={ticket.assignedToId ?? "unassigned"} onValueChange={v => handlePatch({ assignedToId: v === "unassigned" ? null : v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Unassigned" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unassigned" className="text-xs">Unassigned</SelectItem>
+                      {employees?.map(e => (
+                        <SelectItem key={e.id} value={e.id} className="text-xs">{e.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              {!canManage && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500 flex items-center gap-1.5"><User className="h-3.5 w-3.5" /> Assigned To</span>
+                  <span className="font-medium">{ticket.assignedToName ?? "Unassigned"}</span>
+                </div>
+              )}
+
+              {canManage && slaLevels && (
+                <div className="space-y-1">
+                  <Label className="text-xs text-gray-500">SLA Level</Label>
+                  <Select value={ticket.slaLevelId ?? "none"} onValueChange={v => handlePatch({ slaLevelId: v === "none" ? null : v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="No SLA" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none" className="text-xs">No SLA</SelectItem>
+                      {slaLevels.map(s => (
+                        <SelectItem key={s.id} value={s.id} className="text-xs">
+                          {s.name} ({s.responseHours}h / {s.resolutionHours}h)
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="flex justify-between border-t border-gray-100 dark:border-gray-800 pt-3">
+                <span className="text-gray-500 flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" /> Source</span>
+                <span className="font-medium">{ticket.source}</span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-gray-500 flex items-center gap-1.5"><Activity className="h-3.5 w-3.5" /> Category</span>
+                <span className="font-medium">{ticket.category}</span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-gray-500 flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" /> Due</span>
+                <span className="font-medium">{format(new Date(ticket.dueDate), "MMM d, yyyy")}</span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-gray-500">Created By</span>
+                <span className="font-medium">{ticket.createdByName}</span>
+              </div>
+            </div>
+          </div>
+
+          {canSeeBilling && (
+            <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4 flex items-center gap-1.5">
+                <DollarSign className="h-3.5 w-3.5" /> Billing
+              </h3>
+              <div className="space-y-3">
+                <div>
+                  <Label className="text-xs text-gray-500 block mb-1">Billing Status</Label>
+                  <Select value={ticket.billingStatus} onValueChange={v => handlePatch({ billingStatus: v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {["Non-billable", "Billable", "Contract-covered", "Invoiced"].map(b => (
+                        <SelectItem key={b} value={b} className="text-xs">{b}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {totalMinutes > 0 && (
+                  <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3">
+                    <p className="text-xs text-gray-500 mb-1">Total Time Logged</p>
+                    <p className="text-xl font-bold text-indigo-600 dark:text-indigo-400">{formatMinutes(totalMinutes)}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">{sessions.length} session{sessions.length !== 1 ? "s" : ""}</p>
+                  </div>
+                )}
+                <div className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${BILLING_COLORS[ticket.billingStatus] ?? ""}`}>
+                  {ticket.billingStatus}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {ticket.internalNotes && (
+            <div className="bg-amber-50 dark:bg-amber-900/10 rounded-xl border border-amber-200 dark:border-amber-800 p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2">Internal Notes</h3>
+              <p className="text-sm text-amber-800 dark:text-amber-300 whitespace-pre-wrap">{ticket.internalNotes}</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {showStopModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 p-6 w-full max-w-sm mx-4 shadow-xl">
+            <h3 className="font-semibold mb-1">Stop Timer</h3>
+            {myActiveSession && (
+              <p className="text-sm text-gray-500 mb-4">
+                Session started {formatDistanceToNow(new Date(myActiveSession.startedAt), { addSuffix: true })}
+              </p>
+            )}
+            <div className="space-y-2 mb-4">
+              <Label className="text-sm">Work notes (optional)</Label>
+              <Textarea
+                placeholder="What did you work on?"
+                value={stopNotes}
+                onChange={e => setStopNotes(e.target.value)}
+                rows={3}
+                className="resize-none text-sm"
+              />
+            </div>
+            <div className="flex gap-2 justify-end">
+              <Button variant="outline" size="sm" onClick={() => setShowStopModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleStopWork} disabled={workingTimer}>
+                {workingTimer ? "Stopping..." : "Stop Timer"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

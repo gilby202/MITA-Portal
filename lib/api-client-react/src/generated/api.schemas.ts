@@ -200,19 +200,47 @@ export interface TimeClockStatus {
   weekHours: number;
 }
 
+export type TicketSource = (typeof TicketSource)[keyof typeof TicketSource];
+
+export const TicketSource = {
+  Phone: "Phone",
+  Email: "Email",
+  Portal: "Portal",
+  "Walk-in": "Walk-in",
+  Chat: "Chat",
+} as const;
+
+export type BillingStatus = (typeof BillingStatus)[keyof typeof BillingStatus];
+
+export const BillingStatus = {
+  "Non-billable": "Non-billable",
+  Billable: "Billable",
+  "Contract-covered": "Contract-covered",
+  Invoiced: "Invoiced",
+} as const;
+
 export interface Ticket {
   id: string;
+  ticketNumber: number;
   title: string;
+  description: string;
   clientId: string;
   clientName: string;
   category: string;
+  source: TicketSource;
   priority: TicketPriority;
   status: TicketStatus;
+  slaLevelId?: string | null;
+  slaLevelName?: string | null;
+  slaResponseHours?: number | null;
   assignedToId?: string | null;
   assignedToName?: string | null;
   createdByName: string;
+  billingStatus: BillingStatus;
   dueDate: string;
   updatedAt: string;
+  totalWorkedMinutes: number;
+  hasActiveWork: boolean;
 }
 
 export interface Task {
@@ -292,29 +320,75 @@ export interface NoteInput {
   note?: string;
 }
 
+export interface SlaLevel {
+  id: string;
+  name: string;
+  responseHours: number;
+  resolutionHours: number;
+  color: string;
+}
+
+export interface SlaLevelInput {
+  name: string;
+  responseHours: number;
+  resolutionHours: number;
+  color: string;
+}
+
+export interface TicketWorkSession {
+  id: string;
+  ticketId: string;
+  userId: string;
+  userName: string;
+  startedAt: string;
+  stoppedAt?: string | null;
+  durationMinutes?: number | null;
+  notes: string;
+}
+
+export interface TicketWorkSummary {
+  sessions: TicketWorkSession[];
+  totalMinutes: number;
+  activeSession?: TicketWorkSession | null;
+}
+
+export interface WorkSessionNoteInput {
+  notes?: string;
+}
+
 export type TicketDetail = Ticket & {
   internalNotes: string;
   comments: ActivityItem[];
   history: ActivityItem[];
+  workSummary: TicketWorkSummary;
 };
 
 export interface TicketInput {
   title: string;
+  description?: string;
   clientId: string;
   category: string;
+  source?: TicketSource;
   priority: TicketPriority;
   status: TicketStatus;
+  slaLevelId?: string | null;
   assignedToId?: string | null;
   dueDate: string;
+  billingStatus?: BillingStatus;
   internalNotes?: string;
 }
 
 export interface TicketUpdateInput {
   title?: string;
+  description?: string;
+  category?: string;
+  source?: TicketSource;
   priority?: TicketPriority;
   status?: TicketStatus;
+  slaLevelId?: string | null;
   assignedToId?: string | null;
   dueDate?: string;
+  billingStatus?: BillingStatus;
   internalNotes?: string;
 }
 
@@ -330,6 +404,8 @@ export interface Client {
   email: string;
   address: string;
   tags: string[];
+  slaLevelId?: string | null;
+  slaLevelName?: string | null;
   openTickets: number;
   deviceCount: number;
 }
@@ -358,6 +434,7 @@ export interface ClientInput {
   email: string;
   address: string;
   tags?: string[];
+  slaLevelId?: string | null;
 }
 
 export interface ClientNoteInput {

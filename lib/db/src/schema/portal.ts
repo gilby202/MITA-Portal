@@ -1,4 +1,4 @@
-import { boolean, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const appSettingsTable = pgTable("app_settings", {
   key: text("key").primaryKey(),
@@ -27,6 +27,7 @@ export const portalUsersTable = pgTable("portal_users", {
   managerId: text("manager_id"),
   status: text("status").notNull().default("active"),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   ptoBalanceHours: numeric("pto_balance_hours").notNull().default("80"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -69,6 +70,15 @@ export const userSchedulesTable = pgTable("user_schedules", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const slaLevelsTable = pgTable("sla_levels", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  responseHours: numeric("response_hours").notNull().default("4"),
+  resolutionHours: numeric("resolution_hours").notNull().default("24"),
+  color: text("color").notNull().default("blue"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const clientsTable = pgTable("clients", {
   id: text("id").primaryKey(),
   businessName: text("business_name").notNull(),
@@ -80,24 +90,39 @@ export const clientsTable = pgTable("clients", {
   locations: jsonb("locations").$type<string[]>().notNull().default([]),
   contacts: jsonb("contacts").$type<string[]>().notNull().default([]),
   devices: jsonb("devices").$type<string[]>().notNull().default([]),
+  slaLevelId: text("sla_level_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const ticketsTable = pgTable("tickets", {
   id: text("id").primaryKey(),
+  ticketNumber: serial("ticket_number").notNull(),
   title: text("title").notNull(),
+  description: text("description").notNull().default(""),
   clientId: text("client_id").notNull(),
   category: text("category").notNull(),
+  source: text("source").notNull().default("Portal"),
   priority: text("priority").notNull(),
   status: text("status").notNull(),
+  slaLevelId: text("sla_level_id"),
   assignedToId: text("assigned_to_id"),
   createdById: text("created_by_id").notNull(),
   dueDate: timestamp("due_date", { withTimezone: true }).notNull(),
+  billingStatus: text("billing_status").notNull().default("Non-billable"),
   internalNotes: text("internal_notes").notNull().default(""),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const ticketWorkSessionsTable = pgTable("ticket_work_sessions", {
+  id: text("id").primaryKey(),
+  ticketId: text("ticket_id").notNull(),
+  userId: text("user_id").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  notes: text("notes").notNull().default(""),
 });
 
 export const ticketCommentsTable = pgTable("ticket_comments", {

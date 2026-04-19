@@ -103,10 +103,13 @@ export const GetDashboardResponse = zod.object({
   myTickets: zod.array(
     zod.object({
       id: zod.string(),
+      ticketNumber: zod.number(),
       title: zod.string(),
+      description: zod.string(),
       clientId: zod.string(),
       clientName: zod.string(),
       category: zod.string(),
+      source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]),
       priority: zod.enum(["Low", "Medium", "High", "Critical"]),
       status: zod.enum([
         "New",
@@ -117,11 +120,22 @@ export const GetDashboardResponse = zod.object({
         "Resolved",
         "Closed",
       ]),
+      slaLevelId: zod.string().nullish(),
+      slaLevelName: zod.string().nullish(),
+      slaResponseHours: zod.number().nullish(),
       assignedToId: zod.string().nullish(),
       assignedToName: zod.string().nullish(),
       createdByName: zod.string(),
+      billingStatus: zod.enum([
+        "Non-billable",
+        "Billable",
+        "Contract-covered",
+        "Invoiced",
+      ]),
       dueDate: zod.string(),
       updatedAt: zod.string(),
+      totalWorkedMinutes: zod.number(),
+      hasActiveWork: zod.boolean(),
     }),
   ),
   myTasks: zod.array(
@@ -298,10 +312,13 @@ export const ListTicketsQueryParams = zod.object({
 
 export const ListTicketsResponseItem = zod.object({
   id: zod.string(),
+  ticketNumber: zod.number(),
   title: zod.string(),
+  description: zod.string(),
   clientId: zod.string(),
   clientName: zod.string(),
   category: zod.string(),
+  source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]),
   priority: zod.enum(["Low", "Medium", "High", "Critical"]),
   status: zod.enum([
     "New",
@@ -312,11 +329,22 @@ export const ListTicketsResponseItem = zod.object({
     "Resolved",
     "Closed",
   ]),
+  slaLevelId: zod.string().nullish(),
+  slaLevelName: zod.string().nullish(),
+  slaResponseHours: zod.number().nullish(),
   assignedToId: zod.string().nullish(),
   assignedToName: zod.string().nullish(),
   createdByName: zod.string(),
+  billingStatus: zod.enum([
+    "Non-billable",
+    "Billable",
+    "Contract-covered",
+    "Invoiced",
+  ]),
   dueDate: zod.string(),
   updatedAt: zod.string(),
+  totalWorkedMinutes: zod.number(),
+  hasActiveWork: zod.boolean(),
 });
 export const ListTicketsResponse = zod.array(ListTicketsResponseItem);
 
@@ -325,8 +353,10 @@ export const ListTicketsResponse = zod.array(ListTicketsResponseItem);
  */
 export const CreateTicketBody = zod.object({
   title: zod.string(),
+  description: zod.string().optional(),
   clientId: zod.string(),
   category: zod.string(),
+  source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]).optional(),
   priority: zod.enum(["Low", "Medium", "High", "Critical"]),
   status: zod.enum([
     "New",
@@ -337,8 +367,12 @@ export const CreateTicketBody = zod.object({
     "Resolved",
     "Closed",
   ]),
+  slaLevelId: zod.string().nullish(),
   assignedToId: zod.string().nullish(),
   dueDate: zod.string(),
+  billingStatus: zod
+    .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
+    .optional(),
   internalNotes: zod.string().optional(),
 });
 
@@ -352,10 +386,13 @@ export const GetTicketParams = zod.object({
 export const GetTicketResponse = zod
   .object({
     id: zod.string(),
+    ticketNumber: zod.number(),
     title: zod.string(),
+    description: zod.string(),
     clientId: zod.string(),
     clientName: zod.string(),
     category: zod.string(),
+    source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]),
     priority: zod.enum(["Low", "Medium", "High", "Critical"]),
     status: zod.enum([
       "New",
@@ -366,11 +403,22 @@ export const GetTicketResponse = zod
       "Resolved",
       "Closed",
     ]),
+    slaLevelId: zod.string().nullish(),
+    slaLevelName: zod.string().nullish(),
+    slaResponseHours: zod.number().nullish(),
     assignedToId: zod.string().nullish(),
     assignedToName: zod.string().nullish(),
     createdByName: zod.string(),
+    billingStatus: zod.enum([
+      "Non-billable",
+      "Billable",
+      "Contract-covered",
+      "Invoiced",
+    ]),
     dueDate: zod.string(),
     updatedAt: zod.string(),
+    totalWorkedMinutes: zod.number(),
+    hasActiveWork: zod.boolean(),
   })
   .and(
     zod.object({
@@ -399,6 +447,33 @@ export const GetTicketResponse = zod
           createdAt: zod.string(),
         }),
       ),
+      workSummary: zod.object({
+        sessions: zod.array(
+          zod.object({
+            id: zod.string(),
+            ticketId: zod.string(),
+            userId: zod.string(),
+            userName: zod.string(),
+            startedAt: zod.string(),
+            stoppedAt: zod.string().nullish(),
+            durationMinutes: zod.number().nullish(),
+            notes: zod.string(),
+          }),
+        ),
+        totalMinutes: zod.number(),
+        activeSession: zod
+          .object({
+            id: zod.string(),
+            ticketId: zod.string(),
+            userId: zod.string(),
+            userName: zod.string(),
+            startedAt: zod.string(),
+            stoppedAt: zod.string().nullish(),
+            durationMinutes: zod.number().nullish(),
+            notes: zod.string(),
+          })
+          .nullish(),
+      }),
     }),
   );
 
@@ -411,6 +486,9 @@ export const UpdateTicketParams = zod.object({
 
 export const UpdateTicketBody = zod.object({
   title: zod.string().optional(),
+  description: zod.string().optional(),
+  category: zod.string().optional(),
+  source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]).optional(),
   priority: zod.enum(["Low", "Medium", "High", "Critical"]).optional(),
   status: zod
     .enum([
@@ -423,17 +501,24 @@ export const UpdateTicketBody = zod.object({
       "Closed",
     ])
     .optional(),
+  slaLevelId: zod.string().nullish(),
   assignedToId: zod.string().nullish(),
   dueDate: zod.string().optional(),
+  billingStatus: zod
+    .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
+    .optional(),
   internalNotes: zod.string().optional(),
 });
 
 export const UpdateTicketResponse = zod.object({
   id: zod.string(),
+  ticketNumber: zod.number(),
   title: zod.string(),
+  description: zod.string(),
   clientId: zod.string(),
   clientName: zod.string(),
   category: zod.string(),
+  source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]),
   priority: zod.enum(["Low", "Medium", "High", "Critical"]),
   status: zod.enum([
     "New",
@@ -444,11 +529,22 @@ export const UpdateTicketResponse = zod.object({
     "Resolved",
     "Closed",
   ]),
+  slaLevelId: zod.string().nullish(),
+  slaLevelName: zod.string().nullish(),
+  slaResponseHours: zod.number().nullish(),
   assignedToId: zod.string().nullish(),
   assignedToName: zod.string().nullish(),
   createdByName: zod.string(),
+  billingStatus: zod.enum([
+    "Non-billable",
+    "Billable",
+    "Contract-covered",
+    "Invoiced",
+  ]),
   dueDate: zod.string(),
   updatedAt: zod.string(),
+  totalWorkedMinutes: zod.number(),
+  hasActiveWork: zod.boolean(),
 });
 
 /**
@@ -463,6 +559,132 @@ export const AddTicketCommentBody = zod.object({
 });
 
 /**
+ * @summary Start a work session on a ticket
+ */
+export const StartTicketWorkParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const StartTicketWorkResponse = zod.object({
+  id: zod.string(),
+  ticketId: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  startedAt: zod.string(),
+  stoppedAt: zod.string().nullish(),
+  durationMinutes: zod.number().nullish(),
+  notes: zod.string(),
+});
+
+/**
+ * @summary Stop the active work session on a ticket
+ */
+export const StopTicketWorkParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const StopTicketWorkBody = zod.object({
+  notes: zod.string().optional(),
+});
+
+export const StopTicketWorkResponse = zod.object({
+  id: zod.string(),
+  ticketId: zod.string(),
+  userId: zod.string(),
+  userName: zod.string(),
+  startedAt: zod.string(),
+  stoppedAt: zod.string().nullish(),
+  durationMinutes: zod.number().nullish(),
+  notes: zod.string(),
+});
+
+/**
+ * @summary List work sessions for a ticket
+ */
+export const ListTicketWorkParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListTicketWorkResponse = zod.object({
+  sessions: zod.array(
+    zod.object({
+      id: zod.string(),
+      ticketId: zod.string(),
+      userId: zod.string(),
+      userName: zod.string(),
+      startedAt: zod.string(),
+      stoppedAt: zod.string().nullish(),
+      durationMinutes: zod.number().nullish(),
+      notes: zod.string(),
+    }),
+  ),
+  totalMinutes: zod.number(),
+  activeSession: zod
+    .object({
+      id: zod.string(),
+      ticketId: zod.string(),
+      userId: zod.string(),
+      userName: zod.string(),
+      startedAt: zod.string(),
+      stoppedAt: zod.string().nullish(),
+      durationMinutes: zod.number().nullish(),
+      notes: zod.string(),
+    })
+    .nullish(),
+});
+
+/**
+ * @summary List SLA levels
+ */
+export const ListSlaLevelsResponseItem = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  responseHours: zod.number(),
+  resolutionHours: zod.number(),
+  color: zod.string(),
+});
+export const ListSlaLevelsResponse = zod.array(ListSlaLevelsResponseItem);
+
+/**
+ * @summary Create SLA level
+ */
+export const CreateSlaLevelBody = zod.object({
+  name: zod.string(),
+  responseHours: zod.number(),
+  resolutionHours: zod.number(),
+  color: zod.string(),
+});
+
+/**
+ * @summary Update SLA level
+ */
+export const UpdateSlaLevelParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateSlaLevelBody = zod.object({
+  name: zod.string(),
+  responseHours: zod.number(),
+  resolutionHours: zod.number(),
+  color: zod.string(),
+});
+
+export const UpdateSlaLevelResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  responseHours: zod.number(),
+  resolutionHours: zod.number(),
+  color: zod.string(),
+});
+
+/**
+ * @summary Delete SLA level
+ */
+export const DeleteSlaLevelParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
  * @summary Client list
  */
 export const ListClientsResponseItem = zod.object({
@@ -473,6 +695,8 @@ export const ListClientsResponseItem = zod.object({
   email: zod.string(),
   address: zod.string(),
   tags: zod.array(zod.string()),
+  slaLevelId: zod.string().nullish(),
+  slaLevelName: zod.string().nullish(),
   openTickets: zod.number(),
   deviceCount: zod.number(),
 });
@@ -488,6 +712,7 @@ export const CreateClientBody = zod.object({
   email: zod.string(),
   address: zod.string(),
   tags: zod.array(zod.string()).optional(),
+  slaLevelId: zod.string().nullish(),
 });
 
 /**
@@ -506,6 +731,8 @@ export const GetClientResponse = zod
     email: zod.string(),
     address: zod.string(),
     tags: zod.array(zod.string()),
+    slaLevelId: zod.string().nullish(),
+    slaLevelName: zod.string().nullish(),
     openTickets: zod.number(),
     deviceCount: zod.number(),
   })
@@ -533,10 +760,13 @@ export const GetClientResponse = zod
       tickets: zod.array(
         zod.object({
           id: zod.string(),
+          ticketNumber: zod.number(),
           title: zod.string(),
+          description: zod.string(),
           clientId: zod.string(),
           clientName: zod.string(),
           category: zod.string(),
+          source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]),
           priority: zod.enum(["Low", "Medium", "High", "Critical"]),
           status: zod.enum([
             "New",
@@ -547,11 +777,22 @@ export const GetClientResponse = zod
             "Resolved",
             "Closed",
           ]),
+          slaLevelId: zod.string().nullish(),
+          slaLevelName: zod.string().nullish(),
+          slaResponseHours: zod.number().nullish(),
           assignedToId: zod.string().nullish(),
           assignedToName: zod.string().nullish(),
           createdByName: zod.string(),
+          billingStatus: zod.enum([
+            "Non-billable",
+            "Billable",
+            "Contract-covered",
+            "Invoiced",
+          ]),
           dueDate: zod.string(),
           updatedAt: zod.string(),
+          totalWorkedMinutes: zod.number(),
+          hasActiveWork: zod.boolean(),
         }),
       ),
     }),

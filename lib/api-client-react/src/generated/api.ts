@@ -64,6 +64,8 @@ import type {
   ReportsOverview,
   SearchResult,
   SessionResponse,
+  SlaLevel,
+  SlaLevelInput,
   Sop,
   Task,
   TaskInput,
@@ -72,6 +74,8 @@ import type {
   TicketDetail,
   TicketInput,
   TicketUpdateInput,
+  TicketWorkSession,
+  TicketWorkSummary,
   TimeClockSettings,
   TimeClockStatus,
   TimeEntry,
@@ -83,6 +87,7 @@ import type {
   UserScheduleInput,
   UserUpdateInput,
   VaultItem,
+  WorkSessionNoteInput,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -1097,6 +1102,596 @@ export const useAddTicketComment = <
   TContext
 > => {
   return useMutation(getAddTicketCommentMutationOptions(options));
+};
+
+/**
+ * @summary Start a work session on a ticket
+ */
+export const getStartTicketWorkUrl = (id: string) => {
+  return `/api/tickets/${id}/work/start`;
+};
+
+export const startTicketWork = async (
+  id: string,
+  options?: RequestInit,
+): Promise<TicketWorkSession> => {
+  return customFetch<TicketWorkSession>(getStartTicketWorkUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getStartTicketWorkMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTicketWork>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startTicketWork>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["startTicketWork"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startTicketWork>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return startTicketWork(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartTicketWorkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startTicketWork>>
+>;
+
+export type StartTicketWorkMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Start a work session on a ticket
+ */
+export const useStartTicketWork = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startTicketWork>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof startTicketWork>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getStartTicketWorkMutationOptions(options));
+};
+
+/**
+ * @summary Stop the active work session on a ticket
+ */
+export const getStopTicketWorkUrl = (id: string) => {
+  return `/api/tickets/${id}/work/stop`;
+};
+
+export const stopTicketWork = async (
+  id: string,
+  workSessionNoteInput?: WorkSessionNoteInput,
+  options?: RequestInit,
+): Promise<TicketWorkSession> => {
+  return customFetch<TicketWorkSession>(getStopTicketWorkUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(workSessionNoteInput),
+  });
+};
+
+export const getStopTicketWorkMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopTicketWork>>,
+    TError,
+    { id: string; data: BodyType<WorkSessionNoteInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopTicketWork>>,
+  TError,
+  { id: string; data: BodyType<WorkSessionNoteInput> },
+  TContext
+> => {
+  const mutationKey = ["stopTicketWork"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopTicketWork>>,
+    { id: string; data: BodyType<WorkSessionNoteInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return stopTicketWork(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopTicketWorkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopTicketWork>>
+>;
+export type StopTicketWorkMutationBody = BodyType<WorkSessionNoteInput>;
+export type StopTicketWorkMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Stop the active work session on a ticket
+ */
+export const useStopTicketWork = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopTicketWork>>,
+    TError,
+    { id: string; data: BodyType<WorkSessionNoteInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof stopTicketWork>>,
+  TError,
+  { id: string; data: BodyType<WorkSessionNoteInput> },
+  TContext
+> => {
+  return useMutation(getStopTicketWorkMutationOptions(options));
+};
+
+/**
+ * @summary List work sessions for a ticket
+ */
+export const getListTicketWorkUrl = (id: string) => {
+  return `/api/tickets/${id}/work`;
+};
+
+export const listTicketWork = async (
+  id: string,
+  options?: RequestInit,
+): Promise<TicketWorkSummary> => {
+  return customFetch<TicketWorkSummary>(getListTicketWorkUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListTicketWorkQueryKey = (id: string) => {
+  return [`/api/tickets/${id}/work`] as const;
+};
+
+export const getListTicketWorkQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTicketWork>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listTicketWork>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListTicketWorkQueryKey(id);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listTicketWork>>> = ({
+    signal,
+  }) => listTicketWork(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTicketWork>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListTicketWorkQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listTicketWork>>
+>;
+export type ListTicketWorkQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List work sessions for a ticket
+ */
+
+export function useListTicketWork<
+  TData = Awaited<ReturnType<typeof listTicketWork>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listTicketWork>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListTicketWorkQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List SLA levels
+ */
+export const getListSlaLevelsUrl = () => {
+  return `/api/sla-levels`;
+};
+
+export const listSlaLevels = async (
+  options?: RequestInit,
+): Promise<SlaLevel[]> => {
+  return customFetch<SlaLevel[]>(getListSlaLevelsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSlaLevelsQueryKey = () => {
+  return [`/api/sla-levels`] as const;
+};
+
+export const getListSlaLevelsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSlaLevels>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSlaLevels>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSlaLevelsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSlaLevels>>> = ({
+    signal,
+  }) => listSlaLevels({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSlaLevels>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSlaLevelsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSlaLevels>>
+>;
+export type ListSlaLevelsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List SLA levels
+ */
+
+export function useListSlaLevels<
+  TData = Awaited<ReturnType<typeof listSlaLevels>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSlaLevels>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSlaLevelsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create SLA level
+ */
+export const getCreateSlaLevelUrl = () => {
+  return `/api/sla-levels`;
+};
+
+export const createSlaLevel = async (
+  slaLevelInput: SlaLevelInput,
+  options?: RequestInit,
+): Promise<SlaLevel> => {
+  return customFetch<SlaLevel>(getCreateSlaLevelUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(slaLevelInput),
+  });
+};
+
+export const getCreateSlaLevelMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSlaLevel>>,
+    TError,
+    { data: BodyType<SlaLevelInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSlaLevel>>,
+  TError,
+  { data: BodyType<SlaLevelInput> },
+  TContext
+> => {
+  const mutationKey = ["createSlaLevel"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSlaLevel>>,
+    { data: BodyType<SlaLevelInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createSlaLevel(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSlaLevelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSlaLevel>>
+>;
+export type CreateSlaLevelMutationBody = BodyType<SlaLevelInput>;
+export type CreateSlaLevelMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create SLA level
+ */
+export const useCreateSlaLevel = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSlaLevel>>,
+    TError,
+    { data: BodyType<SlaLevelInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSlaLevel>>,
+  TError,
+  { data: BodyType<SlaLevelInput> },
+  TContext
+> => {
+  return useMutation(getCreateSlaLevelMutationOptions(options));
+};
+
+/**
+ * @summary Update SLA level
+ */
+export const getUpdateSlaLevelUrl = (id: string) => {
+  return `/api/sla-levels/${id}`;
+};
+
+export const updateSlaLevel = async (
+  id: string,
+  slaLevelInput: SlaLevelInput,
+  options?: RequestInit,
+): Promise<SlaLevel> => {
+  return customFetch<SlaLevel>(getUpdateSlaLevelUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(slaLevelInput),
+  });
+};
+
+export const getUpdateSlaLevelMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSlaLevel>>,
+    TError,
+    { id: string; data: BodyType<SlaLevelInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSlaLevel>>,
+  TError,
+  { id: string; data: BodyType<SlaLevelInput> },
+  TContext
+> => {
+  const mutationKey = ["updateSlaLevel"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSlaLevel>>,
+    { id: string; data: BodyType<SlaLevelInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateSlaLevel(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSlaLevelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSlaLevel>>
+>;
+export type UpdateSlaLevelMutationBody = BodyType<SlaLevelInput>;
+export type UpdateSlaLevelMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update SLA level
+ */
+export const useUpdateSlaLevel = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSlaLevel>>,
+    TError,
+    { id: string; data: BodyType<SlaLevelInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSlaLevel>>,
+  TError,
+  { id: string; data: BodyType<SlaLevelInput> },
+  TContext
+> => {
+  return useMutation(getUpdateSlaLevelMutationOptions(options));
+};
+
+/**
+ * @summary Delete SLA level
+ */
+export const getDeleteSlaLevelUrl = (id: string) => {
+  return `/api/sla-levels/${id}`;
+};
+
+export const deleteSlaLevel = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSlaLevelUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSlaLevelMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSlaLevel>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSlaLevel>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteSlaLevel"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSlaLevel>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteSlaLevel(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSlaLevelMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSlaLevel>>
+>;
+
+export type DeleteSlaLevelMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete SLA level
+ */
+export const useDeleteSlaLevel = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSlaLevel>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSlaLevel>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteSlaLevelMutationOptions(options));
 };
 
 /**

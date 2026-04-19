@@ -76,17 +76,26 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
 function ticketRow(row: any) {
   return {
     id: row.id,
+    ticketNumber: Number(row.ticket_number ?? 0),
     title: row.title,
+    description: row.description ?? "",
     clientId: row.client_id,
     clientName: row.client_name,
     category: row.category,
+    source: row.source ?? "Portal",
     priority: row.priority,
     status: row.status,
+    slaLevelId: row.sla_level_id ?? null,
+    slaLevelName: row.sla_level_name ?? null,
+    slaResponseHours: row.sla_response_hours ? Number(row.sla_response_hours) : null,
     assignedToId: row.assigned_to_id ?? null,
     assignedToName: row.assigned_to_name ?? null,
     createdByName: row.created_by_name,
+    billingStatus: row.billing_status ?? "Non-billable",
     dueDate: iso(row.due_date) ?? today(),
     updatedAt: iso(row.updated_at) ?? today(),
+    totalWorkedMinutes: Number(row.total_worked_minutes ?? 0),
+    hasActiveWork: Boolean(row.has_active_work),
   };
 }
 
@@ -117,6 +126,8 @@ function clientRow(row: any) {
     email: row.email,
     address: row.address,
     tags: row.tags ?? [],
+    slaLevelId: row.sla_level_id ?? null,
+    slaLevelName: row.sla_level_name ?? null,
     openTickets: Number(row.open_tickets ?? 0),
     deviceCount: Number(row.device_count ?? (row.devices?.length ?? 0)),
   };
@@ -385,11 +396,20 @@ function requirePermission(permission: string) {
 
 async function tickets(where = "", params: unknown[] = []) {
   const result = await pool.query(
-    `select t.*, c.business_name as client_name, assignee.name as assigned_to_name, creator.name as created_by_name
+    `select t.*, c.business_name as client_name, assignee.name as assigned_to_name, creator.name as created_by_name,
+            sl.name as sla_level_name, sl.response_hours as sla_response_hours,
+            coalesce(
+              (select sum(extract(epoch from (coalesce(ws.stopped_at, now()) - ws.started_at))/60)
+               from ticket_work_sessions ws where ws.ticket_id = t.id), 0
+            )::int as total_worked_minutes,
+            exists(
+              select 1 from ticket_work_sessions ws where ws.ticket_id = t.id and ws.stopped_at is null
+            ) as has_active_work
      from tickets t
      join clients c on c.id = t.client_id
      left join portal_users assignee on assignee.id = t.assigned_to_id
      join portal_users creator on creator.id = t.created_by_id
+     left join sla_levels sl on sl.id = t.sla_level_id
      ${where}
      order by t.updated_at desc`,
     params,
@@ -791,7 +811,10 @@ router.get("/tickets", async (req: AuthedRequest, res) => {
 router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
   const body = api.CreateTicketBody.parse(req.body);
   const ticketId = id("t");
-  await pool.query("insert into tickets (id,title,client_id,category,priority,status,assigned_to_id,created_by_id,due_date,internal_notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", [ticketId, body.title, body.clientId, body.category, body.priority, body.status, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.internalNotes ?? ""]);
+  await pool.query(
+    "insert into tickets (id,title,description,client_id,category,source,priority,status,sla_level_id,assigned_to_id,created_by_id,due_date,billing_status,internal_notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
+    [ticketId, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? ""],
+  );
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`);
   const created = await tickets("where t.id = $1", [ticketId]);
   res.status(201).json(api.ListTicketsResponseItem.parse(created[0]));
@@ -804,7 +827,20 @@ router.get("/tickets/:id", async (req, res) => {
   const raw = await pool.query("select internal_notes from tickets where id = $1", [params.id]);
   const comments = await pool.query("select tc.id, tc.author_id as actor_id, u.name as actor_name, 'comment' as action, 'ticket' as entity_type, tc.ticket_id as entity_id, tc.body as summary, tc.created_at from ticket_comments tc join portal_users u on u.id = tc.author_id where tc.ticket_id = $1 order by tc.created_at", [params.id]);
   const history = await pool.query("select al.*, u.name as actor_name from activity_logs al join portal_users u on u.id = al.actor_id where al.entity_type = 'ticket' and al.entity_id = $1 order by al.created_at desc", [params.id]);
-  res.json(api.GetTicketResponse.parse({ ...ticket, internalNotes: raw.rows[0]?.internal_notes ?? "", comments: comments.rows.map(activityRow), history: history.rows.map(activityRow) }));
+  const workRows = await pool.query(
+    "select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.ticket_id = $1 order by ws.started_at desc",
+    [params.id],
+  );
+  const sessions = workRows.rows.map((r: any) => ({
+    id: r.id, ticketId: r.ticket_id, userId: r.user_id, userName: r.user_name,
+    startedAt: iso(r.started_at) ?? today(), stoppedAt: iso(r.stopped_at) ?? null,
+    durationMinutes: r.stopped_at ? Math.round((new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000) : null,
+    notes: r.notes ?? "",
+  }));
+  const totalMinutes = sessions.reduce((sum: number, s: any) => sum + (s.durationMinutes ?? 0), 0);
+  const activeSession = sessions.find((s: any) => !s.stoppedAt) ?? null;
+  const workSummary = { sessions, totalMinutes, activeSession };
+  res.json(api.GetTicketResponse.parse({ ...ticket, internalNotes: raw.rows[0]?.internal_notes ?? "", comments: comments.rows.map(activityRow), history: history.rows.map(activityRow), workSummary }));
 });
 
 router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
@@ -813,8 +849,26 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
   const current = await pool.query("select * from tickets where id = $1", [params.id]);
   if (!current.rows[0]) { res.status(404).json({ message: "Ticket not found" }); return; }
   await pool.query(
-    "update tickets set title = coalesce($1,title), priority = coalesce($2,priority), status = coalesce($3,status), assigned_to_id = $4, due_date = coalesce($5,due_date), internal_notes = coalesce($6,internal_notes), resolved_at = case when $3 in ('Resolved','Closed') then now() else resolved_at end, updated_at = now() where id = $7",
-    [body.title ?? null, body.priority ?? null, body.status ?? null, body.assignedToId ?? current.rows[0].assigned_to_id, body.dueDate ?? null, body.internalNotes ?? null, params.id],
+    `update tickets set
+      title = coalesce($1,title),
+      description = coalesce($2,description),
+      category = coalesce($3,category),
+      source = coalesce($4,source),
+      priority = coalesce($5,priority),
+      status = coalesce($6,status),
+      sla_level_id = $7,
+      assigned_to_id = $8,
+      due_date = coalesce($9,due_date),
+      billing_status = coalesce($10,billing_status),
+      internal_notes = coalesce($11,internal_notes),
+      resolved_at = case when $6 in ('Resolved','Closed') then now() else resolved_at end,
+      updated_at = now()
+    where id = $12`,
+    [body.title ?? null, body.description ?? null, body.category ?? null, body.source ?? null,
+     body.priority ?? null, body.status ?? null,
+     "slaLevelId" in body ? (body.slaLevelId ?? null) : current.rows[0].sla_level_id,
+     "assignedToId" in body ? (body.assignedToId ?? null) : current.rows[0].assigned_to_id,
+     body.dueDate ?? null, body.billingStatus ?? null, body.internalNotes ?? null, params.id],
   );
   await audit(req.portalUser!.id, "ticket_update", "ticket", params.id, `${req.portalUser!.name} updated ticket ${params.id}`, body);
   const [updated] = await tickets("where t.id = $1", [params.id]);
@@ -830,23 +884,107 @@ router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
   res.status(201).json(api.ListActivityResponseItem.parse({ id: commentId, actorId: req.portalUser!.id, actorName: req.portalUser!.name, action: "comment", entityType: "ticket", entityId: params.id, summary: body.body, createdAt: today() }));
 });
 
+router.post("/tickets/:id/work/start", async (req: AuthedRequest, res) => {
+  const { id: ticketId } = api.StartTicketWorkParams.parse(req.params);
+  const userId = req.portalUser!.id;
+  const existing = await pool.query("select id from ticket_work_sessions where ticket_id = $1 and user_id = $2 and stopped_at is null", [ticketId, userId]);
+  if (existing.rows[0]) {
+    const r = await pool.query("select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.id = $1", [existing.rows[0].id]);
+    const s = r.rows[0];
+    res.json({ id: s.id, ticketId: s.ticket_id, userId: s.user_id, userName: s.user_name, startedAt: iso(s.started_at), stoppedAt: null, durationMinutes: null, notes: s.notes ?? "" });
+    return;
+  }
+  const sessionId = id("ws");
+  await pool.query("insert into ticket_work_sessions (id,ticket_id,user_id) values ($1,$2,$3)", [sessionId, ticketId, userId]);
+  await audit(userId, "work_start", "ticket", ticketId, `${req.portalUser!.name} started work on ticket`);
+  const r = await pool.query("select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.id = $1", [sessionId]);
+  const s = r.rows[0];
+  res.json({ id: s.id, ticketId: s.ticket_id, userId: s.user_id, userName: s.user_name, startedAt: iso(s.started_at), stoppedAt: null, durationMinutes: null, notes: s.notes ?? "" });
+});
+
+router.post("/tickets/:id/work/stop", async (req: AuthedRequest, res) => {
+  const { id: ticketId } = api.StopTicketWorkParams.parse(req.params);
+  const body = api.StopTicketWorkBody.parse(req.body ?? {});
+  const userId = req.portalUser!.id;
+  const existing = await pool.query("select id, started_at from ticket_work_sessions where ticket_id = $1 and user_id = $2 and stopped_at is null", [ticketId, userId]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "No active work session" }); return; }
+  const sessionId = existing.rows[0].id;
+  await pool.query("update ticket_work_sessions set stopped_at = now(), notes = coalesce($1, notes) where id = $2", [body.notes ?? null, sessionId]);
+  await audit(userId, "work_stop", "ticket", ticketId, `${req.portalUser!.name} stopped work on ticket`);
+  const r = await pool.query("select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.id = $1", [sessionId]);
+  const s = r.rows[0];
+  const duration = s.stopped_at ? Math.round((new Date(s.stopped_at).getTime() - new Date(s.started_at).getTime()) / 60000) : null;
+  res.json({ id: s.id, ticketId: s.ticket_id, userId: s.user_id, userName: s.user_name, startedAt: iso(s.started_at), stoppedAt: iso(s.stopped_at), durationMinutes: duration, notes: s.notes ?? "" });
+});
+
+router.get("/tickets/:id/work", async (req, res) => {
+  const { id: ticketId } = api.ListTicketWorkParams.parse(req.params);
+  const workRows = await pool.query(
+    "select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.ticket_id = $1 order by ws.started_at desc",
+    [ticketId],
+  );
+  const sessions = workRows.rows.map((r: any) => ({
+    id: r.id, ticketId: r.ticket_id, userId: r.user_id, userName: r.user_name,
+    startedAt: iso(r.started_at) ?? today(), stoppedAt: iso(r.stopped_at) ?? null,
+    durationMinutes: r.stopped_at ? Math.round((new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000) : null,
+    notes: r.notes ?? "",
+  }));
+  const totalMinutes = sessions.reduce((sum: number, s: any) => sum + (s.durationMinutes ?? 0), 0);
+  const activeSession = sessions.find((s: any) => !s.stoppedAt) ?? null;
+  res.json({ sessions, totalMinutes, activeSession });
+});
+
+router.get("/sla-levels", async (_req, res) => {
+  const result = await pool.query("select id, name, response_hours, resolution_hours, color from sla_levels order by response_hours asc");
+  res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, responseHours: Number(r.response_hours), resolutionHours: Number(r.resolution_hours), color: r.color })));
+});
+
+router.post("/sla-levels", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
+  const body = api.CreateSlaLevelBody.parse(req.body);
+  const slaId = id("sla");
+  await pool.query("insert into sla_levels (id,name,response_hours,resolution_hours,color) values ($1,$2,$3,$4,$5)", [slaId, body.name, body.responseHours, body.resolutionHours, body.color]);
+  const r = await pool.query("select * from sla_levels where id = $1", [slaId]);
+  const row = r.rows[0];
+  res.status(201).json({ id: row.id, name: row.name, responseHours: Number(row.response_hours), resolutionHours: Number(row.resolution_hours), color: row.color });
+});
+
+router.patch("/sla-levels/:id", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
+  const { id: slaId } = api.UpdateSlaLevelParams.parse(req.params);
+  const body = api.UpdateSlaLevelBody.parse(req.body);
+  await pool.query(
+    "update sla_levels set name=coalesce($1,name), response_hours=coalesce($2,response_hours), resolution_hours=coalesce($3,resolution_hours), color=coalesce($4,color) where id=$5",
+    [body.name, body.responseHours, body.resolutionHours, body.color, slaId],
+  );
+  const r = await pool.query("select * from sla_levels where id = $1", [slaId]);
+  const row = r.rows[0];
+  res.json({ id: row.id, name: row.name, responseHours: Number(row.response_hours), resolutionHours: Number(row.resolution_hours), color: row.color });
+});
+
+router.delete("/sla-levels/:id", requirePermission("manage_tickets"), async (_req, res) => {
+  const { id: slaId } = api.DeleteSlaLevelParams.parse(_req.params);
+  await pool.query("update tickets set sla_level_id = null where sla_level_id = $1", [slaId]);
+  await pool.query("update clients set sla_level_id = null where sla_level_id = $1", [slaId]);
+  await pool.query("delete from sla_levels where id = $1", [slaId]);
+  res.status(204).send();
+});
+
 router.get("/clients", async (_req, res) => {
-  const result = await pool.query(`select c.*, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c order by c.business_name`);
+  const result = await pool.query(`select c.*, sl.name as sla_level_name, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c left join sla_levels sl on sl.id = c.sla_level_id order by c.business_name`);
   res.json(api.ListClientsResponse.parse(result.rows.map(clientRow)));
 });
 
 router.post("/clients", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
   const body = api.CreateClientBody.parse(req.body);
   const clientId = id("c");
-  await pool.query("insert into clients (id,business_name,main_contact,phone,email,address,tags,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,'[]','[]','[]')", [clientId, body.businessName, body.mainContact, body.phone, body.email, body.address, JSON.stringify(body.tags ?? [])]);
+  await pool.query("insert into clients (id,business_name,main_contact,phone,email,address,tags,sla_level_id,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,$8,'[]','[]','[]')", [clientId, body.businessName, body.mainContact, body.phone, body.email, body.address, JSON.stringify(body.tags ?? []), body.slaLevelId ?? null]);
   await audit(req.portalUser!.id, "client_create", "client", clientId, `${req.portalUser!.name} created client ${body.businessName}`);
-  const result = await pool.query("select *, 0 as open_tickets, 0 as device_count from clients where id = $1", [clientId]);
+  const result = await pool.query("select c.*, sl.name as sla_level_name, 0 as open_tickets, 0 as device_count from clients c left join sla_levels sl on sl.id = c.sla_level_id where c.id = $1", [clientId]);
   res.status(201).json(api.ListClientsResponseItem.parse(clientRow(result.rows[0])));
 });
 
 router.get("/clients/:id", async (req: AuthedRequest, res) => {
   const params = api.GetClientParams.parse(req.params);
-  const clientResult = await pool.query(`select c.*, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c where id = $1`, [params.id]);
+  const clientResult = await pool.query(`select c.*, sl.name as sla_level_name, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c left join sla_levels sl on sl.id = c.sla_level_id where c.id = $1`, [params.id]);
   if (!clientResult.rows[0]) { res.status(404).json({ message: "Client not found" }); return; }
   const notes = await pool.query("select cn.*, u.name as created_by_name from client_notes cn join portal_users u on u.id = cn.created_by_id where cn.client_id = $1 order by cn.updated_at desc", [params.id]);
   const clientTickets = await tickets("where t.client_id = $1", [params.id]);
@@ -1224,6 +1362,11 @@ router.get("/reports/audit", async (req: AuthedRequest, res) => {
     byAction: actionR.rows.map((r: any) => mc(r.label, r.value, "violet")),
     byUser: userR.rows.map((r: any) => mc(r.label, r.value, "blue")),
   }));
+});
+
+router.get("/employees", async (_req, res) => {
+  const result = await pool.query("select id, name, role, department from portal_users where status = 'active' order by name");
+  res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, role: r.role, department: r.department })));
 });
 
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {

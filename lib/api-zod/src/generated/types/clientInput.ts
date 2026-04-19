@@ -13,4 +13,5 @@ export interface ClientInput {
   email: string;
   address: string;
   tags?: string[];
+  slaLevelId?: string | null;
 }
