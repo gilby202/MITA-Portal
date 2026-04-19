@@ -4,23 +4,160 @@ import { TimeClockSettingsCard } from "./time-clock-settings";
 import { SchedulesCard } from "./schedules";
 import { AdminTimesheetsCard } from "./timesheets";
 import { UsersCard } from "./users";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase } from "lucide-react";
+
+const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
+  super_admin: {
+    title: "Super Admin",
+    subtitle: "Full system control — manage users, configure time tracking, and customize the portal.",
+    icon: Shield,
+    color: "text-purple-600",
+  },
+  admin: {
+    title: "Admin",
+    subtitle: "Manage team schedules and review employee timesheets.",
+    icon: UserCog,
+    color: "text-blue-600",
+  },
+  manager: {
+    title: "Manager",
+    subtitle: "Oversee your team's schedules and time & attendance records.",
+    icon: Briefcase,
+    color: "text-indigo-600",
+  },
+};
+
+function SectionHeader({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="mb-4">
+      <h2 className="text-base font-semibold text-foreground">{title}</h2>
+      <p className="text-sm text-muted-foreground">{description}</p>
+    </div>
+  );
+}
 
 export default function Admin() {
   const { data: session } = useGetSession();
-  const isSuperAdmin = session?.user.role === "super_admin";
-  const isAdmin = isSuperAdmin || session?.user.role === "admin" || session?.user.role === "manager";
+  const role = session?.user.role ?? "";
+  const isSuperAdmin = role === "super_admin";
+  const isAdmin = role === "admin";
+  const isManager = role === "manager";
+
+  const meta = ROLE_META[role];
+  if (!meta) return null;
+
+  const Icon = meta.icon;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight">Admin</h1>
+      <div className="flex items-start gap-4 pb-2 border-b">
+        <div className={`mt-1 p-2 rounded-lg bg-muted ${meta.color}`}>
+          <Icon className="h-5 w-5" />
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{meta.title}</h1>
+          <p className="text-sm text-muted-foreground mt-0.5 max-w-xl">{meta.subtitle}</p>
+        </div>
       </div>
 
-      {isSuperAdmin && <UsersCard currentUserId={session?.user.id ?? ""} />}
-      {isSuperAdmin && <BrandingUpload />}
-      {isSuperAdmin && <TimeClockSettingsCard />}
-      {isAdmin && <SchedulesCard />}
-      {isAdmin && <AdminTimesheetsCard />}
+      {isSuperAdmin && (
+        <Tabs defaultValue="people">
+          <TabsList className="mb-2">
+            <TabsTrigger value="people">
+              <Users className="h-4 w-4 mr-2" />
+              People
+            </TabsTrigger>
+            <TabsTrigger value="time">
+              <Clock className="h-4 w-4 mr-2" />
+              Time & Attendance
+            </TabsTrigger>
+            <TabsTrigger value="system">
+              <Settings className="h-4 w-4 mr-2" />
+              System
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="people" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="User Directory"
+                description="Create, edit, promote, or deactivate employees. Role changes take effect immediately."
+              />
+              <UsersCard currentUserId={session?.user.id ?? ""} />
+            </div>
+            <div>
+              <SectionHeader
+                title="Work Schedules"
+                description="Set expected working hours and days for each employee to drive schedule banners and attendance alerts."
+              />
+              <SchedulesCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="time" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Timesheets"
+                description="Review and filter all employee clock-in/out records. Only super admins can edit entries."
+              />
+              <AdminTimesheetsCard />
+            </div>
+            <div>
+              <SectionHeader
+                title="Time Clock Settings"
+                description="Configure activity check intervals, auto-clock-out rules, and the schedule reminder banner."
+              />
+              <TimeClockSettingsCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="system" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Branding"
+                description="Upload your company logo. It appears in the portal header for all users."
+              />
+              <BrandingUpload />
+            </div>
+          </TabsContent>
+        </Tabs>
+      )}
+
+      {(isAdmin || isManager) && (
+        <Tabs defaultValue="people">
+          <TabsList className="mb-2">
+            <TabsTrigger value="people">
+              <Users className="h-4 w-4 mr-2" />
+              {isManager ? "Team" : "People"}
+            </TabsTrigger>
+            <TabsTrigger value="time">
+              <Clock className="h-4 w-4 mr-2" />
+              Time & Attendance
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="people" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Work Schedules"
+                description="View and adjust expected working hours and days for each team member."
+              />
+              <SchedulesCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="time" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Timesheets"
+                description="Filter and review employee clock-in/out records by date range and status."
+              />
+              <AdminTimesheetsCard />
+            </div>
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   );
 }
