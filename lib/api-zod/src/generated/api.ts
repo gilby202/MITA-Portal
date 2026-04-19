@@ -1059,6 +1059,200 @@ export const GetReportsOverviewResponse = zod.object({
 });
 
 /**
+ * @summary Tickets report
+ */
+export const GetReportTicketsQueryParams = zod.object({
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const GetReportTicketsResponse = zod.object({
+  scope: zod.string(),
+  total: zod.number(),
+  open: zod.number(),
+  closed: zod.number(),
+  avgResolutionHours: zod.number(),
+  byStatus: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byPriority: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byAssignee: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byClient: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Time & Attendance report
+ */
+export const GetReportTimeQueryParams = zod.object({
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const GetReportTimeResponse = zod.object({
+  scope: zod.string(),
+  totalHours: zod.number(),
+  employeeCount: zod.number(),
+  avgHoursPerEmployee: zod.number(),
+  byEmployee: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byWeekday: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Tasks & Productivity report
+ */
+export const GetReportTasksQueryParams = zod.object({
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const GetReportTasksResponse = zod.object({
+  scope: zod.string(),
+  total: zod.number(),
+  completed: zod.number(),
+  overdue: zod.number(),
+  completionRate: zod.number(),
+  byStatus: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byAssignee: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary People & PTO report
+ */
+export const GetReportPtoQueryParams = zod.object({
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const GetReportPtoResponse = zod.object({
+  scope: zod.string(),
+  totalRequests: zod.number(),
+  pendingRequests: zod.number(),
+  approvedRequests: zod.number(),
+  byType: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byStatus: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byEmployee: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Clients report
+ */
+export const GetReportClientsQueryParams = zod.object({
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const GetReportClientsResponse = zod.object({
+  scope: zod.string(),
+  totalClients: zod.number(),
+  activeClients: zod.number(),
+  byTicketVolume: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byOpenTickets: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Audit & System report
+ */
+export const GetReportAuditQueryParams = zod.object({
+  from: zod.coerce.string().optional(),
+  to: zod.coerce.string().optional(),
+});
+
+export const GetReportAuditResponse = zod.object({
+  scope: zod.string(),
+  totalActions: zod.number(),
+  byAction: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+  byUser: zod.array(
+    zod.object({
+      label: zod.string(),
+      value: zod.number(),
+      tone: zod.string(),
+    }),
+  ),
+});
+
+/**
  * @summary User management
  */
 export const ListUsersResponseItem = zod.object({

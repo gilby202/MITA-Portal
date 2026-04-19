@@ -36,6 +36,12 @@ import type {
   DashboardResponse,
   GetDashboardParams,
   GetMyTimesheetParams,
+  GetReportAuditParams,
+  GetReportClientsParams,
+  GetReportPtoParams,
+  GetReportTasksParams,
+  GetReportTicketsParams,
+  GetReportTimeParams,
   GlobalSearchParams,
   HealthStatus,
   ListActivityParams,
@@ -49,6 +55,12 @@ import type {
   PtoRequestInput,
   PtoUpdateInput,
   RecurringRule,
+  ReportAudit,
+  ReportClients,
+  ReportPto,
+  ReportTasks,
+  ReportTickets,
+  ReportTime,
   ReportsOverview,
   SearchResult,
   SessionResponse,
@@ -2965,6 +2977,576 @@ export function useGetReportsOverview<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetReportsOverviewQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Tickets report
+ */
+export const getGetReportTicketsUrl = (params?: GetReportTicketsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/reports/tickets?${stringifiedParams}`
+    : `/api/reports/tickets`;
+};
+
+export const getReportTickets = async (
+  params?: GetReportTicketsParams,
+  options?: RequestInit,
+): Promise<ReportTickets> => {
+  return customFetch<ReportTickets>(getGetReportTicketsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetReportTicketsQueryKey = (
+  params?: GetReportTicketsParams,
+) => {
+  return [`/api/reports/tickets`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetReportTicketsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReportTickets>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportTicketsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportTickets>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetReportTicketsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getReportTickets>>
+  > = ({ signal }) => getReportTickets(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReportTickets>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetReportTicketsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReportTickets>>
+>;
+export type GetReportTicketsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Tickets report
+ */
+
+export function useGetReportTickets<
+  TData = Awaited<ReturnType<typeof getReportTickets>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportTicketsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportTickets>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetReportTicketsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Time & Attendance report
+ */
+export const getGetReportTimeUrl = (params?: GetReportTimeParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/reports/time?${stringifiedParams}`
+    : `/api/reports/time`;
+};
+
+export const getReportTime = async (
+  params?: GetReportTimeParams,
+  options?: RequestInit,
+): Promise<ReportTime> => {
+  return customFetch<ReportTime>(getGetReportTimeUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetReportTimeQueryKey = (params?: GetReportTimeParams) => {
+  return [`/api/reports/time`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetReportTimeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReportTime>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportTimeParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportTime>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetReportTimeQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getReportTime>>> = ({
+    signal,
+  }) => getReportTime(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReportTime>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetReportTimeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReportTime>>
+>;
+export type GetReportTimeQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Time & Attendance report
+ */
+
+export function useGetReportTime<
+  TData = Awaited<ReturnType<typeof getReportTime>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportTimeParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportTime>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetReportTimeQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Tasks & Productivity report
+ */
+export const getGetReportTasksUrl = (params?: GetReportTasksParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/reports/tasks?${stringifiedParams}`
+    : `/api/reports/tasks`;
+};
+
+export const getReportTasks = async (
+  params?: GetReportTasksParams,
+  options?: RequestInit,
+): Promise<ReportTasks> => {
+  return customFetch<ReportTasks>(getGetReportTasksUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetReportTasksQueryKey = (params?: GetReportTasksParams) => {
+  return [`/api/reports/tasks`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetReportTasksQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReportTasks>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportTasksParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportTasks>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetReportTasksQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getReportTasks>>> = ({
+    signal,
+  }) => getReportTasks(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReportTasks>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetReportTasksQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReportTasks>>
+>;
+export type GetReportTasksQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Tasks & Productivity report
+ */
+
+export function useGetReportTasks<
+  TData = Awaited<ReturnType<typeof getReportTasks>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportTasksParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportTasks>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetReportTasksQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary People & PTO report
+ */
+export const getGetReportPtoUrl = (params?: GetReportPtoParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/reports/pto?${stringifiedParams}`
+    : `/api/reports/pto`;
+};
+
+export const getReportPto = async (
+  params?: GetReportPtoParams,
+  options?: RequestInit,
+): Promise<ReportPto> => {
+  return customFetch<ReportPto>(getGetReportPtoUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetReportPtoQueryKey = (params?: GetReportPtoParams) => {
+  return [`/api/reports/pto`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetReportPtoQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReportPto>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportPtoParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportPto>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetReportPtoQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getReportPto>>> = ({
+    signal,
+  }) => getReportPto(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReportPto>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetReportPtoQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReportPto>>
+>;
+export type GetReportPtoQueryError = ErrorType<unknown>;
+
+/**
+ * @summary People & PTO report
+ */
+
+export function useGetReportPto<
+  TData = Awaited<ReturnType<typeof getReportPto>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportPtoParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportPto>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetReportPtoQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Clients report
+ */
+export const getGetReportClientsUrl = (params?: GetReportClientsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/reports/clients?${stringifiedParams}`
+    : `/api/reports/clients`;
+};
+
+export const getReportClients = async (
+  params?: GetReportClientsParams,
+  options?: RequestInit,
+): Promise<ReportClients> => {
+  return customFetch<ReportClients>(getGetReportClientsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetReportClientsQueryKey = (
+  params?: GetReportClientsParams,
+) => {
+  return [`/api/reports/clients`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetReportClientsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReportClients>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportClientsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportClients>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetReportClientsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getReportClients>>
+  > = ({ signal }) => getReportClients(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReportClients>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetReportClientsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReportClients>>
+>;
+export type GetReportClientsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Clients report
+ */
+
+export function useGetReportClients<
+  TData = Awaited<ReturnType<typeof getReportClients>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportClientsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportClients>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetReportClientsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Audit & System report
+ */
+export const getGetReportAuditUrl = (params?: GetReportAuditParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/reports/audit?${stringifiedParams}`
+    : `/api/reports/audit`;
+};
+
+export const getReportAudit = async (
+  params?: GetReportAuditParams,
+  options?: RequestInit,
+): Promise<ReportAudit> => {
+  return customFetch<ReportAudit>(getGetReportAuditUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetReportAuditQueryKey = (params?: GetReportAuditParams) => {
+  return [`/api/reports/audit`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetReportAuditQueryOptions = <
+  TData = Awaited<ReturnType<typeof getReportAudit>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportAuditParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportAudit>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetReportAuditQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getReportAudit>>> = ({
+    signal,
+  }) => getReportAudit(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getReportAudit>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetReportAuditQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getReportAudit>>
+>;
+export type GetReportAuditQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Audit & System report
+ */
+
+export function useGetReportAudit<
+  TData = Awaited<ReturnType<typeof getReportAudit>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetReportAuditParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getReportAudit>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetReportAuditQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

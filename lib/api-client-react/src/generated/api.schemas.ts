@@ -555,6 +555,62 @@ export interface ReportsOverview {
   ptoUsage: MetricCard[];
 }
 
+export interface ReportTickets {
+  scope: string;
+  total: number;
+  open: number;
+  closed: number;
+  avgResolutionHours: number;
+  byStatus: MetricCard[];
+  byPriority: MetricCard[];
+  byAssignee: MetricCard[];
+  byClient: MetricCard[];
+}
+
+export interface ReportTime {
+  scope: string;
+  totalHours: number;
+  employeeCount: number;
+  avgHoursPerEmployee: number;
+  byEmployee: MetricCard[];
+  byWeekday: MetricCard[];
+}
+
+export interface ReportTasks {
+  scope: string;
+  total: number;
+  completed: number;
+  overdue: number;
+  completionRate: number;
+  byStatus: MetricCard[];
+  byAssignee: MetricCard[];
+}
+
+export interface ReportPto {
+  scope: string;
+  totalRequests: number;
+  pendingRequests: number;
+  approvedRequests: number;
+  byType: MetricCard[];
+  byStatus: MetricCard[];
+  byEmployee: MetricCard[];
+}
+
+export interface ReportClients {
+  scope: string;
+  totalClients: number;
+  activeClients: number;
+  byTicketVolume: MetricCard[];
+  byOpenTickets: MetricCard[];
+}
+
+export interface ReportAudit {
+  scope: string;
+  totalActions: number;
+  byAction: MetricCard[];
+  byUser: MetricCard[];
+}
+
 export interface UserInput {
   name: string;
   email: string;
@@ -625,6 +681,36 @@ export const ListTasksView = {
 
 export type ListActivityParams = {
   employeeId?: string;
+  from?: string;
+  to?: string;
+};
+
+export type GetReportTicketsParams = {
+  from?: string;
+  to?: string;
+};
+
+export type GetReportTimeParams = {
+  from?: string;
+  to?: string;
+};
+
+export type GetReportTasksParams = {
+  from?: string;
+  to?: string;
+};
+
+export type GetReportPtoParams = {
+  from?: string;
+  to?: string;
+};
+
+export type GetReportClientsParams = {
+  from?: string;
+  to?: string;
+};
+
+export type GetReportAuditParams = {
   from?: string;
   to?: string;
 };

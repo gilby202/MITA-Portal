@@ -587,6 +587,96 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ReportsOverview"
+  /reports/tickets:
+    get:
+      operationId: getReportTickets
+      tags: [portal]
+      summary: Tickets report
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Tickets report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportTickets"
+  /reports/time:
+    get:
+      operationId: getReportTime
+      tags: [portal]
+      summary: Time & Attendance report
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Time report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportTime"
+  /reports/tasks:
+    get:
+      operationId: getReportTasks
+      tags: [portal]
+      summary: Tasks & Productivity report
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Tasks report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportTasks"
+  /reports/pto:
+    get:
+      operationId: getReportPto
+      tags: [portal]
+      summary: People & PTO report
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: PTO report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportPto"
+  /reports/clients:
+    get:
+      operationId: getReportClients
+      tags: [portal]
+      summary: Clients report
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Clients report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportClients"
+  /reports/audit:
+    get:
+      operationId: getReportAudit
+      tags: [portal]
+      summary: Audit & System report
+      parameters:
+        - { name: from, in: query, schema: { type: string } }
+        - { name: to, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Audit report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportAudit"
   /admin/users:
     get:
       operationId: listUsers
@@ -1548,6 +1638,68 @@ components:
           items:
             $ref: "#/components/schemas/MetricCard"
       required: [timeByEmployee, ticketStatus, taskCompletion, ptoUsage]
+    ReportTickets:
+      type: object
+      properties:
+        scope: { type: string }
+        total: { type: integer }
+        open: { type: integer }
+        closed: { type: integer }
+        avgResolutionHours: { type: number }
+        byStatus: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byPriority: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byAssignee: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byClient: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+      required: [scope, total, open, closed, avgResolutionHours, byStatus, byPriority, byAssignee, byClient]
+    ReportTime:
+      type: object
+      properties:
+        scope: { type: string }
+        totalHours: { type: number }
+        employeeCount: { type: integer }
+        avgHoursPerEmployee: { type: number }
+        byEmployee: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byWeekday: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+      required: [scope, totalHours, employeeCount, avgHoursPerEmployee, byEmployee, byWeekday]
+    ReportTasks:
+      type: object
+      properties:
+        scope: { type: string }
+        total: { type: integer }
+        completed: { type: integer }
+        overdue: { type: integer }
+        completionRate: { type: number }
+        byStatus: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byAssignee: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+      required: [scope, total, completed, overdue, completionRate, byStatus, byAssignee]
+    ReportPto:
+      type: object
+      properties:
+        scope: { type: string }
+        totalRequests: { type: integer }
+        pendingRequests: { type: integer }
+        approvedRequests: { type: integer }
+        byType: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byStatus: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byEmployee: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+      required: [scope, totalRequests, pendingRequests, approvedRequests, byType, byStatus, byEmployee]
+    ReportClients:
+      type: object
+      properties:
+        scope: { type: string }
+        totalClients: { type: integer }
+        activeClients: { type: integer }
+        byTicketVolume: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byOpenTickets: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+      required: [scope, totalClients, activeClients, byTicketVolume, byOpenTickets]
+    ReportAudit:
+      type: object
+      properties:
+        scope: { type: string }
+        totalActions: { type: integer }
+        byAction: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+        byUser: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
+      required: [scope, totalActions, byAction, byUser]
     UserInput:
       type: object
       properties:

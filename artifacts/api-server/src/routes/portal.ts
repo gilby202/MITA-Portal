@@ -1027,6 +1027,197 @@ router.get("/reports/overview", requirePermission("reporting"), async (_req, res
   }));
 });
 
+// ─── Report helpers ─────────────────────────────────────────────────────────
+
+type ReportScope = "company" | "team" | "personal";
+
+function getReportScope(role: string): ReportScope {
+  if (role === "super_admin" || role === "admin") return "company";
+  if (role === "manager") return "team";
+  return "personal";
+}
+
+async function getTeamIds(userId: string): Promise<string[]> {
+  const r = await pool.query("select id from portal_users where manager_id = $1", [userId]);
+  return [userId, ...r.rows.map((row: any) => row.id)];
+}
+
+function reportDateRange(from: unknown, to: unknown): { from: Date; to: Date } {
+  const now = new Date();
+  const dflt = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
+  return { from: from ? new Date(from as string) : dflt, to: to ? new Date(to as string) : now };
+}
+
+function mc(label: string, value: number, tone = "blue") { return { label, value: Number(value) || 0, tone }; }
+
+// ─── Report routes ───────────────────────────────────────────────────────────
+
+router.get("/reports/tickets", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const role = user.role;
+  if (!["super_admin","admin","manager","technician","dispatcher"].includes(role)) { res.status(403).json({ message: "Forbidden" }); return; }
+
+  const { from, to } = reportDateRange(req.query.from, req.query.to);
+  const scope = getReportScope(role);
+  const userIds = scope === "team" ? await getTeamIds(user.id) : scope === "personal" ? [user.id] : null;
+  const p: unknown[] = [from, to];
+  const uf = userIds ? `and t.assigned_to_id = any($${p.push(userIds)}::text[])` : "";
+
+  const [statusR, priorityR, assigneeR, clientR, resR] = await Promise.all([
+    pool.query(`select status as label, count(*)::int as value from tickets t where t.created_at >= $1 and t.created_at <= $2 ${uf} group by status order by value desc`, p),
+    pool.query(`select priority as label, count(*)::int as value from tickets t where t.created_at >= $1 and t.created_at <= $2 ${uf} group by priority order by value desc`, p),
+    pool.query(`select coalesce(u.name,'Unassigned') as label, count(*)::int as value from tickets t left join portal_users u on u.id = t.assigned_to_id where t.created_at >= $1 and t.created_at <= $2 ${uf} group by u.name order by value desc limit 10`, p),
+    pool.query(`select c.business_name as label, count(*)::int as value from tickets t join clients c on c.id = t.client_id where t.created_at >= $1 and t.created_at <= $2 ${uf} group by c.business_name order by value desc limit 10`, p),
+    pool.query(`select avg(extract(epoch from (t.updated_at - t.created_at))/3600)::float as avg from tickets t where (t.status='Closed' or t.status='Resolved') and t.created_at >= $1 and t.created_at <= $2 ${uf}`, p),
+  ]);
+
+  const byStatus = statusR.rows.map((r: any) => mc(r.label, r.value, "green"));
+  const total = byStatus.reduce((s: number, r: any) => s + r.value, 0);
+  const open = statusR.rows.filter((r: any) => r.label !== "Closed" && r.label !== "Resolved").reduce((s: number, r: any) => s + r.value, 0);
+  const closed = statusR.rows.filter((r: any) => r.label === "Closed" || r.label === "Resolved").reduce((s: number, r: any) => s + r.value, 0);
+
+  res.json(api.GetReportTicketsResponse.parse({
+    scope, total, open, closed,
+    avgResolutionHours: Number(resR.rows[0]?.avg ?? 0),
+    byStatus,
+    byPriority: priorityR.rows.map((r: any) => mc(r.label, r.value, "amber")),
+    byAssignee: assigneeR.rows.map((r: any) => mc(r.label, r.value, "blue")),
+    byClient: clientR.rows.map((r: any) => mc(r.label, r.value, "violet")),
+  }));
+});
+
+router.get("/reports/time", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const role = user.role;
+  if (!["super_admin","admin","manager","technician","billing"].includes(role)) { res.status(403).json({ message: "Forbidden" }); return; }
+
+  const { from, to } = reportDateRange(req.query.from, req.query.to);
+  const scope = getReportScope(role);
+  const userIds = scope === "team" ? await getTeamIds(user.id) : scope === "personal" ? [user.id] : null;
+  const p: unknown[] = [from, to];
+  const uf = userIds ? `and te.user_id = any($${p.push(userIds)}::text[])` : "";
+
+  const [empR, weekdayR] = await Promise.all([
+    pool.query(`select u.name as label, coalesce(sum(extract(epoch from (coalesce(te.clock_out_at,now()) - te.clock_in_at))/3600),0)::float as value from portal_users u left join time_entries te on te.user_id = u.id and te.clock_in_at >= $1 and te.clock_in_at <= $2 ${uf} group by u.name having sum(extract(epoch from (coalesce(te.clock_out_at,now()) - te.clock_in_at))) > 0 order by value desc limit 12`, p),
+    pool.query(`select to_char(te.clock_in_at,'Day') as label, count(*)::int as value from time_entries te where te.clock_in_at >= $1 and te.clock_in_at <= $2 ${uf} group by extract(dow from te.clock_in_at), to_char(te.clock_in_at,'Day') order by extract(dow from te.clock_in_at)`, p),
+  ]);
+
+  const totalHours = empR.rows.reduce((s: number, r: any) => s + Number(r.value), 0);
+  const employeeCount = empR.rows.length;
+
+  res.json(api.GetReportTimeResponse.parse({
+    scope,
+    totalHours: Math.round(totalHours * 10) / 10,
+    employeeCount,
+    avgHoursPerEmployee: employeeCount ? Math.round((totalHours / employeeCount) * 10) / 10 : 0,
+    byEmployee: empR.rows.map((r: any) => mc(r.label, Math.round(Number(r.value) * 10) / 10, "blue")),
+    byWeekday: weekdayR.rows.map((r: any) => mc(r.label.trim(), r.value, "indigo")),
+  }));
+});
+
+router.get("/reports/tasks", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const role = user.role;
+  if (!["super_admin","admin","manager","technician"].includes(role)) { res.status(403).json({ message: "Forbidden" }); return; }
+
+  const { from, to } = reportDateRange(req.query.from, req.query.to);
+  const scope = getReportScope(role);
+  const userIds = scope === "team" ? await getTeamIds(user.id) : scope === "personal" ? [user.id] : null;
+  const p: unknown[] = [from, to];
+  const uf = userIds ? `and t.assigned_to_id = any($${p.push(userIds)}::text[])` : "";
+
+  const [statusR, assigneeR] = await Promise.all([
+    pool.query(`select status as label, count(*)::int as value from tasks t where t.created_at >= $1 and t.created_at <= $2 ${uf} group by status order by value desc`, p),
+    pool.query(`select coalesce(u.name,'Unassigned') as label, count(*)::int as value from tasks t left join portal_users u on u.id = t.assigned_to_id where t.created_at >= $1 and t.created_at <= $2 ${uf} group by u.name order by value desc limit 10`, p),
+  ]);
+
+  const byStatus = statusR.rows.map((r: any) => mc(r.label, r.value, "violet"));
+  const total = byStatus.reduce((s: number, r: any) => s + r.value, 0);
+  const completed = statusR.rows.filter((r: any) => r.label === "completed").reduce((s: number, r: any) => s + r.value, 0);
+
+  const overdueR = await pool.query(`select count(*)::int as count from tasks t where t.due_date < now() and t.status != 'completed' and t.created_at >= $1 and t.created_at <= $2 ${uf}`, p);
+
+  res.json(api.GetReportTasksResponse.parse({
+    scope, total, completed,
+    overdue: overdueR.rows[0]?.count ?? 0,
+    completionRate: total > 0 ? Math.round((completed / total) * 100) : 0,
+    byStatus,
+    byAssignee: assigneeR.rows.map((r: any) => mc(r.label, r.value, "blue")),
+  }));
+});
+
+router.get("/reports/pto", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const role = user.role;
+  if (!["super_admin","admin","manager","technician"].includes(role)) { res.status(403).json({ message: "Forbidden" }); return; }
+
+  const { from, to } = reportDateRange(req.query.from, req.query.to);
+  const scope = getReportScope(role);
+  const userIds = scope === "team" ? await getTeamIds(user.id) : scope === "personal" ? [user.id] : null;
+  const p: unknown[] = [from, to];
+  const uf = userIds ? `and pr.user_id = any($${p.push(userIds)}::text[])` : "";
+
+  const [typeR, statusR, empR] = await Promise.all([
+    pool.query(`select type as label, count(*)::int as value from pto_requests pr where pr.created_at >= $1 and pr.created_at <= $2 ${uf} group by type order by value desc`, p),
+    pool.query(`select status as label, count(*)::int as value from pto_requests pr where pr.created_at >= $1 and pr.created_at <= $2 ${uf} group by status order by value desc`, p),
+    pool.query(`select u.name as label, count(*)::int as value from pto_requests pr join portal_users u on u.id = pr.user_id where pr.created_at >= $1 and pr.created_at <= $2 ${uf} group by u.name order by value desc limit 10`, p),
+  ]);
+
+  const total = statusR.rows.reduce((s: number, r: any) => s + r.value, 0);
+  const pending = statusR.rows.find((r: any) => r.label === "pending")?.value ?? 0;
+  const approved = statusR.rows.find((r: any) => r.label === "approved")?.value ?? 0;
+
+  res.json(api.GetReportPtoResponse.parse({
+    scope, totalRequests: total, pendingRequests: pending, approvedRequests: approved,
+    byType: typeR.rows.map((r: any) => mc(r.label, r.value, "amber")),
+    byStatus: statusR.rows.map((r: any) => mc(r.label, r.value, "green")),
+    byEmployee: empR.rows.map((r: any) => mc(r.label, r.value, "blue")),
+  }));
+});
+
+router.get("/reports/clients", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const role = user.role;
+  if (!["super_admin","admin","sales","billing"].includes(role)) { res.status(403).json({ message: "Forbidden" }); return; }
+
+  const { from, to } = reportDateRange(req.query.from, req.query.to);
+  const p: unknown[] = [from, to];
+
+  const [totalR, volR, openR] = await Promise.all([
+    pool.query("select count(*)::int as total, count(*) filter (where exists (select 1 from tickets t where t.client_id = c.id and t.created_at >= $1 and t.created_at <= $2))::int as active from clients c", p),
+    pool.query(`select c.business_name as label, count(t.id)::int as value from clients c left join tickets t on t.client_id = c.id and t.created_at >= $1 and t.created_at <= $2 group by c.business_name order by value desc limit 12`, p),
+    pool.query(`select c.business_name as label, count(t.id)::int as value from clients c left join tickets t on t.client_id = c.id and t.status not in ('Closed','Resolved') group by c.business_name order by value desc limit 12`),
+  ]);
+
+  res.json(api.GetReportClientsResponse.parse({
+    scope: "company",
+    totalClients: totalR.rows[0]?.total ?? 0,
+    activeClients: totalR.rows[0]?.active ?? 0,
+    byTicketVolume: volR.rows.map((r: any) => mc(r.label, r.value, "blue")),
+    byOpenTickets: openR.rows.map((r: any) => mc(r.label, r.value, "amber")),
+  }));
+});
+
+router.get("/reports/audit", async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Forbidden" }); return; }
+
+  const { from, to } = reportDateRange(req.query.from, req.query.to);
+  const p: unknown[] = [from, to];
+
+  const [totalR, actionR, userR] = await Promise.all([
+    pool.query("select count(*)::int as total from activity_logs where created_at >= $1 and created_at <= $2", p),
+    pool.query("select action as label, count(*)::int as value from activity_logs where created_at >= $1 and created_at <= $2 group by action order by value desc limit 12", p),
+    pool.query("select u.name as label, count(*)::int as value from activity_logs al join portal_users u on u.id = al.actor_id where al.created_at >= $1 and al.created_at <= $2 group by u.name order by value desc limit 10", p),
+  ]);
+
+  res.json(api.GetReportAuditResponse.parse({
+    scope: "company",
+    totalActions: totalR.rows[0]?.total ?? 0,
+    byAction: actionR.rows.map((r: any) => mc(r.label, r.value, "violet")),
+    byUser: userR.rows.map((r: any) => mc(r.label, r.value, "blue")),
+  }));
+});
+
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
   const result = await pool.query("select * from portal_users order by department, name");
   const settings = await getCachedSettings();
