@@ -50,8 +50,13 @@ const navigation = [
   { name: "Checklists", href: "/checklists", icon: ListChecks },
   { name: "Activity", href: "/activity", icon: Activity },
   { name: "Reports", href: "/reports", icon: BarChart3 },
-  { name: "Admin", href: "/admin", icon: ShieldAlert },
 ];
+
+const ADMIN_LABEL: Record<string, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  manager: "Manager",
+};
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
@@ -107,24 +112,31 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
-          {navigation.map((item) => {
-            const isActive = location === item.href || location.startsWith(item.href + "/");
-            return (
-              <Link 
-                key={item.name} 
-                href={item.href}
-                className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                  isActive 
-                    ? "bg-primary/10 text-primary" 
-                    : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
-                }`}
-                onClick={() => setSidebarOpen(false)}
-              >
-                <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
-                {item.name}
-              </Link>
-            );
-          })}
+          {(() => {
+            const role = session?.user.role ?? "";
+            const adminLabel = ADMIN_LABEL[role];
+            const allItems = adminLabel
+              ? [...navigation, { name: adminLabel, href: "/admin", icon: ShieldAlert }]
+              : navigation;
+            return allItems.map((item) => {
+              const isActive = location === item.href || location.startsWith(item.href + "/");
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                    isActive
+                      ? "bg-primary/10 text-primary"
+                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
+                  }`}
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
+                  {item.name}
+                </Link>
+              );
+            });
+          })()}
         </div>
 
         <div className="p-4 border-t border-gray-200 dark:border-gray-800">
