@@ -658,9 +658,7 @@ router.patch("/time-clock/entries/:id", async (req: AuthedRequest, res) => {
   const result = await pool.query("select * from time_entries where id = $1", [params.id]);
   if (!result.rows[0]) { res.status(404).json({ message: "Entry not found" }); return; }
   const entry = result.rows[0];
-  const isOwner = entry.user_id === user.id;
-  const canEditOthers = can(user.role, "edit_time");
-  if (!isOwner && !canEditOthers) { res.status(403).json({ message: "Forbidden" }); return; }
+  if (user.role !== "super_admin") { res.status(403).json({ message: "Only super admins can edit time entries" }); return; }
   if (!body.reason || !body.reason.trim()) { res.status(400).json({ message: "Reason required" }); return; }
 
   const editorName = user.name;

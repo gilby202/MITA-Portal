@@ -43,6 +43,7 @@ function formatHours(h: number) {
 
 export default function Profile() {
   const { data: session } = useGetSession();
+  const isSuperAdmin = session?.user.role === "super_admin";
   const { data: schedule } = useGetMySchedule();
   const { data: timesheet, isLoading } = useGetMyTimesheet();
   const editEntry = useEditTimeEntry();
@@ -193,7 +194,7 @@ export default function Profile() {
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="tabular-nums font-medium">{formatHours(e.totalHours)}</span>
-                        {e.clockOutAt && (
+                        {e.clockOutAt && isSuperAdmin && (
                           <Button size="sm" variant="ghost" onClick={() => openEdit(e)} data-testid={`button-edit-${e.id}`}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
