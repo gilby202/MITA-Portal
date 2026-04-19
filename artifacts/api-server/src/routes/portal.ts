@@ -496,7 +496,7 @@ router.post("/time-clock/clock-out", async (req: AuthedRequest, res) => {
     res.status(409).json({ message: "No active clock-in found" });
     return;
   }
-  await pool.query("update time_entries set clock_out_at = now(), note = concat(coalesce(note,''), $1) where id = $2", [req.body?.note ? ` ${req.body.note}` : "", active.rows[0].id]);
+  await pool.query("update time_entries set clock_out_at = now(), note = concat(coalesce(note,''), $1::text) where id = $2", [req.body?.note ? ` ${req.body.note}` : "", active.rows[0].id]);
   await audit(user.id, "clock_out", "time_entry", active.rows[0].id, `${user.name} clocked out`);
   res.json(api.ClockOutResponse.parse(await timeStatus(user.id)));
 });
