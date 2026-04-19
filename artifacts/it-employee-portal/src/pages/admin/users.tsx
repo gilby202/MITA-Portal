@@ -62,6 +62,8 @@ function OnlineDot({ isOnline }: { isOnline: boolean }) {
 }
 
 type FormData = {
+  firstName: string;
+  lastName: string;
   name: string;
   email: string;
   role: string;
@@ -69,7 +71,7 @@ type FormData = {
   status: string;
 };
 
-const EMPTY_FORM: FormData = { name: "", email: "", role: "technician", department: "", status: "active" };
+const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active" };
 
 export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const { data: users = [], isLoading } = useListUsers();
@@ -106,7 +108,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   }
 
   function openEdit(u: PortalUser) {
-    setForm({ name: u.name, email: u.email, role: u.role, department: u.department, status: u.status });
+    setForm({ firstName: "", lastName: "", name: u.name, email: u.email, role: u.role, department: u.department, status: u.status });
     setEditTarget(u);
   }
 
@@ -115,15 +117,16 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   }
 
   async function submitCreate() {
-    if (!form.name.trim() || !form.email.trim() || !form.department.trim()) {
+    if (!form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.department.trim()) {
       toast({ title: "All fields required", variant: "destructive" });
       return;
     }
+    const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
     try {
-      await createUser.mutateAsync({ data: { name: form.name, email: form.email, role: form.role as never, department: form.department } });
+      await createUser.mutateAsync({ data: { name: fullName, email: form.email, role: form.role as never, department: form.department } });
       qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       setCreateOpen(false);
-      toast({ title: "User created", description: `${form.name} has been added to the portal.` });
+      toast({ title: "User created", description: `${fullName} has been added to the portal.` });
     } catch (err: any) {
       const msg = err?.response?.data?.message ?? err?.message ?? "Failed to create user";
       toast({ title: "Could not create user", description: msg, variant: "destructive" });
@@ -275,7 +278,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
         <DialogContent>
           <DialogHeader><DialogTitle>Add New User</DialogTitle></DialogHeader>
           <div className="space-y-4 py-2">
-            <UserFormFields form={form} setField={setField} showStatus={false} />
+            <UserFormFields form={form} setField={setField} showStatus={false} splitName />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
@@ -317,18 +320,29 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   );
 }
 
-function UserFormFields({ form, setField, showStatus }: { form: FormData; setField: (k: keyof FormData, v: string) => void; showStatus: boolean }) {
+function UserFormFields({ form, setField, showStatus, splitName }: { form: FormData; setField: (k: keyof FormData, v: string) => void; showStatus: boolean; splitName?: boolean }) {
   return (
     <>
-      <div className="grid grid-cols-2 gap-4">
+      {splitName ? (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label>First Name</Label>
+            <Input value={form.firstName} onChange={(e) => setField("firstName", e.target.value)} placeholder="Jane" />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Last Name</Label>
+            <Input value={form.lastName} onChange={(e) => setField("lastName", e.target.value)} placeholder="Smith" />
+          </div>
+        </div>
+      ) : (
         <div className="space-y-1.5">
           <Label>Full Name</Label>
           <Input value={form.name} onChange={(e) => setField("name", e.target.value)} placeholder="Jane Smith" />
         </div>
-        <div className="space-y-1.5">
-          <Label>Email</Label>
-          <Input type="email" value={form.email} onChange={(e) => setField("email", e.target.value)} placeholder="jane@company.com" />
-        </div>
+      )}
+      <div className="space-y-1.5">
+        <Label>Email</Label>
+        <Input type="email" value={form.email} onChange={(e) => setField("email", e.target.value)} placeholder="jane@company.com" />
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-1.5">
