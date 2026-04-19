@@ -124,8 +124,9 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
       qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       setCreateOpen(false);
       toast({ title: "User created", description: `${form.name} has been added to the portal.` });
-    } catch {
-      toast({ title: "Failed to create user", variant: "destructive" });
+    } catch (err: any) {
+      const msg = err?.response?.data?.message ?? err?.message ?? "Failed to create user";
+      toast({ title: "Could not create user", description: msg, variant: "destructive" });
     }
   }
 
@@ -136,8 +137,9 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
       qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       setEditTarget(null);
       toast({ title: "User updated" });
-    } catch {
-      toast({ title: "Failed to update user", variant: "destructive" });
+    } catch (err: any) {
+      const msg = err?.response?.data?.message ?? err?.message ?? "Failed to update user";
+      toast({ title: "Could not update user", description: msg, variant: "destructive" });
     }
   }
 

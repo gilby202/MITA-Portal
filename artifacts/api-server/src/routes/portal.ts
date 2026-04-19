@@ -1017,20 +1017,37 @@ router.post("/admin/users", requirePermission("manage_users"), async (req: Authe
   if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can create users" }); return; }
   const body = api.CreateUserBody.parse(req.body);
   const userId = id("u");
-  await pool.query("insert into portal_users (id,name,email,role,department,status,pto_balance_hours) values ($1,$2,$3,$4,$5,'active',80)", [userId, body.name, body.email, body.role, body.department]);
+  try {
+    await pool.query("insert into portal_users (id,name,email,role,department,status,pto_balance_hours) values ($1,$2,$3,$4,$5,'active',80)", [userId, body.name, body.email, body.role, body.department]);
+  } catch (err: any) {
+    if (err?.message?.includes("unique constraint")) {
+      res.status(409).json({ message: `A user with the email "${body.email}" already exists.` });
+      return;
+    }
+    throw err;
+  }
   await audit(req.portalUser!.id, "user_create", "user", userId, `${req.portalUser!.name} created user ${body.name}`);
   const created = await pool.query("select * from portal_users where id = $1", [userId]);
-  res.status(201).json(api.CreateUserResponse.parse(userRow(created.rows[0])));
+  res.status(201).json(api.ListUsersResponseItem.parse(userRow(created.rows[0])));
 });
 
 router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can edit users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
   const body = api.UpdateUserBody.parse(req.body);
-  const result = await pool.query(
-    "update portal_users set name = coalesce($1,name), email = coalesce($2,email), role = coalesce($3,role), department = coalesce($4,department), status = coalesce($5,status), updated_at = now() where id = $6 returning *",
-    [body.name ?? null, body.email ?? null, body.role ?? null, body.department ?? null, body.status ?? null, params.id],
-  );
+  let result;
+  try {
+    result = await pool.query(
+      "update portal_users set name = coalesce($1,name), email = coalesce($2,email), role = coalesce($3,role), department = coalesce($4,department), status = coalesce($5,status), updated_at = now() where id = $6 returning *",
+      [body.name ?? null, body.email ?? null, body.role ?? null, body.department ?? null, body.status ?? null, params.id],
+    );
+  } catch (err: any) {
+    if (err?.message?.includes("unique constraint")) {
+      res.status(409).json({ message: `A user with the email "${body.email}" already exists.` });
+      return;
+    }
+    throw err;
+  }
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
   await audit(req.portalUser!.id, "user_update", "user", params.id, `${req.portalUser!.name} updated user ${params.id}`, body);
   res.json(api.UpdateUserResponse.parse(userRow(result.rows[0])));
