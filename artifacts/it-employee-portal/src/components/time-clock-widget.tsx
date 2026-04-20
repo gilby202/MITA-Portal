@@ -63,7 +63,11 @@ export function TimeClockWidget() {
     try {
       await clockOut.mutateAsync({ data: {} });
       refresh();
-      toast({ title: "Clocked out", description: "Shift saved to your timesheet." });
+      // Auto-stop on the server also stops any active ticket work sessions; refresh ticket lists so the
+      // header active-ticket badge and ticket pages reflect that immediately.
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] });
+      qc.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      toast({ title: "Clocked out", description: "Shift saved. Any active ticket timers were stopped." });
     } catch {
       toast({ title: "Could not clock out", variant: "destructive" });
     }

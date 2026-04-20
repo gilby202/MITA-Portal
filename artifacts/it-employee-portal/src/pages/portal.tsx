@@ -28,6 +28,8 @@ export default function Portal() {
       onSuccess: (data) => {
         queryClient.setQueryData(getGetTimeClockStatusQueryKey(), data);
         queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
+        // Server auto-stops any active ticket work sessions; refresh ticket lists to clear the header badge.
+        queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
       }
     });
   };
