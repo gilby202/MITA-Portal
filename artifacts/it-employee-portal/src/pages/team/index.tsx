@@ -165,11 +165,7 @@ function SectionHeader({ dot, label, count }: { dot: string; label: string; coun
 export default function Team() {
   const { data, isLoading } = useQuery<PresenceUser[]>({
     queryKey: ["/api/presence"],
-    queryFn: async () => {
-      const res = await customFetch("/api/presence");
-      if (!res.ok) throw new Error("Failed to load presence");
-      return res.json();
-    },
+    queryFn: () => customFetch<PresenceUser[]>("/api/presence"),
     refetchInterval: 30_000,
   });
 
