@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   useListTickets, useListClients, useListSlaLevels, useCreateTicket, useCreateClient,
+  getListClientsQueryKey,
   useGetSession, customFetch,
 } from "@workspace/api-client-react";
 import { useQuery } from "@tanstack/react-query";
@@ -119,6 +120,8 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
           tags: [],
         },
       });
+      // Refresh client list so the newly created client appears in the dropdown immediately.
+      await qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
       setForm(f => ({ ...f, clientId: result.id }));
       setAddingClient(false);
       setNewClientName("");
