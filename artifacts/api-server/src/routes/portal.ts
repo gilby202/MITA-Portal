@@ -408,12 +408,16 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   const auth = getAuth(req);
   let user: PortalUser | null = null;
 
+  let freshClerkAuth = false;
+
   if (demoId) {
     const result = await pool.query("select * from portal_users where id = $1 and status = 'active'", [demoId]);
     user = result.rows[0] ? userRow(result.rows[0]) : null;
+    // An explicit X-Demo-User-Id header means the developer is intentionally
+    // switching to this account — treat it as a fresh interaction so the
+    // inactivity timeout does not kick them straight back out.
+    if (user) freshClerkAuth = true;
   }
-
-  let freshClerkAuth = false;
 
   if (!user && auth?.userId) {
     const result = await pool.query("select * from portal_users where clerk_id = $1 and status = 'active'", [auth.userId]);
