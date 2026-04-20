@@ -1292,6 +1292,21 @@ export const UpdateTaskParams = zod.object({
 export const UpdateTaskBody = zod.object({
   title: zod.string().optional(),
   assignedToId: zod.string().nullish(),
+  assignedRole: zod
+    .union([
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+      zod.null(),
+    ])
+    .optional(),
   dueDate: zod.string().optional(),
   priority: zod.enum(["Low", "Medium", "High", "Critical"]).optional(),
   status: zod

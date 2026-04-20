@@ -4,7 +4,7 @@ import {
   useListClients, useListTickets, useGetSession, customFetch,
   getListTasksQueryKey,
 } from "@workspace/api-client-react";
-import type { Task } from "@workspace/api-client-react";
+import type { Task, TaskStatus, TicketPriority, UserRole, TaskInput, TaskUpdateInput } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,8 +19,9 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock } from "lucide-react";
+import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
 
 type TaskView = "mineToday" | "overdue" | "all" | "recurring";
 
@@ -113,16 +114,28 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
     return toDateTimeLocal(d.toISOString());
   }, []);
 
-  const [form, setForm] = useState({
+  type AssignType = "employee" | "role" | "unassigned";
+  const [form, setForm] = useState<{
+    title: string;
+    assignType: AssignType;
+    assignedToId: string;
+    assignedRole: "" | UserRole;
+    clientId: string;
+    ticketId: string;
+    dueDate: string;
+    priority: TicketPriority;
+    status: TaskStatus;
+    notes: string;
+  }>({
     title: "",
-    assignType: "employee" as "employee" | "role" | "unassigned",
+    assignType: "employee",
     assignedToId: "",
     assignedRole: "",
     clientId: "",
     ticketId: "",
     dueDate: defaultDue,
-    priority: "Medium" as string,
-    status: "Pending" as string,
+    priority: "Medium",
+    status: "Pending",
     notes: "",
   });
   const [saving, setSaving] = useState(false);
@@ -173,41 +186,43 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
     setSaving(true);
     try {
       const dueIso = new Date(form.dueDate).toISOString();
+      const assignedToId = form.assignType === "employee" ? (form.assignedToId || null) : null;
+      const assignedRole: UserRole | null =
+        form.assignType === "role" && form.assignedRole ? form.assignedRole : null;
       if (isEdit && task) {
-        await updateTask.mutateAsync({
-          id: task.id,
-          data: {
-            title: form.title,
-            assignedToId: form.assignType === "employee" ? (form.assignedToId || null) : null,
-            dueDate: dueIso,
-            priority: form.priority as any,
-            status: form.status as any,
-            notes: form.notes,
-          },
-        });
+        const data: TaskUpdateInput = {
+          title: form.title,
+          assignedToId,
+          assignedRole,
+          dueDate: dueIso,
+          priority: form.priority,
+          status: form.status,
+          notes: form.notes,
+        };
+        await updateTask.mutateAsync({ id: task.id, data });
         toast({ title: "Task updated" });
       } else {
-        await createTask.mutateAsync({
-          data: {
-            title: form.title,
-            assignedToId: form.assignType === "employee" ? (form.assignedToId || null) : null,
-            assignedRole: form.assignType === "role" && form.assignedRole ? (form.assignedRole as any) : undefined,
-            clientId: form.clientId || null,
-            ticketId: form.ticketId || null,
-            dueDate: dueIso,
-            priority: form.priority as any,
-            status: form.status as any,
-            notes: form.notes,
-          },
-        });
+        const data: TaskInput = {
+          title: form.title,
+          assignedToId,
+          assignedRole,
+          clientId: form.clientId || null,
+          ticketId: form.ticketId || null,
+          dueDate: dueIso,
+          priority: form.priority,
+          status: form.status,
+          notes: form.notes,
+        };
+        await createTask.mutateAsync({ data });
         toast({ title: "Task created" });
       }
       await qc.invalidateQueries({
         predicate: q => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/tasks"),
       });
       onClose();
-    } catch (err: any) {
-      toast({ title: isEdit ? "Could not update task" : "Could not create task", description: err?.message, variant: "destructive" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: isEdit ? "Could not update task" : "Could not create task", description: msg, variant: "destructive" });
     } finally {
       setSaving(false);
     }
@@ -230,7 +245,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Assign To</Label>
-              <Select value={form.assignType} onValueChange={v => set("assignType", v as any)} disabled={disabled || isEdit}>
+              <Select value={form.assignType} onValueChange={v => set("assignType", v as AssignType)} disabled={disabled}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="employee">Specific employee</SelectItem>
@@ -256,7 +271,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             {form.assignType === "role" && (
               <div className="space-y-1.5">
                 <Label>Role</Label>
-                <Select value={form.assignedRole || "none"} onValueChange={v => set("assignedRole", v === "none" ? "" : v)} disabled={disabled || isEdit}>
+                <Select value={form.assignedRole || "none"} onValueChange={v => set("assignedRole", v === "none" ? "" : (v as UserRole))} disabled={disabled}>
                   <SelectTrigger><SelectValue placeholder="Pick a role" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
@@ -403,6 +418,12 @@ export default function Tasks() {
 
   const apiView = view === "recurring" ? "all" : view;
   const { data: tasks, isLoading } = useListTasks({ view: apiView }, { query: { enabled: view !== "recurring" } });
+  const { data: allTickets } = useListTickets({ view: "all" });
+  const ticketLookup = useMemo(() => {
+    const m = new Map<string, { ticketNumber: number; title: string }>();
+    (allTickets ?? []).forEach(t => m.set(t.id, { ticketNumber: t.ticketNumber, title: t.title }));
+    return m;
+  }, [allTickets]);
   const updateTask = useUpdateTask();
 
   function canEditTask(t: Task): boolean {
@@ -563,7 +584,22 @@ export default function Tasks() {
                             <span className="italic text-gray-400">Unassigned</span>
                           )}
                           {t.clientName && (<><span>·</span><span>{t.clientName}</span></>)}
-                          {t.ticketId && (<><span>·</span><span className="font-mono text-gray-400">ticket linked</span></>)}
+                          {t.ticketId && (() => {
+                            const tk = ticketLookup.get(t.ticketId);
+                            return (
+                              <>
+                                <span>·</span>
+                                <Link
+                                  href={`/tickets/${t.ticketId}`}
+                                  onClick={e => e.stopPropagation()}
+                                  className="inline-flex items-center gap-1 text-primary hover:underline"
+                                >
+                                  <TicketIcon className="h-3 w-3" />
+                                  {tk ? `#${tk.ticketNumber} ${tk.title}` : "Linked ticket"}
+                                </Link>
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
                       {editable && !isDone && (

@@ -565,6 +565,7 @@ export interface TaskInput {
 export interface TaskUpdateInput {
   title?: string;
   assignedToId?: string | null;
+  assignedRole?: UserRole | null;
   dueDate?: string;
   priority?: TicketPriority;
   status?: TaskStatus;

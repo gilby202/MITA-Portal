@@ -1951,6 +1951,10 @@ components:
       properties:
         title: { type: string }
         assignedToId: { type: string, nullable: true }
+        assignedRole:
+          oneOf:
+            - $ref: "#/components/schemas/UserRole"
+            - type: "null"
         dueDate: { type: string }
         priority:
           $ref: "#/components/schemas/TicketPriority"

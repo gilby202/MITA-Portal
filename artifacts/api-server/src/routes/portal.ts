@@ -1484,7 +1484,30 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
   if (!current.rows[0]) { res.status(404).json({ message: "Task not found" }); return; }
   const owns = current.rows[0].assigned_to_id === req.portalUser!.id || current.rows[0].assigned_role === req.portalUser!.role;
   if (!owns && !can(req.portalUser!.role, "manage_tasks") && !can(req.portalUser!.role, "manage_team")) { res.status(403).json({ message: "Forbidden" }); return; }
-  await pool.query("update tasks set title = coalesce($1,title), assigned_to_id = coalesce($2,assigned_to_id), due_date = coalesce($3,due_date), priority = coalesce($4,priority), status = coalesce($5,status), notes = coalesce($6,notes), updated_at = now() where id = $7", [body.title ?? null, body.assignedToId ?? null, body.dueDate ?? null, body.priority ?? null, body.status ?? null, body.notes ?? null, params.id]);
+  const setAssignedTo = Object.prototype.hasOwnProperty.call(body, "assignedToId");
+  const setAssignedRole = Object.prototype.hasOwnProperty.call(body, "assignedRole");
+  await pool.query(
+    `update tasks set
+       title = coalesce($1, title),
+       assigned_to_id = case when $2::boolean then $3 else assigned_to_id end,
+       assigned_role = case when $4::boolean then $5 else assigned_role end,
+       due_date = coalesce($6, due_date),
+       priority = coalesce($7, priority),
+       status = coalesce($8, status),
+       notes = coalesce($9, notes),
+       updated_at = now()
+     where id = $10`,
+    [
+      body.title ?? null,
+      setAssignedTo, body.assignedToId ?? null,
+      setAssignedRole, body.assignedRole ?? null,
+      body.dueDate ?? null,
+      body.priority ?? null,
+      body.status ?? null,
+      body.notes ?? null,
+      params.id,
+    ]
+  );
   await audit(req.portalUser!.id, "task_update", "task", params.id, `${req.portalUser!.name} updated task ${params.id}`);
   const [updated] = await tasks("where tasks.id = $1", [params.id]);
   res.json(api.UpdateTaskResponse.parse(updated));

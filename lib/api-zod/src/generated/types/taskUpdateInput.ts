@@ -7,10 +7,12 @@
  */
 import type { TaskStatus } from "./taskStatus";
 import type { TicketPriority } from "./ticketPriority";
+import type { UserRole } from "./userRole";
 
 export interface TaskUpdateInput {
   title?: string;
   assignedToId?: string | null;
+  assignedRole?: UserRole | null;
   dueDate?: string;
   priority?: TicketPriority;
   status?: TaskStatus;
