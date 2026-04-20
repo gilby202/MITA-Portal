@@ -557,7 +557,10 @@ async function todayChecklist(user: PortalUser) {
 router.use(currentUser);
 
 router.get("/session", async (req: AuthedRequest, res) => {
-  const demo = await pool.query("select * from portal_users order by case role when 'super_admin' then 1 when 'admin' then 2 when 'manager' then 3 when 'technician' then 4 when 'dispatcher' then 5 when 'sales' then 6 when 'billing' then 7 else 8 end");
+  const isSuper = req.portalUser!.role === "super_admin";
+  const demo = isSuper
+    ? await pool.query("select * from portal_users order by case role when 'super_admin' then 1 when 'admin' then 2 when 'manager' then 3 when 'technician' then 4 when 'dispatcher' then 5 when 'sales' then 6 when 'billing' then 7 else 8 end, name asc")
+    : { rows: [] as any[] };
   await pool.query("update portal_users set last_login_at = now() where id = $1", [req.portalUser!.id]);
   await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${req.portalUser!.name} opened the portal`);
   res.json(api.GetSessionResponse.parse({ user: req.portalUser, permissions: req.permissions ?? [], demoAccounts: demo.rows.map(userRow) }));

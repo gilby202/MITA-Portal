@@ -182,7 +182,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {session?.demoAccounts && session.demoAccounts.length > 0 && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Demo Accounts</DropdownMenuLabel>
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Employee Accounts</DropdownMenuLabel>
                   {session.demoAccounts.map(account => (
                     <DropdownMenuItem key={account.id} className="cursor-pointer text-xs" onClick={() => handleDemoSwitch(account.id)}>
                       Switch to {account.name} ({account.role})
