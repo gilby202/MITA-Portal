@@ -161,19 +161,21 @@ function ClerkQueryClientCacheInvalidator() {
   useEffect(() => {
     const unsubscribe = addListener(({ user }) => {
       const userId = user?.id ?? null;
-      if (
-        prevUserIdRef.current !== undefined &&
-        prevUserIdRef.current !== userId
-      ) {
+      const prevId = prevUserIdRef.current;
+
+      if (prevId !== undefined && prevId !== userId) {
         queryClient.clear();
+        // Only clear the demo user when a Clerk user freshly signs in
+        // (transition from signed-out → signed-in). On page load the Clerk
+        // listener fires with the already-signed-in user, but prevId is still
+        // `undefined` so we skip this branch — preserving any demo account
+        // the user intentionally switched to via the in-app switcher.
+        if (!prevId && userId) {
+          window.localStorage.removeItem("portalDemoUserId");
+        }
       }
+
       prevUserIdRef.current = userId;
-      // When a real Clerk user is signed in, clear any stale demo user ID from
-      // localStorage. A stale demo ID causes the API to receive an invalid
-      // X-Demo-User-Id header which blocks the dev fallback and returns 401.
-      if (userId) {
-        window.localStorage.removeItem("portalDemoUserId");
-      }
     });
     return unsubscribe;
   }, [addListener, queryClient]);
