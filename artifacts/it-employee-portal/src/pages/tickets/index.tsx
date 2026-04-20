@@ -412,8 +412,11 @@ export default function Tickets() {
                             {ticket.status}
                           </span>
                           {ticket.hasActiveWork && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400 animate-pulse">
-                              <Timer className="h-2.5 w-2.5" /> Active
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              {ticket.activeWorkerNames?.length
+                                ? ticket.activeWorkerNames.join(", ")
+                                : "Active"}
                             </span>
                           )}
                         </div>

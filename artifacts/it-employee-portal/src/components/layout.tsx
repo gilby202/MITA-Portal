@@ -17,7 +17,8 @@ import {
   Search,
   Menu,
   LogOut,
-  X
+  X,
+  UserCheck,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 const navigation = [
   { name: "Dashboard", href: "/portal", icon: LayoutDashboard },
   { name: "Tickets", href: "/tickets", icon: Ticket },
+  { name: "Team", href: "/team", icon: UserCheck },
   { name: "Clients", href: "/clients", icon: Users },
   { name: "Tasks", href: "/tasks", icon: CheckSquare },
   { name: "Announcements", href: "/announcements", icon: Megaphone },

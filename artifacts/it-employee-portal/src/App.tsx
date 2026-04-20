@@ -22,6 +22,7 @@ import PTO from "@/pages/pto";
 import Checklists from "@/pages/checklists";
 import Activity from "@/pages/activity";
 import Reports from "@/pages/reports";
+import Team from "@/pages/team";
 import Admin from "@/pages/admin";
 import Profile from "@/pages/profile";
 import Search from "@/pages/search";
@@ -226,6 +227,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/checklists" component={() => <ProtectedRoute component={Checklists} />} />
           <Route path="/activity" component={() => <ProtectedRoute component={Activity} />} />
           <Route path="/reports" component={() => <ProtectedRoute component={Reports} />} />
+          <Route path="/team" component={() => <ProtectedRoute component={Team} />} />
           <Route path="/admin" component={() => <ProtectedRoute component={Admin} />} />
           <Route path="/profile" component={() => <ProtectedRoute component={Profile} />} />
           <Route path="/search" component={() => <ProtectedRoute component={Search} />} />

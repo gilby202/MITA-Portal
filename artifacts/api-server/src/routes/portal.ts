@@ -142,6 +142,9 @@ function ticketRow(row: any) {
     updatedAt: iso(row.updated_at) ?? today(),
     totalWorkedMinutes: Number(row.total_worked_minutes ?? 0),
     hasActiveWork: Boolean(row.has_active_work),
+    activeWorkerNames: row.active_worker_names
+      ? (row.active_worker_names as string).split("||").filter(Boolean)
+      : [],
   };
 }
 
@@ -477,7 +480,13 @@ async function tickets(where = "", params: unknown[] = []) {
             )::int as total_worked_minutes,
             exists(
               select 1 from ticket_work_sessions ws where ws.ticket_id = t.id and ws.stopped_at is null
-            ) as has_active_work
+            ) as has_active_work,
+            (
+              select string_agg(u.name, '||' order by ws.started_at)
+              from ticket_work_sessions ws
+              join portal_users u on u.id = ws.user_id
+              where ws.ticket_id = t.id and ws.stopped_at is null
+            ) as active_worker_names
      from tickets t
      join clients c on c.id = t.client_id
      left join portal_users assignee on assignee.id = t.assigned_to_id
@@ -1613,6 +1622,20 @@ router.get("/reports/audit", async (req: AuthedRequest, res) => {
 router.get("/employees", async (_req, res) => {
   const result = await pool.query("select id, name, role, department from portal_users where status = 'active' order by name");
   res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, role: r.role, department: r.department })));
+});
+
+router.get("/presence", async (_req, res) => {
+  const result = await pool.query("select id, name, role, department, last_seen_at from portal_users where status = 'active' order by name");
+  const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+  const now = Date.now();
+  res.json(result.rows.map((r: any) => ({
+    id: r.id,
+    name: r.name,
+    role: r.role,
+    department: r.department ?? null,
+    lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
+    isOnline: r.last_seen_at ? (now - new Date(r.last_seen_at).getTime()) < ONLINE_WINDOW_MS : false,
+  })));
 });
 
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
