@@ -23,7 +23,7 @@ import { Search, Plus, Clock, Timer, AlertTriangle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
 
-type TicketView = "all" | "unassigned" | "mine" | "overdue" | "highPriority";
+type TicketView = "open" | "all" | "unassigned" | "mine" | "overdue" | "highPriority";
 
 const PRIORITY_COLORS: Record<string, string> = {
   Critical: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400",
@@ -380,17 +380,32 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
 }
 
 export default function Tickets() {
-  const [view, setView] = useState<TicketView>("all");
+  const [view, setView] = useState<TicketView>("open");
   const [search, setSearch] = useState("");
   const [newTicketOpen, setNewTicketOpen] = useState(false);
-  const { data: tickets, isLoading } = useListTickets({ view });
+  const { data: session } = useGetSession();
+  const currentUserId = session?.user?.id;
+  // The "open" tab is a frontend-only view: fetch all tickets, exclude Closed,
+  // and sort the current user's assigned tickets to the top.
+  const apiView = view === "open" ? "all" : view;
+  const { data: tickets, isLoading } = useListTickets({ view: apiView });
 
-  const filtered = tickets?.filter(t =>
-    !search ||
-    t.title.toLowerCase().includes(search.toLowerCase()) ||
-    t.clientName.toLowerCase().includes(search.toLowerCase()) ||
-    String(t.ticketNumber).includes(search)
-  );
+  const filtered = tickets
+    ?.filter(t =>
+      !search ||
+      t.title.toLowerCase().includes(search.toLowerCase()) ||
+      t.clientName.toLowerCase().includes(search.toLowerCase()) ||
+      String(t.ticketNumber).includes(search)
+    )
+    .filter(t => view !== "open" || t.status !== "Closed");
+
+  const sorted = view === "open" && currentUserId
+    ? [...(filtered ?? [])].sort((a, b) => {
+        const aMine = a.assignedToId === currentUserId ? 0 : 1;
+        const bMine = b.assignedToId === currentUserId ? 0 : 1;
+        return aMine - bMine;
+      })
+    : filtered;
 
   return (
     <div className="space-y-6">
@@ -405,6 +420,7 @@ export default function Tickets() {
         <div className="p-4 border-b border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row gap-4 justify-between bg-white dark:bg-gray-950 rounded-t-xl">
           <Tabs value={view} onValueChange={(v) => setView(v as TicketView)}>
             <TabsList className="flex flex-wrap h-auto p-1 gap-0.5">
+              <TabsTrigger value="open" className="text-xs sm:text-sm">Open</TabsTrigger>
               <TabsTrigger value="all" className="text-xs sm:text-sm">All</TabsTrigger>
               <TabsTrigger value="mine" className="text-xs sm:text-sm">Mine</TabsTrigger>
               <TabsTrigger value="unassigned" className="text-xs sm:text-sm">Unassigned</TabsTrigger>
@@ -437,14 +453,14 @@ export default function Tickets() {
                 </div>
               ))}
             </div>
-          ) : filtered?.length === 0 ? (
+          ) : sorted?.length === 0 ? (
             <div className="text-center py-16 text-gray-500">
               <p className="font-medium">No tickets found</p>
               <p className="text-sm mt-1">Try a different filter or search term.</p>
             </div>
           ) : (
             <div className="divide-y divide-gray-100 dark:divide-gray-800">
-              {filtered?.map(ticket => (
+              {sorted?.map(ticket => (
                 <Link key={ticket.id} href={`/tickets/${ticket.id}`}>
                   <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors cursor-pointer group">
                     <div className="flex flex-col sm:flex-row sm:items-start gap-3">
