@@ -1724,8 +1724,15 @@ router.get("/presence", async (_req, res) => {
     isOnline: (() => {
       const seen = r.last_seen_at ? new Date(r.last_seen_at).getTime() : 0;
       const login = r.last_login_at ? new Date(r.last_login_at).getTime() : 0;
-      const lastActive = Math.max(seen, login);
-      return lastActive > 0 ? (now - lastActive) < ONLINE_WINDOW_MS : false;
+      const lastSeen = Math.max(seen, login);
+      // Must have been seen recently (session window)
+      if (lastSeen === 0 || now - lastSeen >= ONLINE_WINDOW_MS) return false;
+      // If we have real activity data, honour the inactivity timeout too.
+      // Background API polls keep last_seen_at alive but shouldn't override
+      // the auto-logout policy, which is based on actual user input.
+      const activity = r.last_activity_at ? new Date(r.last_activity_at).getTime() : 0;
+      if (activity > 0 && now - activity >= ONLINE_WINDOW_MS) return false;
+      return true;
     })(),
   })));
 });
