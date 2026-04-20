@@ -23,6 +23,17 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - `pnpm --filter @workspace/api-server run dev` — run API server locally
 - `pnpm --filter @workspace/it-employee-portal run dev` — run the IT employee portal web app locally
 
+## Team Page Activity Tracking
+
+- `portal_users.last_activity_at` — updated on every `POST /api/presence/ping` (user interaction pings)
+- `portal_users.last_seen_at` — updated on every authenticated API call (heartbeat)
+- `portal_users.last_login_at` — set at login (session start time)
+- `GET /api/presence` — returns all users with `lastSeenAt`, `lastActivityAt`, `lastLoginAt`, `isOnline`
+- `POST /api/presence/ping` — called from frontend `useActivityTracker` hook on user activity (throttled 60s)
+- Status logic: Active = lastActivityAt < idleThreshold; Idle = between thresholds; Inactive = past inactiveThreshold; Offline = lastSeenAt > sessionTimeout
+- Settings: `idleThresholdMinutes` (default 3), `inactiveThresholdMinutes` (default 10), `showActivityTimers` (default true) in `system_settings.time_clock` JSON blob
+- `useActivityTracker` hook in Layout detects mouse/keyboard/scroll events and pings backend, throttled to max once/minute
+
 ## My IT Assistance Employee Portal
 
 - Root web artifact: `artifacts/it-employee-portal`, preview path `/`.

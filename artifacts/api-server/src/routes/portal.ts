@@ -660,6 +660,9 @@ const DEFAULT_TIME_CLOCK_SETTINGS = {
   bannerText: "You are scheduled to be working right now. Please clock in.",
   promptText: "Are you still working? Please confirm you're active.",
   sessionTimeoutMinutes: 30,
+  idleThresholdMinutes: 3,
+  inactiveThresholdMinutes: 10,
+  showActivityTimers: true,
 };
 
 async function getTimeClockSettings() {
@@ -1641,8 +1644,11 @@ router.get("/employees", async (_req, res) => {
 });
 
 router.get("/presence", async (_req, res) => {
-  const result = await pool.query("select id, name, role, department, last_seen_at from portal_users where status = 'active' order by name");
-  const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+  const settings = await getCachedSettings();
+  const ONLINE_WINDOW_MS = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
+  const result = await pool.query(
+    "select id, name, role, department, last_seen_at, last_activity_at, last_login_at from portal_users where status = 'active' order by name"
+  );
   const now = Date.now();
   res.json(result.rows.map((r: any) => ({
     id: r.id,
@@ -1650,8 +1656,17 @@ router.get("/presence", async (_req, res) => {
     role: r.role,
     department: r.department ?? null,
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
+    lastActivityAt: r.last_activity_at ? new Date(r.last_activity_at).toISOString() : null,
+    lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
     isOnline: r.last_seen_at ? (now - new Date(r.last_seen_at).getTime()) < ONLINE_WINDOW_MS : false,
   })));
+});
+
+router.post("/presence/ping", async (req: AuthedRequest, res) => {
+  const user = req.portalUser;
+  if (!user) { res.status(401).json({ message: "Unauthorized" }); return; }
+  await pool.query("update portal_users set last_activity_at = now() where id = $1", [user.id]);
+  res.json({ ok: true });
 });
 
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {

@@ -1,0 +1,127 @@
+Update the User Directory in my IT employee portal to show live session and activity timers for each user.
+
+Goal:
+Make the user directory show real-time status for each user so managers and admins can quickly see who is active, how long they have been in session, and whether they are becoming inactive.
+
+Core requirements:
+
+1. User Directory Live Status
+- In the user directory, show a live status area on each user card or row.
+- For each user display:
+  - current session duration
+  - current activity status
+  - inactivity timer
+  - countdown to inactive timeout if applicable
+- This should update in real time without requiring a page refresh.
+
+2. Session Timer
+- Show how long the user has been logged into the portal for the current session.
+- Format example:
+  - Session: 2h 14m 08s
+- If the user logs out and back in, restart the session timer.
+- If the user is offline, show their last session duration if helpful.
+
+3. Activity Status
+- Show whether the user is:
+  - Active
+  - Idle
+  - Inactive
+  - Offline
+- Active means they are clicking, typing, moving the mouse, or interacting recently.
+- Idle means they have not interacted for a short period but are still logged in.
+- Inactive means they have exceeded the inactivity threshold.
+- Offline means they are no longer connected or logged in.
+
+4. Inactivity Timer
+- Track how long it has been since the user last interacted with the portal.
+- Show a live timer such as:
+  - Inactive for 03:42
+- If the system uses an inactivity timeout, also show a countdown timer like:
+  - Auto inactive in 01:18
+- This should reset whenever the user clicks, types, scrolls, or otherwise interacts.
+
+5. User Interaction Detection
+- Detect user activity from actions such as:
+  - mouse movement
+  - clicks
+  - keyboard input
+  - scrolling
+  - touch input if mobile support exists
+- Update last activity timestamp in real time.
+- Use this data to determine whether the user is active, idle, or inactive.
+
+6. Directory UI Display
+- In the user directory, for each user show:
+  - Name
+  - Role
+  - Online/Offline indicator
+  - Session timer
+  - Status badge
+  - Inactivity timer
+  - Countdown to inactive timeout if enabled
+- Example display:
+  - Kyle Gilbert
+  - Technician
+  - Online
+  - Session: 01:33:24
+  - Status: Active
+  - Inactive for: 00:00:12
+  - Auto inactive in: 04:48
+
+7. Visual Status Indicators
+- Use clean badges or colored indicators for:
+  - Active
+  - Idle
+  - Inactive
+  - Offline
+- Show users who are actively clicking or working as clearly active.
+- Show users doing nothing as idle or inactive with visible timers.
+
+8. Admin Settings
+- Add settings in the admin portal for:
+  - idle threshold
+  - inactive threshold
+  - session timeout threshold if applicable
+  - whether activity timers are shown in the directory
+  - whether countdown timers are enabled
+- Super Admin and Admin should be able to adjust these settings without code changes.
+
+9. Permissions
+- Only users with permission should be able to view other users’ live session/activity data.
+- Example:
+  - Super Admin: full visibility
+  - Admin: full visibility
+  - Manager: visible for team members if allowed
+  - Regular users: only see their own status unless granted permission
+- Make this configurable in the permissions system.
+
+10. Data Tracking
+- Store and update for each logged-in user:
+  - login/session start time
+  - last activity timestamp
+  - current derived status
+  - inactive duration
+  - countdown to timeout if active
+  - online/offline state
+- Make this efficient and suitable for real-time updates.
+
+11. Real-Time Updates
+- The user directory should refresh these timers live.
+- Do not require manual page refresh.
+- Use a clean real-time approach such as polling or websockets.
+- Make sure timers stay accurate.
+
+12. Profile / User Detail View
+- On the user profile or user detail page, also show:
+  - session duration
+  - last activity time
+  - current status
+  - inactivity timer
+  - recent activity summary if available
+
+13. Build Notes
+- Make the UI clean, professional, and easy to scan.
+- Keep the logic scalable for many users.
+- Separate frontend timer display from backend activity tracking.
+- Make sure inactive and active states are consistent everywhere in the portal.
+- Include sample data and test users.

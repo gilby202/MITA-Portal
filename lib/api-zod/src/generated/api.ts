@@ -1933,6 +1933,9 @@ export const GetTimeClockSettingsResponse = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
+  idleThresholdMinutes: zod.number(),
+  inactiveThresholdMinutes: zod.number(),
+  showActivityTimers: zod.boolean(),
 });
 
 /**
@@ -1947,6 +1950,9 @@ export const UpdateTimeClockSettingsBody = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
+  idleThresholdMinutes: zod.number(),
+  inactiveThresholdMinutes: zod.number(),
+  showActivityTimers: zod.boolean(),
 });
 
 export const UpdateTimeClockSettingsResponse = zod.object({
@@ -1958,6 +1964,9 @@ export const UpdateTimeClockSettingsResponse = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
+  idleThresholdMinutes: zod.number(),
+  inactiveThresholdMinutes: zod.number(),
+  showActivityTimers: zod.boolean(),
 });
 
 /**

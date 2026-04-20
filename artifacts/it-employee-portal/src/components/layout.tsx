@@ -30,6 +30,7 @@ import { getGetSessionQueryKey, useGetBranding, useGetSession, setUnauthorizedHa
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
+import { useActivityTracker } from "@/hooks/use-activity-tracker";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,6 +72,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { data: branding } = useGetBranding();
 
   useInactivityLogout();
+  useActivityTracker();
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
