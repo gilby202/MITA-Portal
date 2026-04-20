@@ -14,7 +14,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useToast } from "@/hooks/use-toast";
+import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap, Save, RotateCcw } from "lucide-react";
 import { formatDistanceToNow, format } from "date-fns";
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -77,12 +82,69 @@ export default function TicketDetail() {
   const startWork = useStartTicketWork();
   const stopWork = useStopTicketWork();
 
+  const { toast } = useToast();
   const [tab, setTab] = useState("activity");
   const [comment, setComment] = useState("");
   const [submittingComment, setSubmittingComment] = useState(false);
   const [workingTimer, setWorkingTimer] = useState(false);
   const [stopNotes, setStopNotes] = useState("");
   const [showStopModal, setShowStopModal] = useState(false);
+  const [showSaveConfirm, setShowSaveConfirm] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [draftStatus, setDraftStatus] = useState("");
+  const [draftPriority, setDraftPriority] = useState("");
+  const [draftAssignedToId, setDraftAssignedToId] = useState<string | null>(null);
+  const [draftSlaLevelId, setDraftSlaLevelId] = useState<string | null>(null);
+  const [draftBillingStatus, setDraftBillingStatus] = useState("");
+
+  useEffect(() => {
+    if (ticket) {
+      setDraftStatus(ticket.status);
+      setDraftPriority(ticket.priority);
+      setDraftAssignedToId(ticket.assignedToId ?? null);
+      setDraftSlaLevelId(ticket.slaLevelId ?? null);
+      setDraftBillingStatus(ticket.billingStatus);
+    }
+  }, [ticket]);
+
+  const isDirty = ticket ? (
+    draftStatus !== ticket.status ||
+    draftPriority !== ticket.priority ||
+    draftAssignedToId !== (ticket.assignedToId ?? null) ||
+    draftSlaLevelId !== (ticket.slaLevelId ?? null) ||
+    draftBillingStatus !== ticket.billingStatus
+  ) : false;
+
+  async function handleSaveConfirmed() {
+    if (!ticket) return;
+    setSaving(true);
+    try {
+      const updates: Record<string, unknown> = {};
+      if (draftStatus !== ticket.status) updates.status = draftStatus;
+      if (draftPriority !== ticket.priority) updates.priority = draftPriority;
+      if (draftAssignedToId !== (ticket.assignedToId ?? null)) updates.assignedToId = draftAssignedToId;
+      if (draftSlaLevelId !== (ticket.slaLevelId ?? null)) updates.slaLevelId = draftSlaLevelId;
+      if (draftBillingStatus !== ticket.billingStatus) updates.billingStatus = draftBillingStatus;
+      await updateTicket.mutateAsync({ id: id!, data: updates as any });
+      refetch();
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] });
+      toast({ title: "Ticket updated", description: "Changes saved successfully." });
+    } finally {
+      setSaving(false);
+      setShowSaveConfirm(false);
+    }
+  }
+
+  function handleDiscard() {
+    if (ticket) {
+      setDraftStatus(ticket.status);
+      setDraftPriority(ticket.priority);
+      setDraftAssignedToId(ticket.assignedToId ?? null);
+      setDraftSlaLevelId(ticket.slaLevelId ?? null);
+      setDraftBillingStatus(ticket.billingStatus);
+    }
+  }
 
   const { data: clockStatus } = useGetTimeClockStatus();
   const isClockedIn = Boolean(clockStatus?.isClockedIn);
@@ -384,13 +446,13 @@ export default function TicketDetail() {
         </div>
 
         <div className="space-y-4">
-          <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+          <div className={`bg-white dark:bg-gray-950 rounded-xl border transition-colors ${isDirty ? "border-amber-400 dark:border-amber-500" : "border-gray-200 dark:border-gray-800"} p-5`}>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4">Details</h3>
             <div className="space-y-4 text-sm">
               {canManage && (
                 <div className="space-y-1">
                   <Label className="text-xs text-gray-500">Status</Label>
-                  <Select value={ticket.status} onValueChange={v => handlePatch({ status: v })}>
+                  <Select value={draftStatus || ticket.status} onValueChange={setDraftStatus}>
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {["New", "In Progress", "Waiting", "Resolved", "Closed"].map(s => (
@@ -404,7 +466,7 @@ export default function TicketDetail() {
               {canManage && (
                 <div className="space-y-1">
                   <Label className="text-xs text-gray-500">Priority</Label>
-                  <Select value={ticket.priority} onValueChange={v => handlePatch({ priority: v })}>
+                  <Select value={draftPriority || ticket.priority} onValueChange={setDraftPriority}>
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {["Low", "Medium", "High", "Critical"].map(p => (
@@ -418,7 +480,10 @@ export default function TicketDetail() {
               {canManage && (
                 <div className="space-y-1">
                   <Label className="text-xs text-gray-500">Assigned To</Label>
-                  <Select value={ticket.assignedToId ?? "unassigned"} onValueChange={v => handlePatch({ assignedToId: v === "unassigned" ? null : v })}>
+                  <Select
+                    value={draftAssignedToId ?? "unassigned"}
+                    onValueChange={v => setDraftAssignedToId(v === "unassigned" ? null : v)}
+                  >
                     <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Unassigned" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="unassigned" className="text-xs">Unassigned</SelectItem>
@@ -440,7 +505,10 @@ export default function TicketDetail() {
               {canManage && slaLevels && (
                 <div className="space-y-1">
                   <Label className="text-xs text-gray-500">SLA Level</Label>
-                  <Select value={ticket.slaLevelId ?? "none"} onValueChange={v => handlePatch({ slaLevelId: v === "none" ? null : v })}>
+                  <Select
+                    value={draftSlaLevelId ?? "none"}
+                    onValueChange={v => setDraftSlaLevelId(v === "none" ? null : v)}
+                  >
                     <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="No SLA" /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none" className="text-xs">No SLA</SelectItem>
@@ -474,17 +542,31 @@ export default function TicketDetail() {
                 <span className="font-medium">{ticket.createdByName}</span>
               </div>
             </div>
+
+            {isDirty && canManage && (
+              <div className="mt-4 pt-4 border-t border-amber-200 dark:border-amber-700 flex items-center justify-between gap-2">
+                <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">Unsaved changes</span>
+                <div className="flex gap-2">
+                  <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={handleDiscard}>
+                    <RotateCcw className="h-3 w-3 mr-1" /> Discard
+                  </Button>
+                  <Button size="sm" className="h-7 text-xs" onClick={() => setShowSaveConfirm(true)}>
+                    <Save className="h-3 w-3 mr-1" /> Save
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           {canSeeBilling && (
-            <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
+            <div className={`bg-white dark:bg-gray-950 rounded-xl border transition-colors ${isDirty && draftBillingStatus !== ticket.billingStatus ? "border-amber-400 dark:border-amber-500" : "border-gray-200 dark:border-gray-800"} p-5`}>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-4 flex items-center gap-1.5">
                 <DollarSign className="h-3.5 w-3.5" /> Billing
               </h3>
               <div className="space-y-3">
                 <div>
                   <Label className="text-xs text-gray-500 block mb-1">Billing Status</Label>
-                  <Select value={ticket.billingStatus} onValueChange={v => handlePatch({ billingStatus: v })}>
+                  <Select value={draftBillingStatus || ticket.billingStatus} onValueChange={setDraftBillingStatus}>
                     <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {["Non-billable", "Billable", "Contract-covered", "Invoiced"].map(b => (
@@ -500,9 +582,22 @@ export default function TicketDetail() {
                     <p className="text-xs text-gray-500 mt-0.5">{sessions.length} session{sessions.length !== 1 ? "s" : ""}</p>
                   </div>
                 )}
-                <div className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${BILLING_COLORS[ticket.billingStatus] ?? ""}`}>
-                  {ticket.billingStatus}
+                <div className={`inline-flex items-center px-2 py-1 rounded text-xs font-medium ${BILLING_COLORS[draftBillingStatus] ?? ""}`}>
+                  {draftBillingStatus}
                 </div>
+                {isDirty && draftBillingStatus !== ticket.billingStatus && (
+                  <div className="pt-2 border-t border-amber-200 dark:border-amber-700 flex items-center justify-between gap-2">
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">Unsaved</span>
+                    <div className="flex gap-2">
+                      <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={handleDiscard}>
+                        <RotateCcw className="h-3 w-3 mr-1" /> Discard
+                      </Button>
+                      <Button size="sm" className="h-7 text-xs" onClick={() => setShowSaveConfirm(true)}>
+                        <Save className="h-3 w-3 mr-1" /> Save
+                      </Button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -515,6 +610,23 @@ export default function TicketDetail() {
           )}
         </div>
       </div>
+
+      <AlertDialog open={showSaveConfirm} onOpenChange={setShowSaveConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save ticket changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will update the ticket immediately and add an entry to the ticket history. Are you sure you want to save?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleSaveConfirmed} disabled={saving}>
+              {saving ? "Saving…" : "Save Changes"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {showStopModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
