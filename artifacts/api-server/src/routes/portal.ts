@@ -605,8 +605,34 @@ router.get("/dashboard", async (req: AuthedRequest, res) => {
 
 async function timeStatus(userId: string) {
   const active = await pool.query("select * from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1", [userId]);
-  const todayHours = await pool.query("select coalesce(sum(extract(epoch from (coalesce(clock_out_at, now()) - clock_in_at))/3600),0)::float as hours from time_entries where user_id = $1 and clock_in_at::date = current_date", [userId]);
-  const weekHours = await pool.query("select coalesce(sum(extract(epoch from (coalesce(clock_out_at, now()) - clock_in_at))/3600),0)::float as hours from time_entries where user_id = $1 and clock_in_at >= date_trunc('week', now())", [userId]);
+  // Compute the OVERLAP between each time entry and [today_start, today_end) / [week_start, week_end).
+  // This correctly handles entries that span midnight or week boundaries (e.g. clocked in last night, still on the clock).
+  const todayHours = await pool.query(
+    `select coalesce(sum(
+        extract(epoch from (
+          least(coalesce(clock_out_at, now()), date_trunc('day', now()) + interval '1 day')
+          - greatest(clock_in_at, date_trunc('day', now()))
+        )) / 3600
+      ), 0)::float as hours
+     from time_entries
+     where user_id = $1
+       and clock_in_at < date_trunc('day', now()) + interval '1 day'
+       and coalesce(clock_out_at, now()) > date_trunc('day', now())`,
+    [userId]
+  );
+  const weekHours = await pool.query(
+    `select coalesce(sum(
+        extract(epoch from (
+          least(coalesce(clock_out_at, now()), date_trunc('week', now()) + interval '7 days')
+          - greatest(clock_in_at, date_trunc('week', now()))
+        )) / 3600
+      ), 0)::float as hours
+     from time_entries
+     where user_id = $1
+       and clock_in_at < date_trunc('week', now()) + interval '7 days'
+       and coalesce(clock_out_at, now()) > date_trunc('week', now())`,
+    [userId]
+  );
   return {
     isClockedIn: Boolean(active.rows[0]),
     activeEntryId: active.rows[0]?.id ?? null,
