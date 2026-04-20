@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { customFetch, useGetTimeClockSettings } from "@workspace/api-client-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
-import { Users, Clock, MousePointer, Timer } from "lucide-react";
+import { Users, Clock, MousePointer, Timer, Briefcase } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 
@@ -16,6 +16,8 @@ interface PresenceUser {
   lastActivityAt: string | null;
   lastLoginAt: string | null;
   isOnline: boolean;
+  isClockedIn: boolean;
+  clockedInAt: string | null;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -81,6 +83,7 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
   const sessionMs = user.lastLoginAt ? now - new Date(user.lastLoginAt).getTime() : null;
   const inactivityMs = user.lastActivityAt ? now - new Date(user.lastActivityAt).getTime() : null;
   const countdownMs = inactivityMs !== null ? Math.max(0, sessionTimeoutMs - inactivityMs) : null;
+  const clockedMs = user.isClockedIn && user.clockedInAt ? now - new Date(user.clockedInAt).getTime() : null;
 
   const statusColors: Record<ActivityStatus, string> = {
     active:   "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400",
@@ -109,11 +112,31 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${cfg.badge}`}>
             {cfg.label}
           </span>
+          {user.isClockedIn ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border-emerald-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Clocked in
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 border-gray-200">
+              <span className="h-1.5 w-1.5 rounded-full bg-gray-400" />
+              Clocked out
+            </span>
+          )}
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
           {ROLE_LABELS[user.role] ?? user.role}
           {user.department && ` · ${user.department}`}
         </p>
+
+        {clockedMs !== null && (
+          <div className="mt-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-mono bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 px-1.5 py-0.5 rounded">
+              <Briefcase className="h-2.5 w-2.5" />
+              On the clock {formatDuration(clockedMs)}
+            </span>
+          </div>
+        )}
 
         {user.isOnline && (
           <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">

@@ -1714,7 +1714,16 @@ router.get("/presence", async (_req, res) => {
   const settings = await getCachedSettings();
   const ONLINE_WINDOW_MS = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
   const result = await pool.query(
-    "select id, name, role, department, last_seen_at, last_activity_at, last_login_at, avatar_url from portal_users where status = 'active' order by name"
+    `select pu.id, pu.name, pu.role, pu.department, pu.last_seen_at, pu.last_activity_at, pu.last_login_at, pu.avatar_url,
+            te.clock_in_at as clocked_in_at
+     from portal_users pu
+     left join lateral (
+       select clock_in_at from time_entries
+       where user_id = pu.id and clock_out_at is null
+       order by clock_in_at desc limit 1
+     ) te on true
+     where pu.status = 'active'
+     order by pu.name`
   );
   const now = Date.now();
   res.json(result.rows.map((r: any) => ({
@@ -1726,6 +1735,8 @@ router.get("/presence", async (_req, res) => {
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
     lastActivityAt: r.last_activity_at ? new Date(r.last_activity_at).toISOString() : null,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
+    isClockedIn: Boolean(r.clocked_in_at),
+    clockedInAt: r.clocked_in_at ? new Date(r.clocked_in_at).toISOString() : null,
     isOnline: (() => {
       const seen = r.last_seen_at ? new Date(r.last_seen_at).getTime() : 0;
       const login = r.last_login_at ? new Date(r.last_login_at).getTime() : 0;
