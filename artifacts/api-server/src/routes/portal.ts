@@ -1045,7 +1045,7 @@ router.get("/tickets/:id", async (req: AuthedRequest, res) => {
     id: r.id, ticketId: r.ticket_id, userId: r.user_id, userName: r.user_name,
     avatarUrl: r.avatar_url ?? null,
     startedAt: iso(r.started_at) ?? today(), stoppedAt: iso(r.stopped_at) ?? null,
-    durationMinutes: r.stopped_at ? Math.round((new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000) : null,
+    durationMinutes: r.stopped_at ? (new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000 : null,
     notes: r.notes ?? "",
   }));
   const totalMinutes = sessions.reduce((sum: number, s: any) => sum + (s.durationMinutes ?? 0), 0);
@@ -1157,7 +1157,7 @@ router.get("/tickets/:id/work", async (req, res) => {
   const sessions = workRows.rows.map((r: any) => ({
     id: r.id, ticketId: r.ticket_id, userId: r.user_id, userName: r.user_name,
     startedAt: iso(r.started_at) ?? today(), stoppedAt: iso(r.stopped_at) ?? null,
-    durationMinutes: r.stopped_at ? Math.round((new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000) : null,
+    durationMinutes: r.stopped_at ? (new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000 : null,
     notes: r.notes ?? "",
   }));
   const totalMinutes = sessions.reduce((sum: number, s: any) => sum + (s.durationMinutes ?? 0), 0);
