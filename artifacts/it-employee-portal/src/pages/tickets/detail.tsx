@@ -109,6 +109,7 @@ export default function TicketDetail() {
         await startWork.mutateAsync({ id: id! });
         refetch();
         refetchWork();
+        qc.invalidateQueries({ queryKey: ["/api/tickets"] });
       } finally {
         setWorkingTimer(false);
       }
@@ -123,7 +124,7 @@ export default function TicketDetail() {
       setStopNotes("");
       refetch();
       refetchWork();
-      qc.invalidateQueries({ queryKey: ["listTickets"] });
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] });
     } finally {
       setWorkingTimer(false);
     }
