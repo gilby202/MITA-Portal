@@ -1517,6 +1517,7 @@ components:
         lastSeenAt: { type: string, nullable: true }
         isOnline: { type: boolean }
         ptoBalanceHours: { type: number }
+        avatarUrl: { type: string, nullable: true }
       required: [id, name, email, role, department, status, ptoBalanceHours, isOnline]
     SessionResponse:
       type: object
@@ -1613,6 +1614,7 @@ components:
         ticketId: { type: string }
         userId: { type: string }
         userName: { type: string }
+        avatarUrl: { type: string, nullable: true }
         startedAt: { type: string }
         stoppedAt: { type: string, nullable: true }
         durationMinutes: { type: number, nullable: true }
@@ -2073,6 +2075,7 @@ components:
         id: { type: string }
         actorId: { type: string }
         actorName: { type: string }
+        actorAvatarUrl: { type: string, nullable: true }
         action: { type: string }
         entityType: { type: string }
         entityId: { type: string }

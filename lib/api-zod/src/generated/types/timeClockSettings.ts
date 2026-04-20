@@ -15,7 +15,4 @@ export interface TimeClockSettings {
   bannerText: string;
   promptText: string;
   sessionTimeoutMinutes: number;
-  idleThresholdMinutes: number;
-  inactiveThresholdMinutes: number;
-  showActivityTimers: boolean;
 }

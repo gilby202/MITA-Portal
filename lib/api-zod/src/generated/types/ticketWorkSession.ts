@@ -11,6 +11,7 @@ export interface TicketWorkSession {
   ticketId: string;
   userId: string;
   userName: string;
+  avatarUrl?: string | null;
   startedAt: string;
   stoppedAt?: string | null;
   durationMinutes?: number | null;

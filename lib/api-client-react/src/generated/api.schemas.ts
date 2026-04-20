@@ -35,9 +35,6 @@ export interface TimeClockSettings {
   bannerText: string;
   promptText: string;
   sessionTimeoutMinutes: number;
-  idleThresholdMinutes: number;
-  inactiveThresholdMinutes: number;
-  showActivityTimers: boolean;
 }
 
 export interface UserSchedule {
@@ -181,6 +178,7 @@ export interface PortalUser {
   lastSeenAt?: string | null;
   isOnline: boolean;
   ptoBalanceHours: number;
+  avatarUrl?: string | null;
 }
 
 export interface SessionResponse {
@@ -244,8 +242,6 @@ export interface Ticket {
   updatedAt: string;
   totalWorkedMinutes: number;
   hasActiveWork: boolean;
-  activeWorkerNames: string[];
-  allowedRoles: string[];
 }
 
 export interface Task {
@@ -303,6 +299,7 @@ export interface ActivityItem {
   id: string;
   actorId: string;
   actorName: string;
+  actorAvatarUrl?: string | null;
   action: string;
   entityType: string;
   entityId: string;
@@ -345,6 +342,7 @@ export interface TicketWorkSession {
   ticketId: string;
   userId: string;
   userName: string;
+  avatarUrl?: string | null;
   startedAt: string;
   stoppedAt?: string | null;
   durationMinutes?: number | null;
@@ -381,7 +379,6 @@ export interface TicketInput {
   dueDate: string;
   billingStatus?: BillingStatus;
   internalNotes?: string;
-  allowedRoles?: string[];
 }
 
 export interface TicketUpdateInput {

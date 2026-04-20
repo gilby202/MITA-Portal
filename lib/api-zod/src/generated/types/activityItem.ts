@@ -10,6 +10,7 @@ export interface ActivityItem {
   id: string;
   actorId: string;
   actorName: string;
+  actorAvatarUrl?: string | null;
   action: string;
   entityType: string;
   entityId: string;

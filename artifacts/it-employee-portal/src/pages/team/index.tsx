@@ -4,12 +4,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Users, Clock, MousePointer, Timer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { UserAvatar } from "@/components/user-avatar";
 
 interface PresenceUser {
   id: string;
   name: string;
   role: string;
   department: string | null;
+  avatarUrl: string | null;
   lastSeenAt: string | null;
   lastActivityAt: string | null;
   lastLoginAt: string | null;
@@ -79,9 +81,8 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
   const sessionMs = user.lastLoginAt ? now - new Date(user.lastLoginAt).getTime() : null;
   const inactivityMs = user.lastActivityAt ? now - new Date(user.lastActivityAt).getTime() : null;
   const countdownMs = inactivityMs !== null ? Math.max(0, sessionTimeoutMs - inactivityMs) : null;
-  const initials = user.name.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase();
 
-  const avatarColors: Record<ActivityStatus, string> = {
+  const statusColors: Record<ActivityStatus, string> = {
     active:   "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400",
     idle:     "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
     inactive: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
@@ -91,9 +92,12 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
   return (
     <div className="px-5 py-4 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors">
       <div className="relative shrink-0 mt-0.5">
-        <div className={`h-10 w-10 rounded-full flex items-center justify-center text-sm font-semibold ${avatarColors[status]}`}>
-          {initials}
-        </div>
+        <UserAvatar
+          name={user.name}
+          avatarUrl={user.avatarUrl}
+          size="lg"
+          colorClass={!user.avatarUrl ? statusColors[status] : undefined}
+        />
         <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-gray-950 ${cfg.dot} ${status === "active" ? "animate-pulse" : ""}`} />
       </div>
 

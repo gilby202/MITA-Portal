@@ -39,7 +39,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/user-avatar";
 
 const navigation = [
   { name: "Dashboard", href: "/portal", icon: LayoutDashboard },
@@ -158,10 +158,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button className="flex items-center gap-3 w-full p-2 rounded-md hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-left">
-                <Avatar className="h-8 w-8">
-                  <AvatarImage src={user?.imageUrl} />
-                  <AvatarFallback>{session?.user.name.charAt(0) || "U"}</AvatarFallback>
-                </Avatar>
+                <UserAvatar
+                  name={session?.user.name || user?.fullName || "User"}
+                  avatarUrl={session?.user.avatarUrl ?? user?.imageUrl}
+                  size="sm"
+                />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
                     {session?.user.name || user?.fullName || "User"}

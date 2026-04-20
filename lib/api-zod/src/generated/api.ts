@@ -39,6 +39,7 @@ export const GetSessionResponse = zod.object({
     lastSeenAt: zod.string().nullish(),
     isOnline: zod.boolean(),
     ptoBalanceHours: zod.number(),
+    avatarUrl: zod.string().nullish(),
   }),
   permissions: zod.array(zod.string()),
   demoAccounts: zod.array(
@@ -63,6 +64,7 @@ export const GetSessionResponse = zod.object({
       lastSeenAt: zod.string().nullish(),
       isOnline: zod.boolean(),
       ptoBalanceHours: zod.number(),
+      avatarUrl: zod.string().nullish(),
     }),
   ),
 });
@@ -233,6 +235,7 @@ export const GetDashboardResponse = zod.object({
       id: zod.string(),
       actorId: zod.string(),
       actorName: zod.string(),
+      actorAvatarUrl: zod.string().nullish(),
       action: zod.string(),
       entityType: zod.string(),
       entityId: zod.string(),
@@ -345,8 +348,6 @@ export const ListTicketsResponseItem = zod.object({
   updatedAt: zod.string(),
   totalWorkedMinutes: zod.number(),
   hasActiveWork: zod.boolean(),
-  activeWorkerNames: zod.array(zod.string()),
-  allowedRoles: zod.array(zod.string()),
 });
 export const ListTicketsResponse = zod.array(ListTicketsResponseItem);
 
@@ -376,7 +377,6 @@ export const CreateTicketBody = zod.object({
     .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
     .optional(),
   internalNotes: zod.string().optional(),
-  allowedRoles: zod.array(zod.string()).optional(),
 });
 
 /**
@@ -422,7 +422,6 @@ export const GetTicketResponse = zod
     updatedAt: zod.string(),
     totalWorkedMinutes: zod.number(),
     hasActiveWork: zod.boolean(),
-    allowedRoles: zod.array(zod.string()),
   })
   .and(
     zod.object({
@@ -432,6 +431,7 @@ export const GetTicketResponse = zod
           id: zod.string(),
           actorId: zod.string(),
           actorName: zod.string(),
+          actorAvatarUrl: zod.string().nullish(),
           action: zod.string(),
           entityType: zod.string(),
           entityId: zod.string(),
@@ -444,6 +444,7 @@ export const GetTicketResponse = zod
           id: zod.string(),
           actorId: zod.string(),
           actorName: zod.string(),
+          actorAvatarUrl: zod.string().nullish(),
           action: zod.string(),
           entityType: zod.string(),
           entityId: zod.string(),
@@ -458,6 +459,7 @@ export const GetTicketResponse = zod
             ticketId: zod.string(),
             userId: zod.string(),
             userName: zod.string(),
+            avatarUrl: zod.string().nullish(),
             startedAt: zod.string(),
             stoppedAt: zod.string().nullish(),
             durationMinutes: zod.number().nullish(),
@@ -471,6 +473,7 @@ export const GetTicketResponse = zod
             ticketId: zod.string(),
             userId: zod.string(),
             userName: zod.string(),
+            avatarUrl: zod.string().nullish(),
             startedAt: zod.string(),
             stoppedAt: zod.string().nullish(),
             durationMinutes: zod.number().nullish(),
@@ -512,7 +515,6 @@ export const UpdateTicketBody = zod.object({
     .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
     .optional(),
   internalNotes: zod.string().optional(),
-  allowedRoles: zod.array(zod.string()).optional(),
 });
 
 export const UpdateTicketResponse = zod.object({
@@ -550,8 +552,6 @@ export const UpdateTicketResponse = zod.object({
   updatedAt: zod.string(),
   totalWorkedMinutes: zod.number(),
   hasActiveWork: zod.boolean(),
-  activeWorkerNames: zod.array(zod.string()),
-  allowedRoles: zod.array(zod.string()),
 });
 
 /**
@@ -577,6 +577,7 @@ export const StartTicketWorkResponse = zod.object({
   ticketId: zod.string(),
   userId: zod.string(),
   userName: zod.string(),
+  avatarUrl: zod.string().nullish(),
   startedAt: zod.string(),
   stoppedAt: zod.string().nullish(),
   durationMinutes: zod.number().nullish(),
@@ -599,6 +600,7 @@ export const StopTicketWorkResponse = zod.object({
   ticketId: zod.string(),
   userId: zod.string(),
   userName: zod.string(),
+  avatarUrl: zod.string().nullish(),
   startedAt: zod.string(),
   stoppedAt: zod.string().nullish(),
   durationMinutes: zod.number().nullish(),
@@ -619,6 +621,7 @@ export const ListTicketWorkResponse = zod.object({
       ticketId: zod.string(),
       userId: zod.string(),
       userName: zod.string(),
+      avatarUrl: zod.string().nullish(),
       startedAt: zod.string(),
       stoppedAt: zod.string().nullish(),
       durationMinutes: zod.number().nullish(),
@@ -632,6 +635,7 @@ export const ListTicketWorkResponse = zod.object({
       ticketId: zod.string(),
       userId: zod.string(),
       userName: zod.string(),
+      avatarUrl: zod.string().nullish(),
       startedAt: zod.string(),
       stoppedAt: zod.string().nullish(),
       durationMinutes: zod.number().nullish(),
@@ -1588,6 +1592,7 @@ export const ListActivityResponseItem = zod.object({
   id: zod.string(),
   actorId: zod.string(),
   actorName: zod.string(),
+  actorAvatarUrl: zod.string().nullish(),
   action: zod.string(),
   entityType: zod.string(),
   entityId: zod.string(),
@@ -1848,6 +1853,7 @@ export const ListUsersResponseItem = zod.object({
   lastSeenAt: zod.string().nullish(),
   isOnline: zod.boolean(),
   ptoBalanceHours: zod.number(),
+  avatarUrl: zod.string().nullish(),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
 
@@ -1919,6 +1925,7 @@ export const UpdateUserResponse = zod.object({
   lastSeenAt: zod.string().nullish(),
   isOnline: zod.boolean(),
   ptoBalanceHours: zod.number(),
+  avatarUrl: zod.string().nullish(),
 });
 
 /**
@@ -1940,9 +1947,6 @@ export const GetTimeClockSettingsResponse = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
-  idleThresholdMinutes: zod.number(),
-  inactiveThresholdMinutes: zod.number(),
-  showActivityTimers: zod.boolean(),
 });
 
 /**
@@ -1957,9 +1961,6 @@ export const UpdateTimeClockSettingsBody = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
-  idleThresholdMinutes: zod.number(),
-  inactiveThresholdMinutes: zod.number(),
-  showActivityTimers: zod.boolean(),
 });
 
 export const UpdateTimeClockSettingsResponse = zod.object({
@@ -1971,9 +1972,6 @@ export const UpdateTimeClockSettingsResponse = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
-  idleThresholdMinutes: zod.number(),
-  inactiveThresholdMinutes: zod.number(),
-  showActivityTimers: zod.boolean(),
 });
 
 /**

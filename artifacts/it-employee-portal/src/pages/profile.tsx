@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import {
   useGetSession,
   useGetMySchedule,
@@ -24,7 +24,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, CalendarDays, Pencil } from "lucide-react";
+import { Clock, CalendarDays, Pencil, Camera, Trash2, Loader2 } from "lucide-react";
+import { UserAvatar } from "@/components/user-avatar";
+import { customFetch } from "@workspace/api-client-react";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -41,8 +43,119 @@ function formatHours(h: number) {
   return `${hh}h ${String(mm).padStart(2, "0")}m`;
 }
 
+function AvatarUpload({ name, avatarUrl, onUpdated }: { name: string; avatarUrl: string | null | undefined; onUpdated: () => void }) {
+  const { toast } = useToast();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const handleFile = async (file: File) => {
+    if (!file.type.startsWith("image/")) {
+      toast({ title: "Images only", description: "Please select a JPG, PNG, GIF, or WebP file.", variant: "destructive" });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast({ title: "File too large", description: "Please use an image under 5 MB.", variant: "destructive" });
+      return;
+    }
+
+    setUploading(true);
+    try {
+      const urlRes = await fetch("/api/storage/uploads/request-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: file.name, size: file.size, contentType: file.type }),
+      });
+      if (!urlRes.ok) throw new Error("Failed to get upload URL");
+      const { uploadURL, objectPath } = await urlRes.json();
+
+      const putRes = await fetch(uploadURL, {
+        method: "PUT",
+        body: file,
+        headers: { "Content-Type": file.type },
+      });
+      if (!putRes.ok) throw new Error("Failed to upload image");
+
+      await customFetch("/api/profile/avatar", {
+        method: "POST",
+        body: JSON.stringify({ objectPath }),
+      });
+
+      onUpdated();
+      toast({ title: "Profile photo updated" });
+    } catch (err) {
+      toast({ title: "Upload failed", description: err instanceof Error ? err.message : "Unknown error", variant: "destructive" });
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const handleRemove = async () => {
+    setUploading(true);
+    try {
+      await customFetch("/api/profile/avatar", { method: "DELETE" });
+      onUpdated();
+      toast({ title: "Profile photo removed" });
+    } catch {
+      toast({ title: "Could not remove photo", variant: "destructive" });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-5">
+      <div className="relative">
+        <UserAvatar name={name} avatarUrl={avatarUrl} size="xl" />
+        {uploading && (
+          <div className="absolute inset-0 rounded-full bg-black/40 flex items-center justify-center">
+            <Loader2 className="h-5 w-5 text-white animate-spin" />
+          </div>
+        )}
+      </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">{name}</p>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => fileRef.current?.click()}
+            disabled={uploading}
+          >
+            <Camera className="h-3.5 w-3.5 mr-1.5" />
+            {avatarUrl ? "Change photo" : "Upload photo"}
+          </Button>
+          {avatarUrl && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleRemove}
+              disabled={uploading}
+              className="text-destructive hover:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+              Remove
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">JPG, PNG, GIF or WebP · max 5 MB</p>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleFile(file);
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function Profile() {
-  const { data: session } = useGetSession();
+  const { data: session, refetch: refetchSession } = useGetSession();
   const isSuperAdmin = session?.user.role === "super_admin";
   const { data: schedule } = useGetMySchedule();
   const { data: timesheet, isLoading } = useGetMyTimesheet();
@@ -88,8 +201,24 @@ export default function Profile() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
-        <p className="text-sm text-muted-foreground">Schedule, hours, and time entries.</p>
+        <p className="text-sm text-muted-foreground">Photo, schedule, hours, and time entries.</p>
       </div>
+
+      {session && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Profile photo</CardTitle>
+            <CardDescription>Your photo will appear wherever your name is shown across the portal.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <AvatarUpload
+              name={session.user.name}
+              avatarUrl={(session.user as any).avatarUrl}
+              onUpdated={() => refetchSession()}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card>

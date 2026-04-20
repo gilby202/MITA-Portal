@@ -19,6 +19,7 @@ type PortalUser = {
   lastSeenAt?: string | null;
   isOnline: boolean;
   ptoBalanceHours: number;
+  avatarUrl?: string | null;
 };
 type AuthedRequest = Request & { portalUser?: PortalUser; permissions?: string[] };
 
@@ -116,6 +117,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     lastSeenAt,
     isOnline,
     ptoBalanceHours: Number(row.pto_balance_hours ?? 0),
+    avatarUrl: row.avatar_url ?? null,
   };
 }
 
@@ -233,6 +235,7 @@ function activityRow(row: any) {
     id: row.id,
     actorId: row.actor_id,
     actorName: row.actor_name,
+    actorAvatarUrl: row.actor_avatar_url ?? null,
     action: row.action,
     entityType: row.entity_type,
     entityId: row.entity_id,
@@ -968,14 +971,15 @@ router.get("/tickets/:id", async (req: AuthedRequest, res) => {
   const vis = await getTicketVisibilitySettings();
   if (!canSeeTicket(user.role, ticket.allowedRoles, vis)) { res.status(403).json({ message: "Access denied — you do not have permission to view this ticket." }); return; }
   const raw = await pool.query("select internal_notes from tickets where id = $1", [params.id]);
-  const comments = await pool.query("select tc.id, tc.author_id as actor_id, u.name as actor_name, 'comment' as action, 'ticket' as entity_type, tc.ticket_id as entity_id, tc.body as summary, tc.created_at from ticket_comments tc join portal_users u on u.id = tc.author_id where tc.ticket_id = $1 order by tc.created_at", [params.id]);
-  const history = await pool.query("select al.*, u.name as actor_name from activity_logs al join portal_users u on u.id = al.actor_id where al.entity_type = 'ticket' and al.entity_id = $1 order by al.created_at desc", [params.id]);
+  const comments = await pool.query("select tc.id, tc.author_id as actor_id, u.name as actor_name, u.avatar_url as actor_avatar_url, 'comment' as action, 'ticket' as entity_type, tc.ticket_id as entity_id, tc.body as summary, tc.created_at from ticket_comments tc join portal_users u on u.id = tc.author_id where tc.ticket_id = $1 order by tc.created_at", [params.id]);
+  const history = await pool.query("select al.*, u.name as actor_name, u.avatar_url as actor_avatar_url from activity_logs al join portal_users u on u.id = al.actor_id where al.entity_type = 'ticket' and al.entity_id = $1 order by al.created_at desc", [params.id]);
   const workRows = await pool.query(
-    "select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.ticket_id = $1 order by ws.started_at desc",
+    "select ws.*, u.name as user_name, u.avatar_url from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.ticket_id = $1 order by ws.started_at desc",
     [params.id],
   );
   const sessions = workRows.rows.map((r: any) => ({
     id: r.id, ticketId: r.ticket_id, userId: r.user_id, userName: r.user_name,
+    avatarUrl: r.avatar_url ?? null,
     startedAt: iso(r.started_at) ?? today(), stoppedAt: iso(r.stopped_at) ?? null,
     durationMinutes: r.stopped_at ? Math.round((new Date(r.stopped_at).getTime() - new Date(r.started_at).getTime()) / 60000) : null,
     notes: r.notes ?? "",
@@ -1702,15 +1706,15 @@ router.get("/reports/audit", async (req: AuthedRequest, res) => {
 });
 
 router.get("/employees", async (_req, res) => {
-  const result = await pool.query("select id, name, role, department from portal_users where status = 'active' order by name");
-  res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, role: r.role, department: r.department })));
+  const result = await pool.query("select id, name, role, department, avatar_url from portal_users where status = 'active' order by name");
+  res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, role: r.role, department: r.department, avatarUrl: r.avatar_url ?? null })));
 });
 
 router.get("/presence", async (_req, res) => {
   const settings = await getCachedSettings();
   const ONLINE_WINDOW_MS = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
   const result = await pool.query(
-    "select id, name, role, department, last_seen_at, last_activity_at, last_login_at from portal_users where status = 'active' order by name"
+    "select id, name, role, department, last_seen_at, last_activity_at, last_login_at, avatar_url from portal_users where status = 'active' order by name"
   );
   const now = Date.now();
   res.json(result.rows.map((r: any) => ({
@@ -1718,6 +1722,7 @@ router.get("/presence", async (_req, res) => {
     name: r.name,
     role: r.role,
     department: r.department ?? null,
+    avatarUrl: r.avatar_url ?? null,
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
     lastActivityAt: r.last_activity_at ? new Date(r.last_activity_at).toISOString() : null,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
@@ -1835,6 +1840,25 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
     logoDataUrl: row.value ?? null,
     updatedAt: new Date(row.updated_at).toISOString(),
   }));
+});
+
+router.post("/profile/avatar", async (req: AuthedRequest, res) => {
+  const user = req.portalUser;
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  const { objectPath } = req.body;
+  if (!objectPath || typeof objectPath !== "string") {
+    res.status(400).json({ error: "objectPath is required" });
+    return;
+  }
+  await pool.query("UPDATE portal_users SET avatar_url = $1 WHERE id = $2", [objectPath, user.id]);
+  res.json({ avatarUrl: objectPath });
+});
+
+router.delete("/profile/avatar", async (req: AuthedRequest, res) => {
+  const user = req.portalUser;
+  if (!user) { res.status(401).json({ error: "Unauthorized" }); return; }
+  await pool.query("UPDATE portal_users SET avatar_url = NULL WHERE id = $1", [user.id]);
+  res.json({ ok: true });
 });
 
 router.get("/search", async (req: AuthedRequest, res) => {

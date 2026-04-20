@@ -20,4 +20,5 @@ export interface PortalUser {
   lastSeenAt?: string | null;
   isOnline: boolean;
   ptoBalanceHours: number;
+  avatarUrl?: string | null;
 }

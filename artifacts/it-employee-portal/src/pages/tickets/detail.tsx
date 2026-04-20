@@ -4,6 +4,7 @@ import {
   useGetTicket, useUpdateTicket, useAddTicketComment, useStartTicketWork, useStopTicketWork, useListTicketWork,
   useGetSession, useGetTimeClockStatus, customFetch,
 } from "@workspace/api-client-react";
+import { UserAvatar } from "@/components/user-avatar";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -413,9 +414,7 @@ export default function TicketDetail() {
                     <p className="text-sm text-gray-500 text-center py-4">No comments yet. Be the first to comment.</p>
                   ) : ticket.comments.map(c => (
                     <div key={c.id} className="flex gap-3">
-                      <div className="h-8 w-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-xs font-medium text-indigo-700 dark:text-indigo-400 shrink-0">
-                        {c.actorName?.slice(0, 2).toUpperCase() ?? "??"}
-                      </div>
+                      <UserAvatar name={c.actorName ?? "?"} avatarUrl={c.actorAvatarUrl} size="sm" />
                       <div className="flex-1">
                         <div className="flex items-baseline gap-2 mb-1">
                           <span className="text-sm font-medium">{c.actorName}</span>
@@ -463,9 +462,7 @@ export default function TicketDetail() {
                       <div key={s.id} className={`rounded-lg border p-3 ${!s.stoppedAt ? "border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/20" : "border-gray-100 dark:border-gray-800"}`}>
                         <div className="flex items-center justify-between mb-1">
                           <div className="flex items-center gap-2">
-                            <div className="h-6 w-6 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-[10px] font-medium text-indigo-700 shrink-0">
-                              {s.userName?.slice(0, 2).toUpperCase()}
-                            </div>
+                            <UserAvatar name={s.userName ?? "?"} avatarUrl={s.avatarUrl} size="xs" />
                             <span className="text-sm font-medium">{s.userName}</span>
                             {!s.stoppedAt && (
                               <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded-full">

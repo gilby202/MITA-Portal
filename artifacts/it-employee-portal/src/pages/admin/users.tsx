@@ -9,6 +9,7 @@ import {
   type PortalUser,
   UserRole,
 } from "@workspace/api-client-react";
+import { UserAvatar } from "@/components/user-avatar";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -214,9 +215,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
               {filtered.map((u) => (
                 <div key={u.id} className="flex items-center gap-3 px-6 py-3 hover:bg-muted/40 transition-colors">
                   <div className="relative flex-shrink-0">
-                    <div className="h-9 w-9 rounded-full bg-muted flex items-center justify-center text-sm font-semibold text-muted-foreground select-none">
-                      {u.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()}
-                    </div>
+                    <UserAvatar name={u.name} avatarUrl={u.avatarUrl} size="md" />
                     <span className="absolute -bottom-0.5 -right-0.5">
                       <OnlineDot isOnline={u.isOnline} timeoutMinutes={timeoutMinutes} />
                     </span>
