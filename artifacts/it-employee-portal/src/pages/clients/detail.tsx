@@ -12,6 +12,7 @@ import {
   useGetSession,
 } from "@workspace/api-client-react";
 import { useCanPermission } from "@/hooks/use-can-permission";
+import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -174,6 +175,7 @@ export default function ClientDetail() {
   const archiveClient = useArchiveClient();
   const canArchive = useCanPermission("clients", "delete");
   const [, navigate] = useLocation();
+  const { toast } = useToast();
 
   const role = session?.user.role ?? "";
   const canManage = ["super_admin", "admin", "manager"].includes(role);
@@ -218,8 +220,13 @@ export default function ClientDetail() {
 
   async function handleArchiveClient() {
     if (!confirm(`Archive ${client!.businessName}? They'll no longer appear in active lists.`)) return;
-    await archiveClient.mutateAsync({ id: id! });
-    navigate("/clients");
+    try {
+      await archiveClient.mutateAsync({ id: id! });
+      toast({ title: "Client archived", description: `${client!.businessName} has been archived.` });
+      navigate("/clients");
+    } catch {
+      toast({ title: "Failed to archive", description: "You may not have permission to archive this client.", variant: "destructive" });
+    }
   }
 
   async function handleDeleteContact(contactId: string) {

@@ -7,6 +7,7 @@ import {
   useGetSession,
 } from "@workspace/api-client-react";
 import { useCanPermission } from "@/hooks/use-can-permission";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -149,6 +150,7 @@ export default function Clients() {
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [addOpen, setAddOpen] = useState(false);
 
+  const { toast } = useToast();
   const role = session?.user.role ?? "";
   const canManage = ["super_admin", "admin", "manager"].includes(role);
   const canArchive = useCanPermission("clients", "delete");
@@ -174,8 +176,13 @@ export default function Clients() {
     e.preventDefault();
     e.stopPropagation();
     if (!confirm("Archive this client? They will no longer appear in active lists.")) return;
-    await archive.mutateAsync({ id: clientId });
-    qc.invalidateQueries({ queryKey: ["listClients"] });
+    try {
+      await archive.mutateAsync({ id: clientId });
+      qc.invalidateQueries({ queryKey: ["/api/clients"] });
+      toast({ title: "Client archived", description: "The client has been archived successfully." });
+    } catch {
+      toast({ title: "Failed to archive", description: "You may not have permission to archive this client.", variant: "destructive" });
+    }
   }
 
   return (
