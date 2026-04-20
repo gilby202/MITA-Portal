@@ -26,6 +26,7 @@ import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
 import { getGetSessionQueryKey, useGetBranding, useGetSession, setUnauthorizedHandler } from "@workspace/api-client-react";
+import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import {
@@ -210,7 +211,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <span className="font-bold text-lg text-primary">IT Portal</span>
           </div>
 
-          <div className="flex-1 lg:flex-none"></div>
+          <div className="flex-1 lg:flex-none flex items-center justify-end lg:justify-center">
+            <ActiveTicketBadge />
+          </div>
 
           <div className="flex items-center gap-3">
             <TimeClockWidget />
