@@ -147,15 +147,18 @@ export const GetDashboardResponse = zod.object({
       assignedToId: zod.string().nullish(),
       assignedToName: zod.string().nullish(),
       assignedRole: zod
-        .enum([
-          "super_admin",
-          "admin",
-          "manager",
-          "technician",
-          "dispatcher",
-          "sales",
-          "billing",
-          "read_only",
+        .union([
+          zod.enum([
+            "super_admin",
+            "admin",
+            "manager",
+            "technician",
+            "dispatcher",
+            "sales",
+            "billing",
+            "read_only",
+          ]),
+          zod.null(),
         ])
         .optional(),
       clientId: zod.string().nullish(),
@@ -1213,15 +1216,18 @@ export const ListTasksResponseItem = zod.object({
   assignedToId: zod.string().nullish(),
   assignedToName: zod.string().nullish(),
   assignedRole: zod
-    .enum([
-      "super_admin",
-      "admin",
-      "manager",
-      "technician",
-      "dispatcher",
-      "sales",
-      "billing",
-      "read_only",
+    .union([
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+      zod.null(),
     ])
     .optional(),
   clientId: zod.string().nullish(),
@@ -1248,15 +1254,18 @@ export const CreateTaskBody = zod.object({
   title: zod.string(),
   assignedToId: zod.string().nullish(),
   assignedRole: zod
-    .enum([
-      "super_admin",
-      "admin",
-      "manager",
-      "technician",
-      "dispatcher",
-      "sales",
-      "billing",
-      "read_only",
+    .union([
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+      zod.null(),
     ])
     .optional(),
   clientId: zod.string().nullish(),
@@ -1297,15 +1306,18 @@ export const UpdateTaskResponse = zod.object({
   assignedToId: zod.string().nullish(),
   assignedToName: zod.string().nullish(),
   assignedRole: zod
-    .enum([
-      "super_admin",
-      "admin",
-      "manager",
-      "technician",
-      "dispatcher",
-      "sales",
-      "billing",
-      "read_only",
+    .union([
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+      zod.null(),
     ])
     .optional(),
   clientId: zod.string().nullish(),

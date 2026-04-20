@@ -12,7 +12,7 @@ import type { UserRole } from "./userRole";
 export interface TaskInput {
   title: string;
   assignedToId?: string | null;
-  assignedRole?: UserRole;
+  assignedRole?: UserRole | null;
   clientId?: string | null;
   ticketId?: string | null;
   dueDate: string;

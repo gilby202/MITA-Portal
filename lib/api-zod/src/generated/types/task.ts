@@ -14,7 +14,7 @@ export interface Task {
   title: string;
   assignedToId?: string | null;
   assignedToName?: string | null;
-  assignedRole?: UserRole;
+  assignedRole?: UserRole | null;
   clientId?: string | null;
   clientName?: string | null;
   ticketId?: string | null;

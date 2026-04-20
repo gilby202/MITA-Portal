@@ -170,7 +170,7 @@ function taskRow(row: any) {
     title: row.title,
     assignedToId: row.assigned_to_id ?? null,
     assignedToName: row.assigned_to_name ?? null,
-    assignedRole: row.assigned_role ?? "technician",
+    assignedRole: row.assigned_role ?? null,
     clientId: row.client_id ?? null,
     clientName: row.client_name ?? null,
     ticketId: row.ticket_id ?? null,

@@ -1914,7 +1914,9 @@ components:
         assignedToId: { type: string, nullable: true }
         assignedToName: { type: string, nullable: true }
         assignedRole:
-          $ref: "#/components/schemas/UserRole"
+          oneOf:
+            - $ref: "#/components/schemas/UserRole"
+            - type: "null"
         clientId: { type: string, nullable: true }
         clientName: { type: string, nullable: true }
         ticketId: { type: string, nullable: true }
@@ -1932,7 +1934,9 @@ components:
         title: { type: string }
         assignedToId: { type: string, nullable: true }
         assignedRole:
-          $ref: "#/components/schemas/UserRole"
+          oneOf:
+            - $ref: "#/components/schemas/UserRole"
+            - type: "null"
         clientId: { type: string, nullable: true }
         ticketId: { type: string, nullable: true }
         dueDate: { type: string }
