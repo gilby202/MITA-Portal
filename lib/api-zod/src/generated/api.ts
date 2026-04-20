@@ -309,7 +309,15 @@ export const ListTimeEntriesResponse = zod.array(ListTimeEntriesResponseItem);
  */
 export const ListTicketsQueryParams = zod.object({
   view: zod
-    .enum(["all", "unassigned", "mine", "overdue", "highPriority", "recent"])
+    .enum([
+      "all",
+      "unassigned",
+      "mine",
+      "overdue",
+      "highPriority",
+      "recent",
+      "working",
+    ])
     .optional(),
 });
 

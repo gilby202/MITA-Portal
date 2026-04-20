@@ -16,4 +16,5 @@ export const ListTicketsView = {
   overdue: "overdue",
   highPriority: "highPriority",
   recent: "recent",
+  working: "working",
 } as const;

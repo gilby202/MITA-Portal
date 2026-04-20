@@ -5,13 +5,11 @@ import { Ticket, ArrowRight } from "lucide-react";
 export function ActiveTicketBadge() {
   const [, setLocation] = useLocation();
   const { data: tickets } = useListTickets(
-    { view: "mine" },
-    { query: { refetchInterval: 60_000, staleTime: 30_000 } }
+    { view: "working" },
+    { query: { refetchInterval: 15_000, staleTime: 5_000 } }
   );
 
-  const activeTicket =
-    tickets?.find((t) => t.hasActiveWork) ??
-    tickets?.find((t) => t.status === "In Progress");
+  const activeTicket = tickets?.[0];
   if (!activeTicket) return null;
 
   return (

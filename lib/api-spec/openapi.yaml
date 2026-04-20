@@ -120,7 +120,7 @@ paths:
           in: query
           schema:
             type: string
-            enum: [all, unassigned, mine, overdue, highPriority, recent]
+            enum: [all, unassigned, mine, overdue, highPriority, recent, working]
       responses:
         "200":
           description: Tickets

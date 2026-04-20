@@ -956,6 +956,10 @@ router.get("/tickets", async (req: AuthedRequest, res) => {
   let params: unknown[] = [];
   if (parsed.view === "unassigned") where = "where t.assigned_to_id is null";
   if (parsed.view === "mine") { where = "where t.assigned_to_id = $1"; params = [req.portalUser!.id]; }
+  if (parsed.view === "working") {
+    where = "where exists (select 1 from ticket_work_sessions ws where ws.ticket_id = t.id and ws.user_id = $1 and ws.stopped_at is null)";
+    params = [req.portalUser!.id];
+  }
   if (parsed.view === "overdue") where = "where t.due_date < now() and t.status not in ('Resolved','Closed')";
   if (parsed.view === "highPriority") where = "where t.priority in ('High','Critical')";
   const all = await tickets(where, params);
