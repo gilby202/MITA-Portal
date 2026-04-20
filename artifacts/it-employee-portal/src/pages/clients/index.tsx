@@ -4,6 +4,7 @@ import {
   useListClients,
   useCreateClient,
   useArchiveClient,
+  useDeleteClientPermanently,
   useGetSession,
 } from "@workspace/api-client-react";
 import { useCanPermission } from "@/hooks/use-can-permission";
@@ -44,6 +45,7 @@ import {
   List,
   MoreVertical,
   Archive,
+  Trash2,
   Pencil,
   Ticket,
   Monitor,
@@ -143,6 +145,8 @@ export default function Clients() {
   const { data: session } = useGetSession();
   const { data: clients, isLoading } = useListClients();
   const archive = useArchiveClient();
+  const deletePermanently = useDeleteClientPermanently();
+  const isSuperAdmin = session?.user.role === "super_admin";
   const qc = useQueryClient();
 
   const [search, setSearch] = useState("");
@@ -171,6 +175,24 @@ export default function Clients() {
     }
     return result;
   }, [clients, search, statusFilter]);
+
+  async function handleDeletePermanently(e: React.MouseEvent, clientId: string, businessName: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!confirm(`Permanently delete "${businessName}"?\n\nThis removes the client AND all related tickets, tasks, notes, contacts, and vault items. This cannot be undone.`)) return;
+    const typed = prompt(`Type the client name to confirm:\n\n${businessName}`);
+    if (typed !== businessName) {
+      if (typed !== null) toast({ title: "Name didn't match", description: "Permanent delete cancelled.", variant: "destructive" });
+      return;
+    }
+    try {
+      await deletePermanently.mutateAsync({ id: clientId });
+      qc.invalidateQueries({ queryKey: ["listClients"] });
+      toast({ title: "Client deleted", description: `${businessName} was permanently removed.` });
+    } catch {
+      toast({ title: "Failed to delete", description: "Only super admins can permanently delete clients.", variant: "destructive" });
+    }
+  }
 
   async function handleArchive(e: React.MouseEvent, clientId: string) {
     e.preventDefault();
@@ -370,6 +392,14 @@ export default function Clients() {
                           <DropdownMenuItem className="text-red-600" onClick={(e) => handleArchive(e, client.id)}>
                             <Archive className="mr-2 h-4 w-4" /> Archive
                           </DropdownMenuItem>
+                          {isSuperAdmin && (
+                            <DropdownMenuItem
+                              className="text-red-700 focus:bg-red-50 focus:text-red-700 dark:focus:bg-red-950"
+                              onClick={(e) => handleDeletePermanently(e, client.id, client.businessName)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" /> Delete permanently
+                            </DropdownMenuItem>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}

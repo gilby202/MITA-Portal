@@ -381,6 +381,16 @@ paths:
       responses:
         "204":
           description: Archived
+  /clients/{id}/permanent:
+    delete:
+      operationId: deleteClientPermanently
+      tags: [portal]
+      summary: Permanently delete a client and all related records (super_admin only)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /clients/{id}/contacts:
     get:
       operationId: listClientContacts

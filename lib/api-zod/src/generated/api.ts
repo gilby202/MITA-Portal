@@ -965,6 +965,13 @@ export const ArchiveClientParams = zod.object({
 });
 
 /**
+ * @summary Permanently delete a client and all related records (super_admin only)
+ */
+export const DeleteClientPermanentlyParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
  * @summary List client contacts
  */
 export const ListClientContactsParams = zod.object({

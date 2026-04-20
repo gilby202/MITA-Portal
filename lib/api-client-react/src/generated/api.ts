@@ -2115,6 +2115,90 @@ export const useArchiveClient = <
 };
 
 /**
+ * @summary Permanently delete a client and all related records (super_admin only)
+ */
+export const getDeleteClientPermanentlyUrl = (id: string) => {
+  return `/api/clients/${id}/permanent`;
+};
+
+export const deleteClientPermanently = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteClientPermanentlyUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteClientPermanentlyMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteClientPermanently>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteClientPermanently>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteClientPermanently"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteClientPermanently>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteClientPermanently(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteClientPermanentlyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteClientPermanently>>
+>;
+
+export type DeleteClientPermanentlyMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Permanently delete a client and all related records (super_admin only)
+ */
+export const useDeleteClientPermanently = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteClientPermanently>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteClientPermanently>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteClientPermanentlyMutationOptions(options));
+};
+
+/**
  * @summary List client contacts
  */
 export const getListClientContactsUrl = (id: string) => {

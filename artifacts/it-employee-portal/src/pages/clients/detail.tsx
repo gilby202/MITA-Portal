@@ -4,6 +4,7 @@ import {
   useGetClient,
   useUpdateClient,
   useArchiveClient,
+  useDeleteClientPermanently,
   useListClientContacts,
   useCreateClientContact,
   useUpdateClientContact,
@@ -173,6 +174,7 @@ export default function ClientDetail() {
   const qc = useQueryClient();
 
   const archiveClient = useArchiveClient();
+  const deleteClientPermanently = useDeleteClientPermanently();
   const canArchive = useCanPermission("clients", "delete");
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -226,6 +228,24 @@ export default function ClientDetail() {
       navigate("/clients");
     } catch {
       toast({ title: "Failed to archive", description: "You may not have permission to archive this client.", variant: "destructive" });
+    }
+  }
+
+  async function handleDeleteClientPermanently() {
+    const name = client!.businessName;
+    const first = confirm(`Permanently delete "${name}"?\n\nThis will remove the client AND all related tickets, tasks, notes, contacts, and vault items. This cannot be undone.`);
+    if (!first) return;
+    const typed = prompt(`Type the client name to confirm permanent deletion:\n\n${name}`);
+    if (typed !== name) {
+      if (typed !== null) toast({ title: "Name didn't match", description: "Permanent delete cancelled.", variant: "destructive" });
+      return;
+    }
+    try {
+      await deleteClientPermanently.mutateAsync({ id: id! });
+      toast({ title: "Client deleted", description: `${name} and all related records were permanently removed.` });
+      navigate("/clients");
+    } catch {
+      toast({ title: "Failed to delete", description: "Only super admins can permanently delete clients.", variant: "destructive" });
     }
   }
 
@@ -303,6 +323,16 @@ export default function ClientDetail() {
                       disabled={archiveClient.isPending}
                     >
                       <Archive className="mr-1 h-4 w-4" /> Archive
+                    </Button>
+                  )}
+                  {role === "super_admin" && (
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={handleDeleteClientPermanently}
+                      disabled={deleteClientPermanently.isPending}
+                    >
+                      <Trash2 className="mr-1 h-4 w-4" /> Delete permanently
                     </Button>
                   )}
                   {canManage && (

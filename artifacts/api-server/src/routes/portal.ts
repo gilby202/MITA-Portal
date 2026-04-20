@@ -1219,6 +1219,39 @@ router.delete("/clients/:id", async (req: AuthedRequest, res) => {
   res.status(204).end();
 });
 
+router.delete("/clients/:id/permanent", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  if (user.role !== "super_admin") {
+    res.status(403).json({ message: "Only super admins can permanently delete clients." });
+    return;
+  }
+  const params = api.DeleteClientPermanentlyParams.parse(req.params);
+  const existing = await pool.query("select id, business_name from clients where id = $1", [params.id]);
+  if (existing.rows.length === 0) { res.status(404).json({ message: "Client not found" }); return; }
+  const businessName = existing.rows[0].business_name;
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("delete from ticket_comments where ticket_id in (select id from tickets where client_id = $1)", [params.id]);
+    await client.query("delete from ticket_work_sessions where ticket_id in (select id from tickets where client_id = $1)", [params.id]);
+    await client.query("delete from tasks where ticket_id in (select id from tickets where client_id = $1)", [params.id]);
+    await client.query("delete from tasks where client_id = $1", [params.id]);
+    await client.query("delete from tickets where client_id = $1", [params.id]);
+    await client.query("delete from vault_items where client_id = $1", [params.id]);
+    await client.query("delete from client_notes where client_id = $1", [params.id]);
+    await client.query("delete from recurring_rules where client_id = $1", [params.id]);
+    await client.query("delete from clients where id = $1", [params.id]);
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
+  await audit(user.id, "client_delete_permanent", "client", params.id, `${user.name} permanently deleted client "${businessName}"`);
+  res.status(204).end();
+});
+
 router.get("/clients/:id/contacts", async (req: AuthedRequest, res) => {
   const params = api.ListClientContactsParams.parse(req.params);
   const result = await pool.query("select * from client_contacts where client_id = $1 order by is_primary desc, created_at asc", [params.id]);
