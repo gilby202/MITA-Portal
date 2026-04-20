@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { UserAvatar } from "@/components/user-avatar";
 
 type TaskView = "mineToday" | "overdue" | "all" | "recurring";
 
@@ -414,6 +415,7 @@ export default function Tasks() {
   const currentRole = session?.user?.role;
   const permissions = session?.permissions ?? [];
   const hasPerm = (p: string) => permissions.includes("*") || permissions.includes(p);
+  const canCreateTasks = hasPerm("manage_tasks");
   const canManage = hasPerm("manage_tasks") || hasPerm("manage_team");
 
   const apiView = view === "recurring" ? "all" : view;
@@ -471,8 +473,9 @@ export default function Tasks() {
         predicate: q => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/tasks"),
       });
       toast({ title: "Task completed" });
-    } catch (err: any) {
-      toast({ title: "Could not complete task", description: err?.message, variant: "destructive" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: "Could not complete task", description: msg, variant: "destructive" });
     }
   }
 
@@ -480,7 +483,7 @@ export default function Tasks() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight">Tasks</h1>
-        {canManage && (
+        {canCreateTasks && (
           <Button onClick={() => setNewOpen(true)}>
             <Plus className="mr-2 h-4 w-4" /> New Task
           </Button>
@@ -577,7 +580,10 @@ export default function Tasks() {
                           </span>
                           <span>·</span>
                           {t.assignedToName ? (
-                            <span className="text-gray-700 dark:text-gray-300">{t.assignedToName}</span>
+                            <span className="inline-flex items-center gap-1.5 text-gray-700 dark:text-gray-300">
+                              <UserAvatar name={t.assignedToName} size="xs" />
+                              {t.assignedToName}
+                            </span>
                           ) : t.assignedRole ? (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300">{ROLE_LABELS[t.assignedRole] ?? t.assignedRole}</span>
                           ) : (
