@@ -960,6 +960,17 @@ router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
 router.post("/tickets/:id/work/start", async (req: AuthedRequest, res) => {
   const { id: ticketId } = api.StartTicketWorkParams.parse(req.params);
   const userId = req.portalUser!.id;
+
+  // Require the user to be clocked in before logging work on a ticket
+  const clockEntry = await pool.query(
+    "select id from time_entries where user_id = $1 and clock_out_at is null limit 1",
+    [userId],
+  );
+  if (!clockEntry.rows[0]) {
+    res.status(400).json({ message: "You must be clocked in before starting work on a ticket." });
+    return;
+  }
+
   const existing = await pool.query("select id from ticket_work_sessions where ticket_id = $1 and user_id = $2 and stopped_at is null", [ticketId, userId]);
   if (existing.rows[0]) {
     const r = await pool.query("select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.id = $1", [existing.rows[0].id]);

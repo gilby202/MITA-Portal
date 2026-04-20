@@ -2,12 +2,13 @@ import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "wouter";
 import {
   useGetTicket, useUpdateTicket, useAddTicketComment, useStartTicketWork, useStopTicketWork, useListTicketWork,
-  useGetSession, customFetch,
+  useGetSession, useGetTimeClockStatus, customFetch,
 } from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -82,6 +83,9 @@ export default function TicketDetail() {
   const [workingTimer, setWorkingTimer] = useState(false);
   const [stopNotes, setStopNotes] = useState("");
   const [showStopModal, setShowStopModal] = useState(false);
+
+  const { data: clockStatus } = useGetTimeClockStatus();
+  const isClockedIn = Boolean(clockStatus?.isClockedIn);
 
   const { data: employees } = useQuery<{ id: string; name: string; role: string }[]>({
     queryKey: ["employees"],
@@ -211,9 +215,26 @@ export default function TicketDetail() {
                 </Button>
               </div>
             ) : (
-              <Button size="sm" onClick={handleToggleWork} disabled={workingTimer || ticket.status === "Closed"}>
-                <Timer className="mr-1.5 h-4 w-4" /> Start Timer
-              </Button>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span>
+                      <Button
+                        size="sm"
+                        onClick={handleToggleWork}
+                        disabled={workingTimer || ticket.status === "Closed" || !isClockedIn}
+                      >
+                        <Timer className="mr-1.5 h-4 w-4" /> Start Timer
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  {!isClockedIn && (
+                    <TooltipContent>
+                      <p>You must clock in before logging work on a ticket</p>
+                    </TooltipContent>
+                  )}
+                </Tooltip>
+              </TooltipProvider>
             )}
             {activeSession && activeSession.userId !== userId && (
               <p className="text-xs text-amber-600 dark:text-amber-400">
