@@ -469,7 +469,7 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
 
   req.portalUser = user;
   req.permissions = rolePermissions[user.role] ?? [];
-  pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]).catch(() => {});
+  await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
   next();
 }
 
@@ -1721,7 +1721,12 @@ router.get("/presence", async (_req, res) => {
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
     lastActivityAt: r.last_activity_at ? new Date(r.last_activity_at).toISOString() : null,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
-    isOnline: r.last_seen_at ? (now - new Date(r.last_seen_at).getTime()) < ONLINE_WINDOW_MS : false,
+    isOnline: (() => {
+      const seen = r.last_seen_at ? new Date(r.last_seen_at).getTime() : 0;
+      const login = r.last_login_at ? new Date(r.last_login_at).getTime() : 0;
+      const lastActive = Math.max(seen, login);
+      return lastActive > 0 ? (now - lastActive) < ONLINE_WINDOW_MS : false;
+    })(),
   })));
 });
 
