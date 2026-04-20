@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ClientStatus } from "./clientStatus";
 
 export interface Client {
   id: string;
@@ -13,9 +14,16 @@ export interface Client {
   phone: string;
   email: string;
   address: string;
+  website: string;
+  industry: string;
+  status: ClientStatus;
+  assignedManagerId?: string | null;
+  accountManager: string;
   tags: string[];
   slaLevelId?: string | null;
   slaLevelName?: string | null;
   openTickets: number;
   deviceCount: number;
+  createdAt: string;
+  updatedAt: string;
 }

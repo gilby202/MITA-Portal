@@ -1,33 +1,593 @@
+import { useState } from "react";
 import { useParams, Link } from "wouter";
-import { useGetClient } from "@workspace/api-client-react";
+import {
+  useGetClient,
+  useUpdateClient,
+  useListClientContacts,
+  useCreateClientContact,
+  useUpdateClientContact,
+  useDeleteClientContact,
+  useCreateClientNote,
+  useGetSession,
+} from "@workspace/api-client-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  ArrowLeft,
+  Building2,
+  Phone,
+  Mail,
+  MapPin,
+  Globe,
+  Pencil,
+  Save,
+  X,
+  Plus,
+  Trash2,
+  Star,
+  Users,
+  MessageSquare,
+  Ticket,
+  User,
+  CheckCircle2,
+  Clock,
+} from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+
+const STATUS_COLORS: Record<string, string> = {
+  active: "bg-green-100 text-green-700 border-green-200",
+  inactive: "bg-yellow-100 text-yellow-700 border-yellow-200",
+  archived: "bg-gray-100 text-gray-500 border-gray-200",
+};
+
+const TICKET_STATUS_COLORS: Record<string, string> = {
+  Open: "bg-blue-100 text-blue-700",
+  "In Progress": "bg-purple-100 text-purple-700",
+  "Waiting on Client": "bg-orange-100 text-orange-700",
+  Resolved: "bg-green-100 text-green-700",
+  Closed: "bg-gray-100 text-gray-600",
+};
+
+function ContactDialog({
+  open,
+  clientId,
+  contact,
+  onClose,
+}: {
+  open: boolean;
+  clientId: string;
+  contact?: { id: string; name: string; title: string; phone: string; email: string; isPrimary: boolean; notes: string };
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const create = useCreateClientContact();
+  const update = useUpdateClientContact();
+  const [form, setForm] = useState({
+    name: contact?.name ?? "",
+    title: contact?.title ?? "",
+    phone: contact?.phone ?? "",
+    email: contact?.email ?? "",
+    isPrimary: contact?.isPrimary ?? false,
+    notes: contact?.notes ?? "",
+  });
+
+  function handleChange(k: string, v: string | boolean) {
+    setForm((f) => ({ ...f, [k]: v }));
+  }
+
+  async function handleSubmit() {
+    if (!form.name) return;
+    if (contact) {
+      await update.mutateAsync({ id: clientId, contactId: contact.id, data: form });
+    } else {
+      await create.mutateAsync({ id: clientId, data: form });
+    }
+    qc.invalidateQueries({ queryKey: ["listClientContacts", clientId] });
+    qc.invalidateQueries({ queryKey: ["getClient", clientId] });
+    onClose();
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{contact ? "Edit Contact" : "Add Contact"}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3 py-2">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2 space-y-1">
+              <Label>Full Name *</Label>
+              <Input value={form.name} onChange={(e) => handleChange("name", e.target.value)} placeholder="Jane Smith" />
+            </div>
+            <div className="space-y-1">
+              <Label>Title</Label>
+              <Input value={form.title} onChange={(e) => handleChange("title", e.target.value)} placeholder="IT Director" />
+            </div>
+            <div className="space-y-1">
+              <Label>Phone</Label>
+              <Input value={form.phone} onChange={(e) => handleChange("phone", e.target.value)} placeholder="(555) 123-4567" />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label>Email</Label>
+              <Input value={form.email} onChange={(e) => handleChange("email", e.target.value)} type="email" placeholder="jane@company.com" />
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label>Notes</Label>
+              <Textarea value={form.notes} onChange={(e) => handleChange("notes", e.target.value)} rows={2} placeholder="Additional notes..." />
+            </div>
+            <div className="col-span-2 flex items-center gap-2">
+              <input
+                type="checkbox"
+                id="isPrimary"
+                checked={form.isPrimary}
+                onChange={(e) => handleChange("isPrimary", e.target.checked)}
+                className="rounded"
+              />
+              <Label htmlFor="isPrimary">Set as primary contact</Label>
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={handleSubmit} disabled={create.isPending || update.isPending}>
+            {contact ? "Save Changes" : "Add Contact"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function ClientDetail() {
   const { id } = useParams<{ id: string }>();
+  const { data: session } = useGetSession();
   const { data: client, isLoading } = useGetClient(id || "");
+  const { data: contacts } = useListClientContacts(id || "");
+  const deleteContact = useDeleteClientContact();
+  const addNote = useCreateClientNote();
+  const updateClient = useUpdateClient();
+  const qc = useQueryClient();
 
-  if (isLoading) return <div className="p-8"><Skeleton className="h-64 w-full" /></div>;
-  if (!client) return <div>Client not found</div>;
+  const role = session?.user.role ?? "";
+  const canManage = ["super_admin", "admin", "manager"].includes(role);
+
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState<Record<string, string>>({});
+  const [contactDialog, setContactDialog] = useState<{ open: boolean; contact?: any }>({ open: false });
+  const [noteText, setNoteText] = useState("");
+  const [noteVis, setNoteVis] = useState("general_internal");
+  const [addingNote, setAddingNote] = useState(false);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4 max-w-5xl mx-auto p-4">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+  if (!client) return <div className="p-8 text-muted-foreground">Client not found</div>;
+
+  function startEdit() {
+    setEditForm({
+      businessName: client!.businessName,
+      mainContact: client!.mainContact,
+      phone: client!.phone,
+      email: client!.email,
+      address: client!.address,
+      website: client!.website ?? "",
+      industry: client!.industry ?? "",
+      accountManager: client!.accountManager ?? "",
+      status: client!.status,
+    });
+    setEditMode(true);
+  }
+
+  async function saveEdit() {
+    await updateClient.mutateAsync({ id: id!, data: editForm });
+    qc.invalidateQueries({ queryKey: ["getClient", id] });
+    setEditMode(false);
+  }
+
+  async function handleDeleteContact(contactId: string) {
+    if (!confirm("Delete this contact?")) return;
+    await deleteContact.mutateAsync({ id: id!, contactId });
+    qc.invalidateQueries({ queryKey: ["listClientContacts", id] });
+    qc.invalidateQueries({ queryKey: ["getClient", id] });
+  }
+
+  async function handleAddNote() {
+    if (!noteText.trim()) return;
+    setAddingNote(true);
+    await addNote.mutateAsync({ id: id!, data: { body: noteText, visibility: noteVis as any } });
+    qc.invalidateQueries({ queryKey: ["getClient", id] });
+    setNoteText("");
+    setAddingNote(false);
+  }
+
+  const displayContacts = contacts ?? client.contacts ?? [];
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
       <div>
-        <Link href="/clients" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 mb-4">
-          <ArrowLeft className="mr-1 h-4 w-4" /> Back to clients
+        <Link href="/clients" className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-4 gap-1">
+          <ArrowLeft className="h-4 w-4" /> Back to Clients
         </Link>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-              {client.businessName}
-            </h1>
-            <p className="text-sm text-gray-500">{client.mainContact} • {client.phone}</p>
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-14 h-14 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
+              <Building2 className="h-7 w-7" />
+            </div>
+            <div>
+              {editMode ? (
+                <Input
+                  value={editForm.businessName ?? ""}
+                  onChange={(e) => setEditForm((f) => ({ ...f, businessName: e.target.value }))}
+                  className="text-2xl font-bold h-auto text-2xl mb-1"
+                />
+              ) : (
+                <h1 className="text-2xl font-bold tracking-tight">{client.businessName}</h1>
+              )}
+              <div className="flex items-center gap-2 mt-1 flex-wrap">
+                <Badge className={`text-xs capitalize border ${STATUS_COLORS[client.status] ?? ""}`}>
+                  {client.status}
+                </Badge>
+                {client.industry && (
+                  <span className="text-sm text-muted-foreground">{client.industry}</span>
+                )}
+                {client.slaLevelName && (
+                  <Badge variant="outline" className="text-xs">SLA: {client.slaLevelName}</Badge>
+                )}
+              </div>
+            </div>
           </div>
+          {canManage && (
+            <div className="flex gap-2">
+              {editMode ? (
+                <>
+                  <Button size="sm" variant="outline" onClick={() => setEditMode(false)}>
+                    <X className="mr-1 h-4 w-4" /> Cancel
+                  </Button>
+                  <Button size="sm" onClick={saveEdit} disabled={updateClient.isPending}>
+                    <Save className="mr-1 h-4 w-4" /> Save
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" variant="outline" onClick={startEdit}>
+                  <Pencil className="mr-1 h-4 w-4" /> Edit
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
-      <div className="bg-white dark:bg-gray-950 p-6 rounded-xl border border-gray-200">
-        Placeholder for client details, vault, notes, devices.
-      </div>
+
+      <Tabs defaultValue="overview" className="space-y-4">
+        <TabsList className="bg-white dark:bg-gray-950 border">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="contacts">
+            Contacts
+            {displayContacts.length > 0 && (
+              <span className="ml-1.5 text-xs bg-primary/10 text-primary rounded-full px-1.5 py-0.5">
+                {displayContacts.length}
+              </span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="notes">
+            Notes
+            {client.notes?.length > 0 && (
+              <span className="ml-1.5 text-xs bg-primary/10 text-primary rounded-full px-1.5 py-0.5">
+                {client.notes.length}
+              </span>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="tickets">
+            Tickets
+            {client.openTickets > 0 && (
+              <span className="ml-1.5 text-xs bg-blue-100 text-blue-700 rounded-full px-1.5 py-0.5">
+                {client.openTickets}
+              </span>
+            )}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Contact Information</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <InfoRow icon={<User className="h-4 w-4" />} label="Primary Contact">
+                  {editMode ? (
+                    <Input value={editForm.mainContact ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, mainContact: e.target.value }))} className="h-7 text-sm" />
+                  ) : client.mainContact}
+                </InfoRow>
+                <InfoRow icon={<Phone className="h-4 w-4" />} label="Phone">
+                  {editMode ? (
+                    <Input value={editForm.phone ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, phone: e.target.value }))} className="h-7 text-sm" />
+                  ) : client.phone}
+                </InfoRow>
+                <InfoRow icon={<Mail className="h-4 w-4" />} label="Email">
+                  {editMode ? (
+                    <Input value={editForm.email ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} className="h-7 text-sm" />
+                  ) : (
+                    <a href={`mailto:${client.email}`} className="text-primary hover:underline">{client.email}</a>
+                  )}
+                </InfoRow>
+                <InfoRow icon={<MapPin className="h-4 w-4" />} label="Address">
+                  {editMode ? (
+                    <Input value={editForm.address ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, address: e.target.value }))} className="h-7 text-sm" />
+                  ) : client.address}
+                </InfoRow>
+                {(editMode || client.website) && (
+                  <InfoRow icon={<Globe className="h-4 w-4" />} label="Website">
+                    {editMode ? (
+                      <Input value={editForm.website ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, website: e.target.value }))} className="h-7 text-sm" placeholder="https://" />
+                    ) : (
+                      <a href={client.website} target="_blank" rel="noreferrer" className="text-primary hover:underline truncate">
+                        {client.website?.replace(/^https?:\/\//, "")}
+                      </a>
+                    )}
+                  </InfoRow>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">Account Details</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <InfoRow label="Industry">
+                  {editMode ? (
+                    <Input value={editForm.industry ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, industry: e.target.value }))} className="h-7 text-sm" />
+                  ) : client.industry || <span className="text-muted-foreground">—</span>}
+                </InfoRow>
+                <InfoRow label="Account Manager">
+                  {editMode ? (
+                    <Input value={editForm.accountManager ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, accountManager: e.target.value }))} className="h-7 text-sm" />
+                  ) : client.accountManager || <span className="text-muted-foreground">—</span>}
+                </InfoRow>
+                {editMode && (
+                  <InfoRow label="Status">
+                    <Select value={editForm.status ?? client.status} onValueChange={(v) => setEditForm((f) => ({ ...f, status: v }))}>
+                      <SelectTrigger className="h-7 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="active">Active</SelectItem>
+                        <SelectItem value="inactive">Inactive</SelectItem>
+                        <SelectItem value="archived">Archived</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </InfoRow>
+                )}
+                <InfoRow label="SLA Level">
+                  {client.slaLevelName || <span className="text-muted-foreground">None</span>}
+                </InfoRow>
+                <InfoRow label="Tags">
+                  {client.tags?.length > 0
+                    ? <div className="flex flex-wrap gap-1">{client.tags.map((t) => <Badge key={t} variant="secondary" className="text-xs">{t}</Badge>)}</div>
+                    : <span className="text-muted-foreground">—</span>}
+                </InfoRow>
+                <InfoRow label="Open Tickets">
+                  <span className="font-medium text-blue-600">{client.openTickets}</span>
+                </InfoRow>
+                <InfoRow label="Devices">
+                  <span className="font-medium">{client.deviceCount}</span>
+                </InfoRow>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="contacts" className="space-y-4">
+          <div className="flex justify-between items-center">
+            <p className="text-sm text-muted-foreground">{displayContacts.length} contact{displayContacts.length !== 1 ? "s" : ""}</p>
+            {canManage && (
+              <Button size="sm" onClick={() => setContactDialog({ open: true })}>
+                <Plus className="mr-1.5 h-4 w-4" /> Add Contact
+              </Button>
+            )}
+          </div>
+          {displayContacts.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <Users className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No contacts yet</p>
+              {canManage && <p className="text-sm">Add the first contact for this client</p>}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {displayContacts.map((c: any) => (
+                <Card key={c.id} className="relative group">
+                  <CardContent className="p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-primary shrink-0 text-sm font-semibold">
+                          {c.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-medium text-sm">{c.name}</p>
+                            {c.isPrimary && <Star className="h-3.5 w-3.5 text-yellow-500 fill-yellow-500" />}
+                          </div>
+                          {c.title && <p className="text-xs text-muted-foreground">{c.title}</p>}
+                        </div>
+                      </div>
+                      {canManage && (
+                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button
+                            className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800"
+                            onClick={() => setContactDialog({ open: true, contact: c })}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            className="p-1 rounded hover:bg-red-50 text-red-600"
+                            onClick={() => handleDeleteContact(c.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+                      {c.phone && (
+                        <div className="flex items-center gap-1.5">
+                          <Phone className="h-3 w-3" />
+                          <span>{c.phone}</span>
+                        </div>
+                      )}
+                      {c.email && (
+                        <div className="flex items-center gap-1.5">
+                          <Mail className="h-3 w-3" />
+                          <a href={`mailto:${c.email}`} className="hover:text-foreground">{c.email}</a>
+                        </div>
+                      )}
+                      {c.notes && <p className="mt-1 text-xs text-muted-foreground italic">{c.notes}</p>}
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="notes" className="space-y-4">
+          {canManage && (
+            <Card>
+              <CardContent className="p-4 space-y-3">
+                <Textarea
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder="Add a note..."
+                  rows={3}
+                />
+                <div className="flex items-center justify-between">
+                  <Select value={noteVis} onValueChange={setNoteVis}>
+                    <SelectTrigger className="h-8 w-48 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general_internal">General Internal</SelectItem>
+                      <SelectItem value="management_only">Management Only</SelectItem>
+                      <SelectItem value="sales_only">Sales Only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button size="sm" onClick={handleAddNote} disabled={!noteText.trim() || addingNote}>
+                    <Plus className="mr-1.5 h-3.5 w-3.5" /> Add Note
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+          {!client.notes?.length ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <MessageSquare className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No notes yet</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {client.notes.map((note: any) => (
+                <Card key={note.id}>
+                  <CardContent className="p-4">
+                    <p className="text-sm whitespace-pre-wrap">{note.body}</p>
+                    <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                      <span>{note.createdByName}</span>
+                      <span>·</span>
+                      <Badge variant="outline" className="text-xs capitalize">{note.visibility.replace(/_/g, " ")}</Badge>
+                      <span>·</span>
+                      <span>{new Date(note.updatedAt).toLocaleDateString()}</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="tickets" className="space-y-3">
+          {!client.tickets?.length ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <Ticket className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">No tickets</p>
+            </div>
+          ) : (
+            <div className="bg-white dark:bg-gray-950 rounded-xl border divide-y">
+              {client.tickets.map((t: any) => (
+                <div key={t.id} className="px-5 py-4 flex items-start gap-4">
+                  <div className="mt-0.5 shrink-0">
+                    {["Resolved", "Closed"].includes(t.status) ? (
+                      <CheckCircle2 className="h-5 w-5 text-green-500" />
+                    ) : (
+                      <Clock className="h-5 w-5 text-blue-500" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="font-medium text-sm">{t.subject}</p>
+                      <Badge className={`text-xs shrink-0 ${TICKET_STATUS_COLORS[t.status] ?? "bg-gray-100 text-gray-600"}`}>
+                        {t.status}
+                      </Badge>
+                    </div>
+                    <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
+                      <span>#{t.id.slice(-6)}</span>
+                      {t.priority && <span className="capitalize">{t.priority} priority</span>}
+                      {t.assigneeName && <span>Assigned to {t.assigneeName}</span>}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+
+      <ContactDialog
+        open={contactDialog.open}
+        clientId={id!}
+        contact={contactDialog.contact}
+        onClose={() => setContactDialog({ open: false })}
+      />
+    </div>
+  );
+}
+
+function InfoRow({
+  icon,
+  label,
+  children,
+}: {
+  icon?: React.ReactNode;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-3 text-sm">
+      {icon && <span className="text-muted-foreground mt-0.5 shrink-0">{icon}</span>}
+      <span className="text-muted-foreground w-28 shrink-0">{label}</span>
+      <span className="flex-1 min-w-0 font-medium text-foreground">{children}</span>
     </div>
   );
 }

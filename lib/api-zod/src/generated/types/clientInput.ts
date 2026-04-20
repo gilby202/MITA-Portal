@@ -12,6 +12,10 @@ export interface ClientInput {
   phone: string;
   email: string;
   address: string;
+  website?: string;
+  industry?: string;
+  accountManager?: string;
+  assignedManagerId?: string | null;
   tags?: string[];
   slaLevelId?: string | null;
 }

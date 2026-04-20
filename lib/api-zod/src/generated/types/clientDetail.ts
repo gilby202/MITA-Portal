@@ -6,13 +6,14 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Client } from "./client";
+import type { ClientContact } from "./clientContact";
 import type { ClientNote } from "./clientNote";
 import type { Ticket } from "./ticket";
 
 export type ClientDetail = Client & {
   locations: string[];
-  contacts: string[];
   devices: string[];
+  contacts: ClientContact[];
   notes: ClientNote[];
   tickets: Ticket[];
 };

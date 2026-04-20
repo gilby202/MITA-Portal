@@ -5,8 +5,9 @@ import { SchedulesCard } from "./schedules";
 import { AdminTimesheetsCard } from "./timesheets";
 import { UsersCard } from "./users";
 import SlaLevelsAdmin from "./sla-levels";
+import PermissionsAdmin from "./permissions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -77,6 +78,10 @@ export default function Admin() {
               <Zap className="h-4 w-4 mr-2" />
               Tickets
             </TabsTrigger>
+            <TabsTrigger value="permissions">
+              <LockKeyhole className="h-4 w-4 mr-2" />
+              Permissions
+            </TabsTrigger>
             <TabsTrigger value="system">
               <Settings className="h-4 w-4 mr-2" />
               System
@@ -119,6 +124,10 @@ export default function Admin() {
 
           <TabsContent value="tickets" className="space-y-6 mt-4">
             <SlaLevelsAdmin />
+          </TabsContent>
+
+          <TabsContent value="permissions" className="mt-4">
+            <PermissionsAdmin />
           </TabsContent>
 
           <TabsContent value="system" className="space-y-6 mt-4">

@@ -1,0 +1,208 @@
+1. Clients Tab
+- Add a main "Clients" tab in the portal navigation.
+- This page should show all client records in a clean, searchable, filterable layout.
+- Each client record should have:
+  - Client name
+  - Company name
+  - Main contact
+  - Phone number
+  - Email
+  - Address
+  - Account status
+  - Assigned manager or technician
+  - Notes
+  - Tags or categories
+  - Date created
+  - Last updated
+- Allow list view and card view if possible.
+- Add search, sorting, and filtering by:
+  - company name
+  - account status
+  - assigned employee
+  - tags
+  - recently updated
+
+2. Client Details Page
+- When a user clicks a client, open a full client profile page.
+- The client detail page should support sections for:
+  - Overview
+  - Contacts
+  - Notes
+  - Documents
+  - Tickets
+  - Assets
+  - Password / credential vault placeholder
+  - Activity history
+- Make the layout professional and easy to expand later.
+
+3. Add Client Permissions
+- Not all users should be allowed to add clients.
+- Only users or roles with permission should see:
+  - Add Client button
+  - Edit Client button
+  - Delete Client button
+- Hide actions from users without permission, not just disable them.
+- Enforce permissions both in the UI and backend API.
+
+4. Admin Permission System
+- Build a Permissions Management area in the Admin Portal.
+- Allow Super Admin and Admin to control permissions:
+  - by role
+  - by individual user
+- User-level permissions should be able to override role defaults.
+- Permissions should be editable from the admin portal without code changes.
+
+5. Global Feature Permissions
+- Expand this permission system to all platform features, not just Clients.
+- Build a scalable permission model that can be used across:
+  - Clients
+  - Tickets
+  - Time Clock
+  - Documents
+  - Asset Tracking
+  - Announcements
+  - SOP Library
+  - Billing
+  - Schedule
+  - Reports
+  - Admin Portal
+- Allow each feature to be toggled on or off:
+  - per role
+  - per user
+
+6. Permission Types
+For each feature, support permission actions like:
+- View
+- Add
+- Edit
+- Delete
+- Assign
+- Export
+- Approve
+- Manage Settings
+
+For Clients specifically, support:
+- View clients
+- Add clients
+- Edit clients
+- Delete clients
+- View client notes
+- Add client notes
+- View client documents
+- Upload client documents
+- View client assets
+- Manage client assets
+- View client tickets
+- Create client tickets
+
+7. Roles and User Overrides
+- Role permissions should act as the default baseline.
+- Admin portal must allow assigning permissions by role first.
+- Then allow overriding permissions for an individual user.
+- Example:
+  - Technician role can view clients but not add them
+  - One specific technician can be granted add-client permission individually
+- Make this easy to understand in the UI.
+
+8. Admin Portal UI for Permissions
+- Create a permissions matrix or management screen in the admin portal.
+- Admin should be able to:
+  - select a role
+  - see all features
+  - toggle each permission on/off
+- Also allow:
+  - selecting an individual user
+  - seeing inherited role permissions
+  - overriding selected permissions for that user
+- Clearly label:
+  - inherited from role
+  - user override
+  - enabled
+  - disabled
+
+9. Feature Toggles Platform-Wide
+- Build the permission system in a reusable way so every feature in the app can be turned on or off:
+  - for all roles
+  - for specific roles
+  - for individual users
+- If a feature is disabled:
+  - hide it from navigation
+  - block direct access by URL
+  - block API access
+- This should work for current features and future features.
+
+10. Client Data Management
+- Allow permitted users to:
+  - create client records
+  - edit client records
+  - archive clients
+  - assign internal staff to clients
+  - add internal notes
+- Prefer soft delete or archive rather than permanent delete.
+- Track who created and last edited each client.
+
+11. Audit Logging
+- Log all client-related actions:
+  - created client
+  - edited client
+  - archived client
+  - permission changed
+- Each log entry should store:
+  - user
+  - action
+  - target record
+  - timestamp
+  - old value and new value where applicable
+
+12. Database Design
+Create scalable database structure for:
+- users
+- roles
+- permissions
+- role_permissions
+- user_permission_overrides
+- features
+- clients
+- client_contacts
+- client_notes
+- client_documents
+- audit_logs
+
+Make the permissions system normalized and reusable.
+
+13. Backend Logic
+- Build backend middleware or permission guards that check:
+  - logged-in user
+  - assigned role
+  - any user-specific overrides
+  - whether feature is enabled
+  - whether requested action is allowed
+- Apply this everywhere consistently.
+
+14. Frontend Behavior
+- Navigation should only show tabs the user can access.
+- Buttons and actions should only appear if permitted.
+- Client list and client detail pages should render based on permissions.
+- Use clear messaging for restricted access if someone somehow reaches a blocked page.
+
+15. Admin Experience
+- Make the permissions editor simple and clean.
+- Super Admin should have full access and be able to manage all permissions.
+- Admin can manage permissions only if allowed by Super Admin settings.
+- Include sample roles:
+  - Super Admin
+  - Admin
+  - Manager
+  - Technician
+  - Dispatcher
+  - Sales
+  - Billing
+  - Read Only
+
+16. Build Notes
+- Make this production-ready and scalable.
+- Use reusable permission logic across the entire app.
+- Build the Clients tab as a polished internal CRM-style section.
+- Include sample data for clients, users, roles, and permissions.
+- Use clean component structure and clean backend architecture.
+- Keep it easy to expand later with client portals, billing, and ticket integrations.

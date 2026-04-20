@@ -33,6 +33,52 @@ const rolePermissions: Record<Role, string[]> = {
   read_only: ["read_only", "view_general_notes"],
 };
 
+type PermCache = Record<string, Record<string, boolean>>;
+let dbPermCache: { roles: Record<Role, PermCache>; expiresAt: number } | null = null;
+const PERM_CACHE_TTL_MS = 60_000;
+
+async function loadDbPermissions(): Promise<Record<Role, PermCache>> {
+  if (dbPermCache && Date.now() < dbPermCache.expiresAt) return dbPermCache.roles;
+  const result = await pool.query<{ role: string; feature_key: string; action: string; allowed: boolean }>(
+    `SELECT role, feature_key, action, allowed FROM role_permissions`
+  );
+  const roles: Record<Role, PermCache> = {} as any;
+  for (const row of result.rows) {
+    const r = row.role as Role;
+    if (!roles[r]) roles[r] = {};
+    if (!roles[r][row.feature_key]) roles[r][row.feature_key] = {};
+    roles[r][row.feature_key][row.action] = row.allowed;
+  }
+  dbPermCache = { roles, expiresAt: Date.now() + PERM_CACHE_TTL_MS };
+  return roles;
+}
+
+function invalidatePermCache() {
+  dbPermCache = null;
+}
+
+async function canDb(role: Role, featureKey: string, action: string): Promise<boolean> {
+  if (role === "super_admin") return true;
+  try {
+    const perms = await loadDbPermissions();
+    return perms[role]?.[featureKey]?.[action] === true;
+  } catch {
+    return can(role, featureKey);
+  }
+}
+
+async function canDbWithOverride(userId: string, role: Role, featureKey: string, action: string): Promise<boolean> {
+  if (role === "super_admin") return true;
+  try {
+    const override = await pool.query<{ allowed: boolean }>(
+      `SELECT allowed FROM user_permission_overrides WHERE user_id = $1 AND feature_key = $2 AND action = $3`,
+      [userId, featureKey, action]
+    );
+    if (override.rows.length > 0) return override.rows[0].allowed;
+  } catch { /* fall through */ }
+  return canDb(role, featureKey, action);
+}
+
 let seeded = false;
 
 function id(prefix: string) {
@@ -125,11 +171,32 @@ function clientRow(row: any) {
     phone: row.phone,
     email: row.email,
     address: row.address,
+    website: row.website ?? "",
+    industry: row.industry ?? "",
+    status: row.status ?? "active",
+    assignedManagerId: row.assigned_manager_id ?? null,
+    accountManager: row.account_manager ?? "",
     tags: row.tags ?? [],
     slaLevelId: row.sla_level_id ?? null,
     slaLevelName: row.sla_level_name ?? null,
     openTickets: Number(row.open_tickets ?? 0),
     deviceCount: Number(row.device_count ?? (row.devices?.length ?? 0)),
+    createdAt: iso(row.created_at) ?? today(),
+    updatedAt: iso(row.updated_at) ?? today(),
+  };
+}
+
+function contactRow(row: any) {
+  return {
+    id: row.id,
+    clientId: row.client_id,
+    name: row.name,
+    title: row.title ?? "",
+    phone: row.phone ?? "",
+    email: row.email ?? "",
+    isPrimary: Boolean(row.is_primary),
+    notes: row.notes ?? "",
+    createdAt: iso(row.created_at) ?? today(),
   };
 }
 
@@ -978,7 +1045,10 @@ router.get("/clients", async (_req, res) => {
 router.post("/clients", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
   const body = api.CreateClientBody.parse(req.body);
   const clientId = id("c");
-  await pool.query("insert into clients (id,business_name,main_contact,phone,email,address,tags,sla_level_id,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,$8,'[]','[]','[]')", [clientId, body.businessName, body.mainContact, body.phone, body.email, body.address, JSON.stringify(body.tags ?? []), body.slaLevelId ?? null]);
+  await pool.query(
+    "insert into clients (id,business_name,main_contact,phone,email,address,website,industry,account_manager,assigned_manager_id,tags,sla_level_id,status,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'active','[]','[]','[]')",
+    [clientId, body.businessName, body.mainContact, body.phone, body.email, body.address, body.website ?? "", body.industry ?? "", body.accountManager ?? "", body.assignedManagerId ?? null, JSON.stringify(body.tags ?? []), body.slaLevelId ?? null]
+  );
   await audit(req.portalUser!.id, "client_create", "client", clientId, `${req.portalUser!.name} created client ${body.businessName}`);
   const result = await pool.query("select c.*, sl.name as sla_level_name, 0 as open_tickets, 0 as device_count from clients c left join sla_levels sl on sl.id = c.sla_level_id where c.id = $1", [clientId]);
   res.status(201).json(api.ListClientsResponseItem.parse(clientRow(result.rows[0])));
@@ -990,15 +1060,113 @@ router.get("/clients/:id", async (req: AuthedRequest, res) => {
   if (!clientResult.rows[0]) { res.status(404).json({ message: "Client not found" }); return; }
   const notes = await pool.query("select cn.*, u.name as created_by_name from client_notes cn join portal_users u on u.id = cn.created_by_id where cn.client_id = $1 order by cn.updated_at desc", [params.id]);
   const clientTickets = await tickets("where t.client_id = $1", [params.id]);
+  const contactsResult = await pool.query("select * from client_contacts where client_id = $1 order by is_primary desc, created_at asc", [params.id]);
   const base = clientRow(clientResult.rows[0]);
   res.json(api.GetClientResponse.parse({
     ...base,
     locations: clientResult.rows[0].locations ?? [],
-    contacts: clientResult.rows[0].contacts ?? [],
     devices: clientResult.rows[0].devices ?? [],
+    contacts: contactsResult.rows.map(contactRow),
     notes: notes.rows.filter((note) => visibleTo(req.portalUser!.role, note.visibility)).map(noteRow),
     tickets: clientTickets,
   }));
+});
+
+router.patch("/clients/:id", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateClientParams.parse(req.params);
+  const body = api.UpdateClientBody.parse(req.body);
+  const fields: string[] = [];
+  const vals: unknown[] = [];
+  let i = 1;
+  if (body.businessName !== undefined) { fields.push(`business_name = $${i++}`); vals.push(body.businessName); }
+  if (body.mainContact !== undefined) { fields.push(`main_contact = $${i++}`); vals.push(body.mainContact); }
+  if (body.phone !== undefined) { fields.push(`phone = $${i++}`); vals.push(body.phone); }
+  if (body.email !== undefined) { fields.push(`email = $${i++}`); vals.push(body.email); }
+  if (body.address !== undefined) { fields.push(`address = $${i++}`); vals.push(body.address); }
+  if (body.website !== undefined) { fields.push(`website = $${i++}`); vals.push(body.website); }
+  if (body.industry !== undefined) { fields.push(`industry = $${i++}`); vals.push(body.industry); }
+  if (body.accountManager !== undefined) { fields.push(`account_manager = $${i++}`); vals.push(body.accountManager); }
+  if (body.assignedManagerId !== undefined) { fields.push(`assigned_manager_id = $${i++}`); vals.push(body.assignedManagerId); }
+  if (body.status !== undefined) { fields.push(`status = $${i++}`); vals.push(body.status); }
+  if (body.tags !== undefined) { fields.push(`tags = $${i++}`); vals.push(JSON.stringify(body.tags)); }
+  if (body.slaLevelId !== undefined) { fields.push(`sla_level_id = $${i++}`); vals.push(body.slaLevelId); }
+  if (body.internalNotes !== undefined) { fields.push(`internal_notes = $${i++}`); vals.push(body.internalNotes); }
+  if (fields.length === 0) { res.status(400).json({ message: "No fields to update" }); return; }
+  fields.push(`updated_at = now()`);
+  vals.push(params.id);
+  await pool.query(`update clients set ${fields.join(", ")} where id = $${i}`, vals);
+  await audit(req.portalUser!.id, "client_update", "client", params.id, `${req.portalUser!.name} updated client`);
+  const result = await pool.query(`select c.*, sl.name as sla_level_name, (select count(*)::int from tickets t where t.client_id = c.id and t.status not in ('Resolved','Closed')) as open_tickets, jsonb_array_length(c.devices) as device_count from clients c left join sla_levels sl on sl.id = c.sla_level_id where c.id = $1`, [params.id]);
+  const notes = await pool.query("select cn.*, u.name as created_by_name from client_notes cn join portal_users u on u.id = cn.created_by_id where cn.client_id = $1 order by cn.updated_at desc", [params.id]);
+  const clientTickets = await tickets("where t.client_id = $1", [params.id]);
+  const contactsResult = await pool.query("select * from client_contacts where client_id = $1 order by is_primary desc, created_at asc", [params.id]);
+  const base = clientRow(result.rows[0]);
+  res.json(api.UpdateClientResponse.parse({
+    ...base,
+    locations: result.rows[0].locations ?? [],
+    devices: result.rows[0].devices ?? [],
+    contacts: contactsResult.rows.map(contactRow),
+    notes: notes.rows.filter((n) => visibleTo(req.portalUser!.role, n.visibility)).map(noteRow),
+    tickets: clientTickets,
+  }));
+});
+
+router.delete("/clients/:id", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const params = api.ArchiveClientParams.parse(req.params);
+  await pool.query("update clients set status = 'archived', updated_at = now() where id = $1", [params.id]);
+  await audit(req.portalUser!.id, "client_archive", "client", params.id, `${req.portalUser!.name} archived client`);
+  res.status(204).end();
+});
+
+router.get("/clients/:id/contacts", async (req: AuthedRequest, res) => {
+  const params = api.ListClientContactsParams.parse(req.params);
+  const result = await pool.query("select * from client_contacts where client_id = $1 order by is_primary desc, created_at asc", [params.id]);
+  res.json(api.ListClientContactsResponse.parse(result.rows.map(contactRow)));
+});
+
+router.post("/clients/:id/contacts", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const params = api.CreateClientContactParams.parse(req.params);
+  const body = api.CreateClientContactBody.parse(req.body);
+  const contactId = id("cc");
+  if (body.isPrimary) {
+    await pool.query("update client_contacts set is_primary = false where client_id = $1", [params.id]);
+  }
+  await pool.query(
+    "insert into client_contacts (id, client_id, name, title, phone, email, is_primary, notes) values ($1,$2,$3,$4,$5,$6,$7,$8)",
+    [contactId, params.id, body.name, body.title ?? "", body.phone ?? "", body.email ?? "", body.isPrimary ?? false, body.notes ?? ""]
+  );
+  await audit(req.portalUser!.id, "contact_create", "client", params.id, `${req.portalUser!.name} added contact ${body.name}`);
+  const row = await pool.query("select * from client_contacts where id = $1", [contactId]);
+  res.status(201).json(api.ListClientContactsResponseItem.parse(contactRow(row.rows[0])));
+});
+
+router.patch("/clients/:id/contacts/:contactId", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateClientContactParams.parse(req.params);
+  const body = api.UpdateClientContactBody.parse(req.body);
+  const fields: string[] = [];
+  const vals: unknown[] = [];
+  let i = 1;
+  if (body.name !== undefined) { fields.push(`name = $${i++}`); vals.push(body.name); }
+  if (body.title !== undefined) { fields.push(`title = $${i++}`); vals.push(body.title); }
+  if (body.phone !== undefined) { fields.push(`phone = $${i++}`); vals.push(body.phone); }
+  if (body.email !== undefined) { fields.push(`email = $${i++}`); vals.push(body.email); }
+  if (body.notes !== undefined) { fields.push(`notes = $${i++}`); vals.push(body.notes); }
+  if (body.isPrimary === true) {
+    await pool.query("update client_contacts set is_primary = false where client_id = $1", [params.id]);
+    fields.push(`is_primary = $${i++}`);
+    vals.push(true);
+  }
+  if (fields.length === 0) { res.status(400).json({ message: "No fields to update" }); return; }
+  vals.push(params.contactId);
+  await pool.query(`update client_contacts set ${fields.join(", ")} where id = $${i}`, vals);
+  const row = await pool.query("select * from client_contacts where id = $1", [params.contactId]);
+  res.json(api.UpdateClientContactResponse.parse(contactRow(row.rows[0])));
+});
+
+router.delete("/clients/:id/contacts/:contactId", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const params = api.DeleteClientContactParams.parse(req.params);
+  await pool.query("delete from client_contacts where id = $1", [params.contactId]);
+  res.status(204).end();
 });
 
 router.post("/clients/:id/notes", async (req: AuthedRequest, res) => {
@@ -1020,6 +1188,67 @@ router.get("/clients/:id/vault", async (req: AuthedRequest, res) => {
     await pool.query("insert into document_access_logs (id, actor_id, vault_item_id, action) values ($1,$2,$3,'view')", [id("dal"), req.portalUser!.id, item.id]);
   }
   res.json(api.ListClientVaultItemsResponse.parse(visible.map((item) => ({ id: item.id, clientId: item.client_id, title: item.title, type: item.type, visibility: item.visibility, lastAccessedBy: item.last_accessed_by ?? null, updatedAt: iso(item.updated_at) ?? today() }))));
+});
+
+router.get("/permissions/features", async (_req, res) => {
+  const result = await pool.query("select id, key, name, description, category from features order by category, name");
+  res.json(result.rows.map((r) => ({ id: r.id, key: r.key, name: r.name, description: r.description, category: r.category })));
+});
+
+router.get("/permissions/roles/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const { role } = req.params;
+  const result = await pool.query(
+    `select feature_key as "featureKey", action, allowed from role_permissions where role = $1`,
+    [role]
+  );
+  res.json(result.rows);
+});
+
+router.put("/permissions/roles/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const { role } = req.params;
+  const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
+  if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
+  for (const entry of entries) {
+    await pool.query(
+      `update role_permissions set allowed = $1 where feature_key = $2 and role = $3 and action = $4`,
+      [entry.allowed, entry.featureKey, role, entry.action]
+    );
+  }
+  invalidatePermCache();
+  await audit(req.portalUser!.id, "permission_update", "role", role, `${req.portalUser!.name} updated permissions for role ${role}`);
+  const result = await pool.query(
+    `select feature_key as "featureKey", action, allowed from role_permissions where role = $1`,
+    [role]
+  );
+  res.json(result.rows);
+});
+
+router.get("/permissions/users/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const { userId } = req.params;
+  const result = await pool.query(
+    `select feature_key as "featureKey", action, allowed from user_permission_overrides where user_id = $1`,
+    [userId]
+  );
+  res.json(result.rows);
+});
+
+router.put("/permissions/users/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const { userId } = req.params;
+  const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
+  if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
+  await pool.query("delete from user_permission_overrides where user_id = $1", [userId]);
+  for (const entry of entries) {
+    await pool.query(
+      "insert into user_permission_overrides (id, user_id, feature_key, action, allowed) values ($1,$2,$3,$4,$5) on conflict (user_id, feature_key, action) do update set allowed = excluded.allowed",
+      [id("upo"), userId, entry.featureKey, entry.action, entry.allowed]
+    );
+  }
+  await audit(req.portalUser!.id, "permission_override", "user", userId, `${req.portalUser!.name} updated permission overrides for user ${userId}`);
+  const result = await pool.query(
+    `select feature_key as "featureKey", action, allowed from user_permission_overrides where user_id = $1`,
+    [userId]
+  );
+  res.json(result.rows);
 });
 
 router.get("/tasks", async (req: AuthedRequest, res) => {

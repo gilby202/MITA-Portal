@@ -353,6 +353,210 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ClientDetail"
+    patch:
+      operationId: updateClient
+      tags: [portal]
+      summary: Update client
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientUpdateInput"
+      responses:
+        "200":
+          description: Updated client
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientDetail"
+    delete:
+      operationId: archiveClient
+      tags: [portal]
+      summary: Archive client (soft delete)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Archived
+  /clients/{id}/contacts:
+    get:
+      operationId: listClientContacts
+      tags: [portal]
+      summary: List client contacts
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Contacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ClientContact"
+    post:
+      operationId: createClientContact
+      tags: [portal]
+      summary: Add client contact
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientContactInput"
+      responses:
+        "201":
+          description: Created contact
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientContact"
+  /clients/{id}/contacts/{contactId}:
+    patch:
+      operationId: updateClientContact
+      tags: [portal]
+      summary: Update client contact
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+        - name: contactId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientContactInput"
+      responses:
+        "200":
+          description: Updated contact
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientContact"
+    delete:
+      operationId: deleteClientContact
+      tags: [portal]
+      summary: Delete client contact
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+        - name: contactId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted
+  /permissions/features:
+    get:
+      operationId: listFeatures
+      tags: [portal]
+      summary: List all features with descriptions
+      responses:
+        "200":
+          description: Features
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Feature"
+  /permissions/roles/{role}:
+    get:
+      operationId: getRolePermissions
+      tags: [portal]
+      summary: Get permissions for a role
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Role permissions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PermissionEntry"
+    put:
+      operationId: updateRolePermissions
+      tags: [portal]
+      summary: Update permissions for a role
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/PermissionEntry"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PermissionEntry"
+  /permissions/users/{userId}:
+    get:
+      operationId: getUserPermissionOverrides
+      tags: [portal]
+      summary: Get permission overrides for a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: User permission overrides
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PermissionEntry"
+    put:
+      operationId: updateUserPermissionOverrides
+      tags: [portal]
+      summary: Set permission overrides for a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: "#/components/schemas/PermissionEntry"
+      responses:
+        "200":
+          description: Updated overrides
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PermissionEntry"
   /clients/{id}/notes:
     post:
       operationId: createClientNote
@@ -1528,6 +1732,11 @@ components:
         phone: { type: string }
         email: { type: string }
         address: { type: string }
+        website: { type: string }
+        industry: { type: string }
+        status: { type: string, enum: [active, inactive, archived] }
+        assignedManagerId: { type: string, nullable: true }
+        accountManager: { type: string }
         tags:
           type: array
           items: { type: string }
@@ -1535,7 +1744,9 @@ components:
         slaLevelName: { type: string, nullable: true }
         openTickets: { type: number }
         deviceCount: { type: number }
-      required: [id, businessName, mainContact, phone, email, address, tags, openTickets, deviceCount]
+        createdAt: { type: string }
+        updatedAt: { type: string }
+      required: [id, businessName, mainContact, phone, email, address, website, industry, status, accountManager, tags, openTickets, deviceCount, createdAt, updatedAt]
     ClientDetail:
       allOf:
         - $ref: "#/components/schemas/Client"
@@ -1544,12 +1755,13 @@ components:
             locations:
               type: array
               items: { type: string }
-            contacts:
-              type: array
-              items: { type: string }
             devices:
               type: array
               items: { type: string }
+            contacts:
+              type: array
+              items:
+                $ref: "#/components/schemas/ClientContact"
             notes:
               type: array
               items:
@@ -1558,7 +1770,7 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Ticket"
-          required: [locations, contacts, devices, notes, tickets]
+          required: [locations, devices, contacts, notes, tickets]
     ClientInput:
       type: object
       properties:
@@ -1567,11 +1779,72 @@ components:
         phone: { type: string }
         email: { type: string }
         address: { type: string }
+        website: { type: string }
+        industry: { type: string }
+        accountManager: { type: string }
+        assignedManagerId: { type: string, nullable: true }
         tags:
           type: array
           items: { type: string }
         slaLevelId: { type: string, nullable: true }
       required: [businessName, mainContact, phone, email, address]
+    ClientUpdateInput:
+      type: object
+      properties:
+        businessName: { type: string }
+        mainContact: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        address: { type: string }
+        website: { type: string }
+        industry: { type: string }
+        accountManager: { type: string }
+        assignedManagerId: { type: string, nullable: true }
+        status: { type: string, enum: [active, inactive, archived] }
+        tags:
+          type: array
+          items: { type: string }
+        slaLevelId: { type: string, nullable: true }
+        internalNotes: { type: string }
+    ClientContact:
+      type: object
+      properties:
+        id: { type: string }
+        clientId: { type: string }
+        name: { type: string }
+        title: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        isPrimary: { type: boolean }
+        notes: { type: string }
+        createdAt: { type: string }
+      required: [id, clientId, name, title, phone, email, isPrimary, notes, createdAt]
+    ClientContactInput:
+      type: object
+      properties:
+        name: { type: string }
+        title: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        isPrimary: { type: boolean }
+        notes: { type: string }
+      required: [name]
+    Feature:
+      type: object
+      properties:
+        id: { type: string }
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        category: { type: string }
+      required: [id, key, name, description, category]
+    PermissionEntry:
+      type: object
+      properties:
+        featureKey: { type: string }
+        action: { type: string }
+        allowed: { type: boolean }
+      required: [featureKey, action, allowed]
     ClientNote:
       type: object
       properties:

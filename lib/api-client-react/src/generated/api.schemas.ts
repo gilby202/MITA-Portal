@@ -396,6 +396,14 @@ export interface CommentInput {
   body: string;
 }
 
+export type ClientStatus = (typeof ClientStatus)[keyof typeof ClientStatus];
+
+export const ClientStatus = {
+  active: "active",
+  inactive: "inactive",
+  archived: "archived",
+} as const;
+
 export interface Client {
   id: string;
   businessName: string;
@@ -403,11 +411,30 @@ export interface Client {
   phone: string;
   email: string;
   address: string;
+  website: string;
+  industry: string;
+  status: ClientStatus;
+  assignedManagerId?: string | null;
+  accountManager: string;
   tags: string[];
   slaLevelId?: string | null;
   slaLevelName?: string | null;
   openTickets: number;
   deviceCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ClientContact {
+  id: string;
+  clientId: string;
+  name: string;
+  title: string;
+  phone: string;
+  email: string;
+  isPrimary: boolean;
+  notes: string;
+  createdAt: string;
 }
 
 export interface ClientNote {
@@ -421,8 +448,8 @@ export interface ClientNote {
 
 export type ClientDetail = Client & {
   locations: string[];
-  contacts: string[];
   devices: string[];
+  contacts: ClientContact[];
   notes: ClientNote[];
   tickets: Ticket[];
 };
@@ -433,8 +460,60 @@ export interface ClientInput {
   phone: string;
   email: string;
   address: string;
+  website?: string;
+  industry?: string;
+  accountManager?: string;
+  assignedManagerId?: string | null;
   tags?: string[];
   slaLevelId?: string | null;
+}
+
+export type ClientUpdateInputStatus =
+  (typeof ClientUpdateInputStatus)[keyof typeof ClientUpdateInputStatus];
+
+export const ClientUpdateInputStatus = {
+  active: "active",
+  inactive: "inactive",
+  archived: "archived",
+} as const;
+
+export interface ClientUpdateInput {
+  businessName?: string;
+  mainContact?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  website?: string;
+  industry?: string;
+  accountManager?: string;
+  assignedManagerId?: string | null;
+  status?: ClientUpdateInputStatus;
+  tags?: string[];
+  slaLevelId?: string | null;
+  internalNotes?: string;
+}
+
+export interface ClientContactInput {
+  name: string;
+  title?: string;
+  phone?: string;
+  email?: string;
+  isPrimary?: boolean;
+  notes?: string;
+}
+
+export interface Feature {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+}
+
+export interface PermissionEntry {
+  featureKey: string;
+  action: string;
+  allowed: boolean;
 }
 
 export interface ClientNoteInput {

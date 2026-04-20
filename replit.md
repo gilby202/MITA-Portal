@@ -36,3 +36,9 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - After editing `lib/api-client-react/src/index.ts`, run `cd lib/api-client-react && pnpm exec tsc -p tsconfig.json` to rebuild the dist/ for TypeScript project references.
 - Demo accounts are seeded with IDs `u-super`, `u-admin`, `u-manager`, `u-tech`, `u-dispatch`, `u-sales`, `u-billing`, and `u-readonly`.
 - Backend authorization is enforced through role permissions and visibility gating for notes and vault items. Frontend demo switching stores `portalDemoUserId` in localStorage and sends it as `x-demo-user-id` on API calls.
+- DB-backed permissions system: `features` table (16 features seeded with key, name, description, category), `role_permissions` (role × feature_key × action × allowed, 1024 rows), `user_permission_overrides` (user-level overrides taking priority over role baseline). Cache invalidated on write.
+- `canDb(role, featureKey, action)` loads permissions from DB with 60s cache; `canDbWithOverride(userId, role, featureKey, action)` checks user overrides first.
+- Clients module enhanced: `status`, `website`, `industry`, `account_manager`, `assigned_manager_id` fields. `client_contacts` table for structured contact management. PATCH /clients/:id, DELETE /clients/:id (archive), /clients/:id/contacts CRUD.
+- Permissions management routes: GET/PUT /permissions/roles/:role, GET/PUT /permissions/users/:userId. Admin Permissions tab (super_admin only) with role × feature × action matrix and user override editor.
+- Clients list: grid/list toggle, search by name/contact/email/industry, filter by status (all/active/inactive/archived), Add Client dialog, archive action.
+- Client detail: tabbed (Overview, Contacts, Notes, Tickets), inline edit mode, contact CRUD dialog, note authoring with visibility selector.

@@ -694,11 +694,18 @@ export const ListClientsResponseItem = zod.object({
   phone: zod.string(),
   email: zod.string(),
   address: zod.string(),
+  website: zod.string(),
+  industry: zod.string(),
+  status: zod.enum(["active", "inactive", "archived"]),
+  assignedManagerId: zod.string().nullish(),
+  accountManager: zod.string(),
   tags: zod.array(zod.string()),
   slaLevelId: zod.string().nullish(),
   slaLevelName: zod.string().nullish(),
   openTickets: zod.number(),
   deviceCount: zod.number(),
+  createdAt: zod.string(),
+  updatedAt: zod.string(),
 });
 export const ListClientsResponse = zod.array(ListClientsResponseItem);
 
@@ -711,6 +718,10 @@ export const CreateClientBody = zod.object({
   phone: zod.string(),
   email: zod.string(),
   address: zod.string(),
+  website: zod.string().optional(),
+  industry: zod.string().optional(),
+  accountManager: zod.string().optional(),
+  assignedManagerId: zod.string().nullish(),
   tags: zod.array(zod.string()).optional(),
   slaLevelId: zod.string().nullish(),
 });
@@ -730,17 +741,36 @@ export const GetClientResponse = zod
     phone: zod.string(),
     email: zod.string(),
     address: zod.string(),
+    website: zod.string(),
+    industry: zod.string(),
+    status: zod.enum(["active", "inactive", "archived"]),
+    assignedManagerId: zod.string().nullish(),
+    accountManager: zod.string(),
     tags: zod.array(zod.string()),
     slaLevelId: zod.string().nullish(),
     slaLevelName: zod.string().nullish(),
     openTickets: zod.number(),
     deviceCount: zod.number(),
+    createdAt: zod.string(),
+    updatedAt: zod.string(),
   })
   .and(
     zod.object({
       locations: zod.array(zod.string()),
-      contacts: zod.array(zod.string()),
       devices: zod.array(zod.string()),
+      contacts: zod.array(
+        zod.object({
+          id: zod.string(),
+          clientId: zod.string(),
+          name: zod.string(),
+          title: zod.string(),
+          phone: zod.string(),
+          email: zod.string(),
+          isPrimary: zod.boolean(),
+          notes: zod.string(),
+          createdAt: zod.string(),
+        }),
+      ),
       notes: zod.array(
         zod.object({
           id: zod.string(),
@@ -797,6 +827,300 @@ export const GetClientResponse = zod
       ),
     }),
   );
+
+/**
+ * @summary Update client
+ */
+export const UpdateClientParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateClientBody = zod.object({
+  businessName: zod.string().optional(),
+  mainContact: zod.string().optional(),
+  phone: zod.string().optional(),
+  email: zod.string().optional(),
+  address: zod.string().optional(),
+  website: zod.string().optional(),
+  industry: zod.string().optional(),
+  accountManager: zod.string().optional(),
+  assignedManagerId: zod.string().nullish(),
+  status: zod.enum(["active", "inactive", "archived"]).optional(),
+  tags: zod.array(zod.string()).optional(),
+  slaLevelId: zod.string().nullish(),
+  internalNotes: zod.string().optional(),
+});
+
+export const UpdateClientResponse = zod
+  .object({
+    id: zod.string(),
+    businessName: zod.string(),
+    mainContact: zod.string(),
+    phone: zod.string(),
+    email: zod.string(),
+    address: zod.string(),
+    website: zod.string(),
+    industry: zod.string(),
+    status: zod.enum(["active", "inactive", "archived"]),
+    assignedManagerId: zod.string().nullish(),
+    accountManager: zod.string(),
+    tags: zod.array(zod.string()),
+    slaLevelId: zod.string().nullish(),
+    slaLevelName: zod.string().nullish(),
+    openTickets: zod.number(),
+    deviceCount: zod.number(),
+    createdAt: zod.string(),
+    updatedAt: zod.string(),
+  })
+  .and(
+    zod.object({
+      locations: zod.array(zod.string()),
+      devices: zod.array(zod.string()),
+      contacts: zod.array(
+        zod.object({
+          id: zod.string(),
+          clientId: zod.string(),
+          name: zod.string(),
+          title: zod.string(),
+          phone: zod.string(),
+          email: zod.string(),
+          isPrimary: zod.boolean(),
+          notes: zod.string(),
+          createdAt: zod.string(),
+        }),
+      ),
+      notes: zod.array(
+        zod.object({
+          id: zod.string(),
+          clientId: zod.string(),
+          body: zod.string(),
+          visibility: zod.enum([
+            "general_internal",
+            "sales_only",
+            "management_only",
+            "admin_only",
+            "billing_only",
+          ]),
+          createdByName: zod.string(),
+          updatedAt: zod.string(),
+        }),
+      ),
+      tickets: zod.array(
+        zod.object({
+          id: zod.string(),
+          ticketNumber: zod.number(),
+          title: zod.string(),
+          description: zod.string(),
+          clientId: zod.string(),
+          clientName: zod.string(),
+          category: zod.string(),
+          source: zod.enum(["Phone", "Email", "Portal", "Walk-in", "Chat"]),
+          priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+          status: zod.enum([
+            "New",
+            "Open",
+            "In Progress",
+            "Waiting on Client",
+            "Waiting on Vendor",
+            "Resolved",
+            "Closed",
+          ]),
+          slaLevelId: zod.string().nullish(),
+          slaLevelName: zod.string().nullish(),
+          slaResponseHours: zod.number().nullish(),
+          assignedToId: zod.string().nullish(),
+          assignedToName: zod.string().nullish(),
+          createdByName: zod.string(),
+          billingStatus: zod.enum([
+            "Non-billable",
+            "Billable",
+            "Contract-covered",
+            "Invoiced",
+          ]),
+          dueDate: zod.string(),
+          updatedAt: zod.string(),
+          totalWorkedMinutes: zod.number(),
+          hasActiveWork: zod.boolean(),
+        }),
+      ),
+    }),
+  );
+
+/**
+ * @summary Archive client (soft delete)
+ */
+export const ArchiveClientParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
+ * @summary List client contacts
+ */
+export const ListClientContactsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListClientContactsResponseItem = zod.object({
+  id: zod.string(),
+  clientId: zod.string(),
+  name: zod.string(),
+  title: zod.string(),
+  phone: zod.string(),
+  email: zod.string(),
+  isPrimary: zod.boolean(),
+  notes: zod.string(),
+  createdAt: zod.string(),
+});
+export const ListClientContactsResponse = zod.array(
+  ListClientContactsResponseItem,
+);
+
+/**
+ * @summary Add client contact
+ */
+export const CreateClientContactParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CreateClientContactBody = zod.object({
+  name: zod.string(),
+  title: zod.string().optional(),
+  phone: zod.string().optional(),
+  email: zod.string().optional(),
+  isPrimary: zod.boolean().optional(),
+  notes: zod.string().optional(),
+});
+
+/**
+ * @summary Update client contact
+ */
+export const UpdateClientContactParams = zod.object({
+  id: zod.coerce.string(),
+  contactId: zod.coerce.string(),
+});
+
+export const UpdateClientContactBody = zod.object({
+  name: zod.string(),
+  title: zod.string().optional(),
+  phone: zod.string().optional(),
+  email: zod.string().optional(),
+  isPrimary: zod.boolean().optional(),
+  notes: zod.string().optional(),
+});
+
+export const UpdateClientContactResponse = zod.object({
+  id: zod.string(),
+  clientId: zod.string(),
+  name: zod.string(),
+  title: zod.string(),
+  phone: zod.string(),
+  email: zod.string(),
+  isPrimary: zod.boolean(),
+  notes: zod.string(),
+  createdAt: zod.string(),
+});
+
+/**
+ * @summary Delete client contact
+ */
+export const DeleteClientContactParams = zod.object({
+  id: zod.coerce.string(),
+  contactId: zod.coerce.string(),
+});
+
+/**
+ * @summary List all features with descriptions
+ */
+export const ListFeaturesResponseItem = zod.object({
+  id: zod.string(),
+  key: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  category: zod.string(),
+});
+export const ListFeaturesResponse = zod.array(ListFeaturesResponseItem);
+
+/**
+ * @summary Get permissions for a role
+ */
+export const GetRolePermissionsParams = zod.object({
+  role: zod.coerce.string(),
+});
+
+export const GetRolePermissionsResponseItem = zod.object({
+  featureKey: zod.string(),
+  action: zod.string(),
+  allowed: zod.boolean(),
+});
+export const GetRolePermissionsResponse = zod.array(
+  GetRolePermissionsResponseItem,
+);
+
+/**
+ * @summary Update permissions for a role
+ */
+export const UpdateRolePermissionsParams = zod.object({
+  role: zod.coerce.string(),
+});
+
+export const UpdateRolePermissionsBodyItem = zod.object({
+  featureKey: zod.string(),
+  action: zod.string(),
+  allowed: zod.boolean(),
+});
+export const UpdateRolePermissionsBody = zod.array(
+  UpdateRolePermissionsBodyItem,
+);
+
+export const UpdateRolePermissionsResponseItem = zod.object({
+  featureKey: zod.string(),
+  action: zod.string(),
+  allowed: zod.boolean(),
+});
+export const UpdateRolePermissionsResponse = zod.array(
+  UpdateRolePermissionsResponseItem,
+);
+
+/**
+ * @summary Get permission overrides for a user
+ */
+export const GetUserPermissionOverridesParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetUserPermissionOverridesResponseItem = zod.object({
+  featureKey: zod.string(),
+  action: zod.string(),
+  allowed: zod.boolean(),
+});
+export const GetUserPermissionOverridesResponse = zod.array(
+  GetUserPermissionOverridesResponseItem,
+);
+
+/**
+ * @summary Set permission overrides for a user
+ */
+export const UpdateUserPermissionOverridesParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const UpdateUserPermissionOverridesBodyItem = zod.object({
+  featureKey: zod.string(),
+  action: zod.string(),
+  allowed: zod.boolean(),
+});
+export const UpdateUserPermissionOverridesBody = zod.array(
+  UpdateUserPermissionOverridesBodyItem,
+);
+
+export const UpdateUserPermissionOverridesResponseItem = zod.object({
+  featureKey: zod.string(),
+  action: zod.string(),
+  allowed: zod.boolean(),
+});
+export const UpdateUserPermissionOverridesResponse = zod.array(
+  UpdateUserPermissionOverridesResponseItem,
+);
 
 /**
  * @summary Add client note
