@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, Link } from "wouter";
+import { useParams, Link, useLocation } from "wouter";
 import {
   useGetTicket, useUpdateTicket, useAddTicketComment, useStartTicketWork, useStopTicketWork, useListTicketWork,
   useGetSession, useGetTimeClockStatus, customFetch,
@@ -19,7 +19,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap, Save, RotateCcw } from "lucide-react";
+import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap, Save, RotateCcw, Trash2 } from "lucide-react";
 import { formatDistanceToNow, format } from "date-fns";
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -91,6 +91,9 @@ export default function TicketDetail() {
   const [showStopModal, setShowStopModal] = useState(false);
   const [showSaveConfirm, setShowSaveConfirm] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [, navigate] = useLocation();
 
   const [draftStatus, setDraftStatus] = useState("");
   const [draftPriority, setDraftPriority] = useState("");
@@ -146,6 +149,25 @@ export default function TicketDetail() {
     }
   }
 
+  async function handleDeleteConfirmed() {
+    if (!ticket) return;
+    setDeleting(true);
+    try {
+      const res = await customFetch(`/api/tickets/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ message: "Failed to delete ticket" }));
+        toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+        return;
+      }
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] });
+      toast({ title: "Ticket deleted", description: `"${ticket.title}" has been permanently removed.` });
+      navigate("/tickets");
+    } finally {
+      setDeleting(false);
+      setShowDeleteConfirm(false);
+    }
+  }
+
   const { data: clockStatus } = useGetTimeClockStatus();
   const isClockedIn = Boolean(clockStatus?.isClockedIn);
 
@@ -161,6 +183,7 @@ export default function TicketDetail() {
   const role = session?.user.role ?? "";
   const canManage = ["manager", "admin", "super_admin", "dispatcher"].includes(role);
   const canSeeBilling = ["manager", "admin", "super_admin", "billing"].includes(role);
+  const canDelete = role === "super_admin";
 
   const userId = session?.user.id ?? "";
   const activeSession = workData?.activeSession;
@@ -229,9 +252,21 @@ export default function TicketDetail() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <Link href="/tickets" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-900 dark:hover:text-gray-100">
-        <ArrowLeft className="mr-1 h-4 w-4" /> Back to tickets
-      </Link>
+      <div className="flex items-center justify-between">
+        <Link href="/tickets" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-900 dark:hover:text-gray-100">
+          <ArrowLeft className="mr-1 h-4 w-4" /> Back to tickets
+        </Link>
+        {canDelete && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/20"
+            onClick={() => setShowDeleteConfirm(true)}
+          >
+            <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete Ticket
+          </Button>
+        )}
+      </div>
 
       <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-6">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -623,6 +658,29 @@ export default function TicketDetail() {
             <AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={handleSaveConfirmed} disabled={saving}>
               {saving ? "Saving…" : "Save Changes"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-red-600 dark:text-red-400 flex items-center gap-2">
+              <Trash2 className="h-4 w-4" /> Permanently delete this ticket?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently delete <strong>"{ticket?.title}"</strong> along with all comments, work sessions, and history. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteConfirmed}
+              disabled={deleting}
+              className="bg-red-600 hover:bg-red-700 focus:ring-red-600 text-white"
+            >
+              {deleting ? "Deleting…" : "Yes, Delete Ticket"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

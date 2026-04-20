@@ -902,6 +902,22 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
   res.status(201).json(api.ListTicketsResponseItem.parse(created[0]));
 });
 
+router.delete("/tickets/:id", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const canDelete = await canDbWithOverride(user.id, user.role, "tickets", "delete");
+  if (!canDelete) { res.status(403).json({ message: "You do not have permission to delete tickets." }); return; }
+  const { id: ticketId } = req.params;
+  const existing = await pool.query("select id, title from tickets where id = $1", [ticketId]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "Ticket not found" }); return; }
+  const ticketTitle = existing.rows[0].title;
+  await pool.query("delete from ticket_comments where ticket_id = $1", [ticketId]);
+  await pool.query("delete from ticket_work_sessions where ticket_id = $1", [ticketId]);
+  await pool.query("delete from activity_logs where entity_type = 'ticket' and entity_id = $1", [ticketId]);
+  await pool.query("delete from tickets where id = $1", [ticketId]);
+  await audit(user.id, "ticket_delete", "ticket", ticketId, `${user.name} permanently deleted ticket "${ticketTitle}"`);
+  res.status(204).end();
+});
+
 router.get("/tickets/:id", async (req, res) => {
   const params = api.GetTicketParams.parse(req.params);
   const [ticket] = await tickets("where t.id = $1", [params.id]);
