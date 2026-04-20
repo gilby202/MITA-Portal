@@ -94,6 +94,7 @@ export * from "./ticketWorkSummary";
 export * from "./timeClockSettings";
 export * from "./timeClockStatus";
 export * from "./timeEntry";
+export * from "./timeEntryDeleteInput";
 export * from "./timeEntryEdit";
 export * from "./timeEntryEditInput";
 export * from "./timesheet";

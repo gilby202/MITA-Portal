@@ -2064,6 +2064,14 @@ export const EditTimeEntryResponse = zod.object({
   note: zod.string(),
 });
 
+export const DeleteTimeEntryParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const DeleteTimeEntryBody = zod.object({
+  reason: zod.string(),
+});
+
 export const ListTimeEntryEditsParams = zod.object({
   id: zod.coerce.string(),
 });

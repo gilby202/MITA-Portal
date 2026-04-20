@@ -84,6 +84,7 @@ import type {
   TimeClockSettings,
   TimeClockStatus,
   TimeEntry,
+  TimeEntryDeleteInput,
   TimeEntryEdit,
   TimeEntryEditInput,
   Timesheet,
@@ -5927,6 +5928,87 @@ export const useEditTimeEntry = <
   TContext
 > => {
   return useMutation(getEditTimeEntryMutationOptions(options));
+};
+
+export const getDeleteTimeEntryUrl = (id: string) => {
+  return `/api/time-clock/entries/${id}`;
+};
+
+export const deleteTimeEntry = async (
+  id: string,
+  timeEntryDeleteInput: TimeEntryDeleteInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteTimeEntryUrl(id), {
+    ...options,
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(timeEntryDeleteInput),
+  });
+};
+
+export const getDeleteTimeEntryMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteTimeEntry>>,
+    TError,
+    { id: string; data: BodyType<TimeEntryDeleteInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteTimeEntry>>,
+  TError,
+  { id: string; data: BodyType<TimeEntryDeleteInput> },
+  TContext
+> => {
+  const mutationKey = ["deleteTimeEntry"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteTimeEntry>>,
+    { id: string; data: BodyType<TimeEntryDeleteInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return deleteTimeEntry(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteTimeEntryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteTimeEntry>>
+>;
+export type DeleteTimeEntryMutationBody = BodyType<TimeEntryDeleteInput>;
+export type DeleteTimeEntryMutationError = ErrorType<unknown>;
+
+export const useDeleteTimeEntry = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteTimeEntry>>,
+    TError,
+    { id: string; data: BodyType<TimeEntryDeleteInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteTimeEntry>>,
+  TError,
+  { id: string; data: BodyType<TimeEntryDeleteInput> },
+  TContext
+> => {
+  return useMutation(getDeleteTimeEntryMutationOptions(options));
 };
 
 export const getListTimeEntryEditsUrl = (id: string) => {

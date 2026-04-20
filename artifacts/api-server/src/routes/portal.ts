@@ -884,6 +884,27 @@ router.patch("/time-clock/entries/:id", async (req: AuthedRequest, res) => {
   res.json(api.EditTimeEntryResponse.parse(timeEntryRow(updated.rows[0])));
 });
 
+router.delete("/time-clock/entries/:id", async (req: AuthedRequest, res) => {
+  const params = api.DeleteTimeEntryParams.parse(req.params);
+  const body = api.DeleteTimeEntryBody.parse(req.body);
+  const user = req.portalUser!;
+  if (user.role !== "super_admin") { res.status(403).json({ message: "Only super admins can delete time entries" }); return; }
+  if (!body.reason || !body.reason.trim()) { res.status(400).json({ message: "Reason required" }); return; }
+  const result = await pool.query("select te.*, u.name as user_name from time_entries te join portal_users u on u.id = te.user_id where te.id = $1", [params.id]);
+  if (!result.rows[0]) { res.status(404).json({ message: "Entry not found" }); return; }
+  const entry = result.rows[0];
+  await pool.query("delete from time_entry_edits where entry_id = $1", [params.id]);
+  await pool.query("delete from time_entries where id = $1", [params.id]);
+  await audit(
+    user.id,
+    "time_entry_delete",
+    "time_entry",
+    params.id,
+    `${user.name} deleted time entry for ${entry.user_name} (${iso(entry.clock_in_at)} → ${iso(entry.clock_out_at) ?? "in progress"}): ${body.reason}`,
+  );
+  res.status(204).end();
+});
+
 router.get("/time-clock/entries/:id/edits", async (req: AuthedRequest, res) => {
   const params = api.ListTimeEntryEditsParams.parse(req.params);
   const result = await pool.query(

@@ -1138,6 +1138,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimeEntry"
+    delete:
+      operationId: deleteTimeEntry
+      tags: [portal]
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimeEntryDeleteInput"
+      responses:
+        "204":
+          description: Entry deleted
   /time-clock/entries/{id}/edits:
     get:
       operationId: listTimeEntryEdits
@@ -1433,6 +1447,11 @@ components:
           type: string
           format: date-time
       required: [id, entryId, editorId, editorName, field, oldValue, newValue, reason, createdAt]
+    TimeEntryDeleteInput:
+      type: object
+      properties:
+        reason: { type: string }
+      required: [reason]
     TimeEntryEditInput:
       type: object
       properties:

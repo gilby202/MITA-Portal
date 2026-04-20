@@ -83,6 +83,10 @@ export interface TimeEntryEdit {
   createdAt: string;
 }
 
+export interface TimeEntryDeleteInput {
+  reason: string;
+}
+
 export interface TimeEntryEditInput {
   clockInAt?: string | null;
   clockOutAt?: string | null;

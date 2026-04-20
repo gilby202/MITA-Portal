@@ -5,6 +5,7 @@ import {
   useGetMyTimesheet,
   useGetTimeClockStatus,
   useEditTimeEntry,
+  useDeleteTimeEntry,
   getGetMyTimesheetQueryKey,
   getGetTimeClockStatusQueryKey,
   type TimeEntry as Entry,
@@ -187,6 +188,7 @@ export default function Profile() {
   const { data: timesheet, isLoading } = useGetMyTimesheet();
   const { todayHours: liveTodayHours, weekHours: liveWeekHours, isClockedIn } = useLiveHours();
   const editEntry = useEditTimeEntry();
+  const deleteEntry = useDeleteTimeEntry();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [editing, setEditing] = useState<Entry | null>(null);
@@ -201,6 +203,26 @@ export default function Profile() {
     setClockIn(toLocalInput(ci));
     setClockOut(co ? toLocalInput(co) : "");
     setReason("");
+  };
+
+  const handleDelete = async (e: Entry) => {
+    if (!isSuperAdmin) return;
+    const inProgress = !e.clockOutAt;
+    const range = `${formatDateTime(e.clockInAt)} → ${e.clockOutAt ? formatDateTime(e.clockOutAt) : "in progress"}`;
+    if (!confirm(`Delete this time entry?\n\n${range}${inProgress ? "\n\n⚠ This entry is still in progress and the user is currently clocked in." : ""}\n\nThis cannot be undone.`)) return;
+    const reason = prompt("Reason for deleting (required, will be logged):");
+    if (!reason || !reason.trim()) {
+      if (reason !== null) toast({ title: "Reason required", variant: "destructive" });
+      return;
+    }
+    try {
+      await deleteEntry.mutateAsync({ id: e.id, data: { reason: reason.trim() } });
+      qc.invalidateQueries({ queryKey: getGetMyTimesheetQueryKey() });
+      qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
+      toast({ title: "Time entry deleted", description: "The deletion was logged." });
+    } catch {
+      toast({ title: "Could not delete entry", variant: "destructive" });
+    }
   };
 
   const submit = async () => {
@@ -374,10 +396,24 @@ export default function Profile() {
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="tabular-nums font-medium">{formatHours(e.totalHours)}</span>
-                        {e.clockOutAt && isSuperAdmin && (
-                          <Button size="sm" variant="ghost" onClick={() => openEdit(e)} data-testid={`button-edit-${e.id}`}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
+                        {isSuperAdmin && (
+                          <>
+                            {e.clockOutAt && (
+                              <Button size="sm" variant="ghost" onClick={() => openEdit(e)} data-testid={`button-edit-${e.id}`}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950"
+                              onClick={() => handleDelete(e)}
+                              data-testid={`button-delete-${e.id}`}
+                              title="Delete entry"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
                         )}
                       </div>
                     </div>
