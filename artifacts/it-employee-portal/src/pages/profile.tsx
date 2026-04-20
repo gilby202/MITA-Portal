@@ -1,8 +1,9 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   useGetSession,
   useGetMySchedule,
   useGetMyTimesheet,
+  useGetTimeClockStatus,
   useEditTimeEntry,
   getGetMyTimesheetQueryKey,
   getGetTimeClockStatusQueryKey,
@@ -41,6 +42,14 @@ function formatHours(h: number) {
   const hh = Math.floor(total / 60);
   const mm = total % 60;
   return `${hh}h ${String(mm).padStart(2, "0")}m`;
+}
+
+function formatHoursLive(h: number) {
+  const total = Math.max(0, Math.floor(h * 3600));
+  const hh = Math.floor(total / 3600);
+  const mm = Math.floor((total % 3600) / 60);
+  const ss = total % 60;
+  return `${hh}h ${String(mm).padStart(2, "0")}m ${String(ss).padStart(2, "0")}s`;
 }
 
 function AvatarUpload({ name, avatarUrl, onUpdated }: { name: string; avatarUrl: string | null | undefined; onUpdated: () => void }) {
@@ -154,11 +163,29 @@ function AvatarUpload({ name, avatarUrl, onUpdated }: { name: string; avatarUrl:
   );
 }
 
+function useLiveHours() {
+  const { data: status, dataUpdatedAt } = useGetTimeClockStatus({ query: { refetchInterval: 30_000 } });
+  const [extraSeconds, setExtraSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!status?.isClockedIn) { setExtraSeconds(0); return; }
+    const tick = () => setExtraSeconds(Math.max(0, (Date.now() - dataUpdatedAt) / 1000));
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [status?.isClockedIn, dataUpdatedAt]);
+
+  const todayHours = (status?.todayHours ?? 0) + extraSeconds / 3600;
+  const weekHours = (status?.weekHours ?? 0) + extraSeconds / 3600;
+  return { todayHours, weekHours, isClockedIn: status?.isClockedIn ?? false };
+}
+
 export default function Profile() {
   const { data: session, refetch: refetchSession } = useGetSession();
   const isSuperAdmin = session?.user.role === "super_admin";
   const { data: schedule } = useGetMySchedule();
   const { data: timesheet, isLoading } = useGetMyTimesheet();
+  const { todayHours: liveTodayHours, weekHours: liveWeekHours, isClockedIn } = useLiveHours();
   const editEntry = useEditTimeEntry();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -221,20 +248,44 @@ export default function Profile() {
       )}
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2"><CardDescription>Today</CardDescription></CardHeader>
+        <Card className={isClockedIn ? "border-emerald-300 dark:border-emerald-700" : ""}>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center gap-2">
+              Today
+              {isClockedIn && (
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded-full">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE
+                </span>
+              )}
+            </CardDescription>
+          </CardHeader>
           <CardContent>
             <div className="text-3xl font-bold tabular-nums" data-testid="text-today-hours">
-              {formatHours(timesheet?.todayHours ?? 0)}
+              {isClockedIn ? formatHoursLive(liveTodayHours) : formatHours(liveTodayHours)}
             </div>
+            {isClockedIn && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">Clocked in — counting now</p>
+            )}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="pb-2"><CardDescription>This week</CardDescription></CardHeader>
+        <Card className={isClockedIn ? "border-emerald-300 dark:border-emerald-700" : ""}>
+          <CardHeader className="pb-2">
+            <CardDescription className="flex items-center gap-2">
+              This week
+              {isClockedIn && (
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded-full">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> LIVE
+                </span>
+              )}
+            </CardDescription>
+          </CardHeader>
           <CardContent>
             <div className="text-3xl font-bold tabular-nums" data-testid="text-week-hours">
-              {formatHours(timesheet?.weekHours ?? 0)}
+              {isClockedIn ? formatHoursLive(liveWeekHours) : formatHours(liveWeekHours)}
             </div>
+            {isClockedIn && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-1">Updating every second</p>
+            )}
           </CardContent>
         </Card>
         <Card>
