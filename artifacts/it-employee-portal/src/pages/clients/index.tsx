@@ -6,6 +6,7 @@ import {
   useArchiveClient,
   useGetSession,
 } from "@workspace/api-client-react";
+import { useCanPermission } from "@/hooks/use-can-permission";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -150,6 +151,7 @@ export default function Clients() {
 
   const role = session?.user.role ?? "";
   const canManage = ["super_admin", "admin", "manager"].includes(role);
+  const canArchive = useCanPermission("clients", "delete");
 
   const filtered = useMemo(() => {
     if (!clients) return [];
@@ -275,12 +277,14 @@ export default function Clients() {
                                 <Pencil className="mr-2 h-4 w-4" /> Edit
                               </Link>
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-red-600"
-                              onClick={(e) => handleArchive(e, client.id)}
-                            >
-                              <Archive className="mr-2 h-4 w-4" /> Archive
-                            </DropdownMenuItem>
+                            {canArchive && (
+                              <DropdownMenuItem
+                                className="text-red-600"
+                                onClick={(e) => handleArchive(e, client.id)}
+                              >
+                                <Archive className="mr-2 h-4 w-4" /> Archive
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       )}
@@ -348,7 +352,7 @@ export default function Clients() {
                     <Badge className={`text-xs capitalize border shrink-0 ${STATUS_COLORS[client.status] ?? ""}`}>
                       {client.status}
                     </Badge>
-                    {canManage && (
+                    {canArchive && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild onClick={(e) => { e.preventDefault(); e.stopPropagation(); }}>
                           <button className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 opacity-0 group-hover:opacity-100 transition-opacity">

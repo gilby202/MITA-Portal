@@ -1205,10 +1205,13 @@ router.patch("/clients/:id", requirePermission("manage_clients"), async (req: Au
   }));
 });
 
-router.delete("/clients/:id", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+router.delete("/clients/:id", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const canDelete = await canDbWithOverride(user.id, user.role, "clients", "delete");
+  if (!canDelete) { res.status(403).json({ message: "You don't have permission to archive clients." }); return; }
   const params = api.ArchiveClientParams.parse(req.params);
   await pool.query("update clients set status = 'archived', updated_at = now() where id = $1", [params.id]);
-  await audit(req.portalUser!.id, "client_archive", "client", params.id, `${req.portalUser!.name} archived client`);
+  await audit(user.id, "client_archive", "client", params.id, `${user.name} archived client`);
   res.status(204).end();
 });
 
@@ -1282,6 +1285,15 @@ router.get("/clients/:id/vault", async (req: AuthedRequest, res) => {
     await pool.query("insert into document_access_logs (id, actor_id, vault_item_id, action) values ($1,$2,$3,'view')", [id("dal"), req.portalUser!.id, item.id]);
   }
   res.json(api.ListClientVaultItemsResponse.parse(visible.map((item) => ({ id: item.id, clientId: item.client_id, title: item.title, type: item.type, visibility: item.visibility, lastAccessedBy: item.last_accessed_by ?? null, updatedAt: iso(item.updated_at) ?? today() }))));
+});
+
+router.get("/permissions/me/can", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const feature = req.query.feature as string;
+  const action = req.query.action as string;
+  if (!feature || !action) { res.status(400).json({ message: "feature and action query params required" }); return; }
+  const allowed = await canDbWithOverride(user.id, user.role, feature, action);
+  res.json({ allowed });
 });
 
 router.get("/permissions/features", async (_req, res) => {

@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useParams, Link } from "wouter";
+import { useParams, Link, useLocation } from "wouter";
 import {
   useGetClient,
   useUpdateClient,
+  useArchiveClient,
   useListClientContacts,
   useCreateClientContact,
   useUpdateClientContact,
@@ -10,6 +11,7 @@ import {
   useCreateClientNote,
   useGetSession,
 } from "@workspace/api-client-react";
+import { useCanPermission } from "@/hooks/use-can-permission";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +53,7 @@ import {
   User,
   CheckCircle2,
   Clock,
+  Archive,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -168,6 +171,10 @@ export default function ClientDetail() {
   const updateClient = useUpdateClient();
   const qc = useQueryClient();
 
+  const archiveClient = useArchiveClient();
+  const canArchive = useCanPermission("clients", "delete");
+  const [, navigate] = useLocation();
+
   const role = session?.user.role ?? "";
   const canManage = ["super_admin", "admin", "manager"].includes(role);
 
@@ -207,6 +214,12 @@ export default function ClientDetail() {
     await updateClient.mutateAsync({ id: id!, data: editForm });
     qc.invalidateQueries({ queryKey: ["getClient", id] });
     setEditMode(false);
+  }
+
+  async function handleArchiveClient() {
+    if (!confirm(`Archive ${client!.businessName}? They'll no longer appear in active lists.`)) return;
+    await archiveClient.mutateAsync({ id: id! });
+    navigate("/clients");
   }
 
   async function handleDeleteContact(contactId: string) {
@@ -261,7 +274,7 @@ export default function ClientDetail() {
               </div>
             </div>
           </div>
-          {canManage && (
+          {(canManage || canArchive) && (
             <div className="flex gap-2">
               {editMode ? (
                 <>
@@ -273,9 +286,24 @@ export default function ClientDetail() {
                   </Button>
                 </>
               ) : (
-                <Button size="sm" variant="outline" onClick={startEdit}>
-                  <Pencil className="mr-1 h-4 w-4" /> Edit
-                </Button>
+                <>
+                  {canArchive && client.status !== "archived" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="text-red-600 border-red-200 hover:bg-red-50 hover:border-red-300 dark:border-red-900 dark:hover:bg-red-950"
+                      onClick={handleArchiveClient}
+                      disabled={archiveClient.isPending}
+                    >
+                      <Archive className="mr-1 h-4 w-4" /> Archive
+                    </Button>
+                  )}
+                  {canManage && (
+                    <Button size="sm" variant="outline" onClick={startEdit}>
+                      <Pencil className="mr-1 h-4 w-4" /> Edit
+                    </Button>
+                  )}
+                </>
               )}
             </div>
           )}
