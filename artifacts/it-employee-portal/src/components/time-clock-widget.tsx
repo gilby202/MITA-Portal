@@ -63,9 +63,14 @@ export function TimeClockWidget() {
     try {
       await clockOut.mutateAsync({ data: {} });
       refresh();
-      // Auto-stop on the server also stops any active ticket work sessions; refresh ticket lists so the
-      // header active-ticket badge and ticket pages reflect that immediately.
-      qc.invalidateQueries({ queryKey: ["/api/tickets"] });
+      // Auto-stop on the server also stops any active ticket work sessions; refresh anything ticket-related
+      // (lists AND per-ticket /work endpoints) so the header badge and any open ticket page update instantly.
+      qc.invalidateQueries({
+        predicate: (q) => {
+          const k = q.queryKey?.[0];
+          return typeof k === "string" && k.startsWith("/api/tickets");
+        },
+      });
       qc.invalidateQueries({ queryKey: ["/api/dashboard"] });
       toast({ title: "Clocked out", description: "Shift saved. Any active ticket timers were stopped." });
     } catch {
