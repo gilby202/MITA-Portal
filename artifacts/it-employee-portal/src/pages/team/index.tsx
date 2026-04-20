@@ -111,26 +111,30 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
           {user.department && ` · ${user.department}`}
         </p>
 
-        {showTimers && user.isOnline && (
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+        {user.isOnline && (
+          <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
             {sessionMs !== null && (
-              <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3 text-gray-400" />
-                <span className="font-mono">Session: {formatDuration(sessionMs)}</span>
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 px-1.5 py-0.5 rounded">
+                <Clock className="h-2.5 w-2.5 text-gray-400" />
+                {formatDuration(sessionMs)}
               </span>
             )}
             {inactivityMs !== null && (
-              <span className={`flex items-center gap-1 ${status === "idle" ? "text-amber-600 dark:text-amber-400" : status === "inactive" ? "text-orange-600 dark:text-orange-400" : ""}`}>
-                <MousePointer className="h-3 w-3" />
-                <span className="font-mono">
-                  {status === "active" ? "Active now" : `Inactive: ${formatDuration(inactivityMs)}`}
-                </span>
+              <span className={`inline-flex items-center gap-1 text-[11px] font-mono px-1.5 py-0.5 rounded ${
+                status === "active"
+                  ? "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400"
+                  : status === "idle"
+                  ? "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"
+                  : "bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-400"
+              }`}>
+                <MousePointer className="h-2.5 w-2.5" />
+                {status === "active" ? "Active" : `Idle ${formatDuration(inactivityMs)}`}
               </span>
             )}
-            {countdownMs !== null && status !== "active" && countdownMs > 0 && (
-              <span className="flex items-center gap-1 text-red-500 dark:text-red-400">
-                <Timer className="h-3 w-3" />
-                <span className="font-mono">Timeout in: {formatDuration(countdownMs)}</span>
+            {showTimers && countdownMs !== null && status !== "active" && countdownMs > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded">
+                <Timer className="h-2.5 w-2.5" />
+                {formatDuration(countdownMs)}
               </span>
             )}
           </div>
