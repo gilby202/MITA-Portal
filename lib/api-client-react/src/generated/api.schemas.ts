@@ -244,6 +244,8 @@ export interface Ticket {
   updatedAt: string;
   totalWorkedMinutes: number;
   hasActiveWork: boolean;
+  activeWorkerNames: string[];
+  allowedRoles: string[];
 }
 
 export interface Task {
@@ -379,6 +381,7 @@ export interface TicketInput {
   dueDate: string;
   billingStatus?: BillingStatus;
   internalNotes?: string;
+  allowedRoles?: string[];
 }
 
 export interface TicketUpdateInput {

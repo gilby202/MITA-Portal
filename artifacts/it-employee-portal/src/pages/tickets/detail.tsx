@@ -19,7 +19,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap, Save, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap, Save, RotateCcw, Trash2, ShieldCheck, Lock } from "lucide-react";
 import { formatDistanceToNow, format } from "date-fns";
 
 const PRIORITY_COLORS: Record<string, string> = {
@@ -73,7 +73,7 @@ function ElapsedTimer({ startedAt }: { startedAt: string }) {
 export default function TicketDetail() {
   const { id } = useParams<{ id: string }>();
   const { data: session } = useGetSession();
-  const { data: ticket, isLoading, refetch } = useGetTicket(id || "");
+  const { data: ticket, isLoading, error, refetch } = useGetTicket(id || "");
   const { data: workData, refetch: refetchWork } = useListTicketWork(id || "");
   const qc = useQueryClient();
 
@@ -100,6 +100,7 @@ export default function TicketDetail() {
   const [draftAssignedToId, setDraftAssignedToId] = useState<string | null>(null);
   const [draftSlaLevelId, setDraftSlaLevelId] = useState<string | null>(null);
   const [draftBillingStatus, setDraftBillingStatus] = useState("");
+  const [draftAllowedRoles, setDraftAllowedRoles] = useState<string[]>([]);
 
   useEffect(() => {
     if (ticket) {
@@ -108,6 +109,7 @@ export default function TicketDetail() {
       setDraftAssignedToId(ticket.assignedToId ?? null);
       setDraftSlaLevelId(ticket.slaLevelId ?? null);
       setDraftBillingStatus(ticket.billingStatus);
+      setDraftAllowedRoles(ticket.allowedRoles ?? []);
     }
   }, [ticket]);
 
@@ -116,7 +118,8 @@ export default function TicketDetail() {
     draftPriority !== ticket.priority ||
     draftAssignedToId !== (ticket.assignedToId ?? null) ||
     draftSlaLevelId !== (ticket.slaLevelId ?? null) ||
-    draftBillingStatus !== ticket.billingStatus
+    draftBillingStatus !== ticket.billingStatus ||
+    JSON.stringify([...draftAllowedRoles].sort()) !== JSON.stringify([...(ticket.allowedRoles ?? [])].sort())
   ) : false;
 
   async function handleSaveConfirmed() {
@@ -129,6 +132,7 @@ export default function TicketDetail() {
       if (draftAssignedToId !== (ticket.assignedToId ?? null)) updates.assignedToId = draftAssignedToId;
       if (draftSlaLevelId !== (ticket.slaLevelId ?? null)) updates.slaLevelId = draftSlaLevelId;
       if (draftBillingStatus !== ticket.billingStatus) updates.billingStatus = draftBillingStatus;
+      if (JSON.stringify([...draftAllowedRoles].sort()) !== JSON.stringify([...(ticket.allowedRoles ?? [])].sort())) updates.allowedRoles = draftAllowedRoles;
       await updateTicket.mutateAsync({ id: id!, data: updates as any });
       refetch();
       qc.invalidateQueries({ queryKey: ["/api/tickets"] });
@@ -146,6 +150,7 @@ export default function TicketDetail() {
       setDraftAssignedToId(ticket.assignedToId ?? null);
       setDraftSlaLevelId(ticket.slaLevelId ?? null);
       setDraftBillingStatus(ticket.billingStatus);
+      setDraftAllowedRoles(ticket.allowedRoles ?? []);
     }
   }
 
@@ -238,6 +243,8 @@ export default function TicketDetail() {
     qc.invalidateQueries({ queryKey: ["listTickets"] });
   }
 
+  const isAccessDenied = (error as any)?.status === 403 || (error as any)?.message?.includes("Access denied");
+
   if (isLoading) return (
     <div className="space-y-4 max-w-5xl mx-auto">
       <Skeleton className="h-8 w-48" />
@@ -245,6 +252,29 @@ export default function TicketDetail() {
       <Skeleton className="h-64 w-full" />
     </div>
   );
+
+  if (isAccessDenied || (!ticket && error)) return (
+    <div className="max-w-5xl mx-auto">
+      <Link href="/tickets" className="inline-flex items-center text-sm text-gray-500 hover:text-gray-900 dark:hover:text-gray-100 mb-6">
+        <ArrowLeft className="mr-1 h-4 w-4" /> Back to tickets
+      </Link>
+      <div className="flex flex-col items-center justify-center py-20 gap-4 text-center bg-white dark:bg-gray-950 rounded-xl border border-red-200 dark:border-red-900">
+        <div className="h-16 w-16 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
+          <Lock className="h-8 w-8 text-red-500" />
+        </div>
+        <h2 className="text-xl font-bold text-gray-900 dark:text-white">Access Denied</h2>
+        <p className="text-sm text-gray-500 max-w-sm">
+          You don't have permission to view this ticket. It may be restricted to specific roles. Contact your manager or admin if you believe this is an error.
+        </p>
+        <Link href="/tickets">
+          <button className="mt-2 px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:opacity-90 transition-opacity">
+            Return to Tickets
+          </button>
+        </Link>
+      </div>
+    </div>
+  );
+
   if (!ticket) return <div className="p-8 text-center text-gray-500">Ticket not found</div>;
 
   const sessions = workData?.sessions ?? [];
@@ -575,6 +605,63 @@ export default function TicketDetail() {
               <div className="flex justify-between">
                 <span className="text-gray-500">Created By</span>
                 <span className="font-medium">{ticket.createdByName}</span>
+              </div>
+
+              <div className="border-t border-gray-100 dark:border-gray-800 pt-3">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <ShieldCheck className="h-3.5 w-3.5 text-gray-400" />
+                  <span className="text-xs font-medium text-gray-500">Role Visibility</span>
+                </div>
+                {canManage ? (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] text-gray-400 mb-2">
+                      {draftAllowedRoles.length === 0 ? "Visible to all permitted users (default)." : "Only selected roles can view this ticket."}
+                    </p>
+                    {[
+                      { value: "technician", label: "Technician" },
+                      { value: "dispatcher", label: "Dispatcher" },
+                      { value: "manager", label: "Manager" },
+                      { value: "sales", label: "Sales" },
+                      { value: "billing", label: "Billing" },
+                      { value: "admin", label: "Admin" },
+                    ].map(r => (
+                      <label key={r.value} className="flex items-center gap-2 cursor-pointer text-xs text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-gray-100">
+                        <input
+                          type="checkbox"
+                          className="rounded"
+                          checked={draftAllowedRoles.includes(r.value)}
+                          onChange={e => {
+                            if (e.target.checked) {
+                              setDraftAllowedRoles(prev => [...prev, r.value]);
+                            } else {
+                              setDraftAllowedRoles(prev => prev.filter(x => x !== r.value));
+                            }
+                          }}
+                        />
+                        {r.label}
+                      </label>
+                    ))}
+                    {draftAllowedRoles.length > 0 && (
+                      <button
+                        type="button"
+                        className="text-[11px] text-gray-400 hover:text-gray-600 underline mt-1"
+                        onClick={() => setDraftAllowedRoles([])}
+                      >
+                        Clear (visible to all)
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {(ticket.allowedRoles ?? []).length === 0 ? (
+                      <span className="text-xs text-gray-400">All roles</span>
+                    ) : (
+                      (ticket.allowedRoles ?? []).map(r => (
+                        <span key={r} className="text-[11px] bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 px-1.5 py-0.5 rounded capitalize">{r}</span>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 

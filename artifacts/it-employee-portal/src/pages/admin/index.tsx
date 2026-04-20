@@ -5,6 +5,7 @@ import { SchedulesCard } from "./schedules";
 import { AdminTimesheetsCard } from "./timesheets";
 import { UsersCard } from "./users";
 import SlaLevelsAdmin from "./sla-levels";
+import { TicketVisibilitySettingsCard } from "./ticket-visibility-settings";
 import PermissionsAdmin from "./permissions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole } from "lucide-react";
@@ -124,6 +125,13 @@ export default function Admin() {
 
           <TabsContent value="tickets" className="space-y-6 mt-4">
             <SlaLevelsAdmin />
+            <div>
+              <div className="mb-4">
+                <h2 className="text-base font-semibold text-foreground">Visibility Settings</h2>
+                <p className="text-sm text-muted-foreground">Control role-based access to tickets across the portal.</p>
+              </div>
+              <TicketVisibilitySettingsCard />
+            </div>
           </TabsContent>
 
           <TabsContent value="permissions" className="mt-4">

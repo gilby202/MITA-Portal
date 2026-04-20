@@ -89,6 +89,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
     dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     internalNotes: "",
   });
+  const [allowedRoles, setAllowedRoles] = useState<string[]>([]);
 
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
@@ -146,15 +147,17 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
           billingStatus: form.billingStatus as any,
           dueDate: new Date(form.dueDate).toISOString(),
           internalNotes: form.internalNotes,
+          allowedRoles: allowedRoles.length > 0 ? allowedRoles : undefined,
         },
       });
-      qc.invalidateQueries({ queryKey: ["listTickets"] });
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] });
       onClose();
       setForm({
         title: "", description: "", clientId: "", category: "General", source: "Portal",
         priority: "Medium", status: "New", assignedToId: "", slaLevelId: "", billingStatus: "Non-billable",
         dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10), internalNotes: "",
       });
+      setAllowedRoles([]);
     } finally {
       setSaving(false);
     }
@@ -316,6 +319,52 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
           <div className="space-y-1.5">
             <Label>Internal Notes</Label>
             <Textarea value={form.internalNotes} onChange={e => set("internalNotes", e.target.value)} placeholder="Internal notes (not visible to client)" rows={2} />
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+            <div>
+              <Label className="flex items-center gap-1.5 text-sm font-medium">
+                <span>Who can see this ticket?</span>
+              </Label>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {allowedRoles.length === 0 ? "Visible to all permitted users (default)." : "Only checked roles can view this ticket."}
+              </p>
+            </div>
+            <div className="grid grid-cols-3 gap-x-4 gap-y-1.5">
+              {[
+                { value: "technician", label: "Technician" },
+                { value: "dispatcher", label: "Dispatcher" },
+                { value: "manager", label: "Manager" },
+                { value: "sales", label: "Sales" },
+                { value: "billing", label: "Billing" },
+                { value: "admin", label: "Admin" },
+              ].map(r => (
+                <label key={r.value} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
+                  <input
+                    type="checkbox"
+                    className="rounded"
+                    checked={allowedRoles.includes(r.value)}
+                    onChange={e => {
+                      if (e.target.checked) {
+                        setAllowedRoles(prev => [...prev, r.value]);
+                      } else {
+                        setAllowedRoles(prev => prev.filter(x => x !== r.value));
+                      }
+                    }}
+                  />
+                  {r.label}
+                </label>
+              ))}
+            </div>
+            {allowedRoles.length > 0 && (
+              <button
+                type="button"
+                className="text-xs text-gray-400 hover:text-gray-600 underline"
+                onClick={() => setAllowedRoles([])}
+              >
+                Clear (visible to all)
+              </button>
+            )}
           </div>
 
           <DialogFooter>

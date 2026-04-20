@@ -345,6 +345,8 @@ export const ListTicketsResponseItem = zod.object({
   updatedAt: zod.string(),
   totalWorkedMinutes: zod.number(),
   hasActiveWork: zod.boolean(),
+  activeWorkerNames: zod.array(zod.string()),
+  allowedRoles: zod.array(zod.string()),
 });
 export const ListTicketsResponse = zod.array(ListTicketsResponseItem);
 
@@ -374,6 +376,7 @@ export const CreateTicketBody = zod.object({
     .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
     .optional(),
   internalNotes: zod.string().optional(),
+  allowedRoles: zod.array(zod.string()).optional(),
 });
 
 /**
@@ -419,6 +422,7 @@ export const GetTicketResponse = zod
     updatedAt: zod.string(),
     totalWorkedMinutes: zod.number(),
     hasActiveWork: zod.boolean(),
+    allowedRoles: zod.array(zod.string()),
   })
   .and(
     zod.object({
@@ -508,6 +512,7 @@ export const UpdateTicketBody = zod.object({
     .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
     .optional(),
   internalNotes: zod.string().optional(),
+  allowedRoles: zod.array(zod.string()).optional(),
 });
 
 export const UpdateTicketResponse = zod.object({
@@ -545,6 +550,8 @@ export const UpdateTicketResponse = zod.object({
   updatedAt: zod.string(),
   totalWorkedMinutes: zod.number(),
   hasActiveWork: zod.boolean(),
+  activeWorkerNames: zod.array(zod.string()),
+  allowedRoles: zod.array(zod.string()),
 });
 
 /**

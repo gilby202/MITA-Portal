@@ -145,7 +145,21 @@ function ticketRow(row: any) {
     activeWorkerNames: row.active_worker_names
       ? (row.active_worker_names as string).split("||").filter(Boolean)
       : [],
+    allowedRoles: Array.isArray(row.allowed_roles) ? row.allowed_roles : [],
   };
+}
+
+const DEFAULT_TICKET_VISIBILITY = { defaultVisibility: "all", adminCanOverride: true, managerCanSeeAll: false };
+async function getTicketVisibilitySettings() {
+  const result = await pool.query("select value from system_settings where key = 'ticket_visibility'");
+  return { ...DEFAULT_TICKET_VISIBILITY, ...(result.rows[0]?.value ?? {}) };
+}
+function canSeeTicket(role: string, allowedRoles: string[], vis: typeof DEFAULT_TICKET_VISIBILITY): boolean {
+  if (role === "super_admin") return true;
+  if (vis.adminCanOverride && role === "admin") return true;
+  if (vis.managerCanSeeAll && role === "manager") return true;
+  if (!allowedRoles || allowedRoles.length === 0) return vis.defaultVisibility === "all";
+  return allowedRoles.includes(role);
 }
 
 function taskRow(row: any) {
@@ -882,7 +896,29 @@ router.get("/admin/timesheets", async (req: AuthedRequest, res) => {
   res.json(api.ListAdminTimesheetsResponse.parse(result.rows.map(timeEntryRow)));
 });
 
+router.get("/ticket-visibility-settings", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  if (!["super_admin", "admin"].includes(user.role)) { res.status(403).json({ message: "Forbidden" }); return; }
+  res.json(await getTicketVisibilitySettings());
+});
+
+router.put("/ticket-visibility-settings", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  if (user.role !== "super_admin") { res.status(403).json({ message: "Super admin only" }); return; }
+  const body = req.body as { defaultVisibility?: string; adminCanOverride?: boolean; managerCanSeeAll?: boolean };
+  const current = await getTicketVisibilitySettings();
+  const updated = { ...current, ...body };
+  await pool.query(
+    "insert into system_settings (key, value, updated_at) values ('ticket_visibility', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
+    [updated],
+  );
+  await audit(user.id, "settings_update", "settings", "ticket_visibility", `${user.name} updated ticket visibility settings`);
+  res.json(updated);
+});
+
 router.get("/tickets", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const vis = await getTicketVisibilitySettings();
   const parsed = api.ListTicketsQueryParams.parse(req.query);
   let where = "";
   let params: unknown[] = [];
@@ -890,17 +926,20 @@ router.get("/tickets", async (req: AuthedRequest, res) => {
   if (parsed.view === "mine") { where = "where t.assigned_to_id = $1"; params = [req.portalUser!.id]; }
   if (parsed.view === "overdue") where = "where t.due_date < now() and t.status not in ('Resolved','Closed')";
   if (parsed.view === "highPriority") where = "where t.priority in ('High','Critical')";
-  res.json(api.ListTicketsResponse.parse(await tickets(where, params)));
+  const all = await tickets(where, params);
+  const visible = all.filter(t => canSeeTicket(user.role, t.allowedRoles, vis));
+  res.json(api.ListTicketsResponse.parse(visible));
 });
 
 router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
   const body = api.CreateTicketBody.parse(req.body);
   const ticketId = id("t");
+  const rolesArray = body.allowedRoles && body.allowedRoles.length > 0 ? body.allowedRoles : [];
   await pool.query(
-    "insert into tickets (id,title,description,client_id,category,source,priority,status,sla_level_id,assigned_to_id,created_by_id,due_date,billing_status,internal_notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)",
-    [ticketId, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? ""],
+    "insert into tickets (id,title,description,client_id,category,source,priority,status,sla_level_id,assigned_to_id,created_by_id,due_date,billing_status,internal_notes,allowed_roles) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+    [ticketId, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? "", rolesArray],
   );
-  await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`);
+  await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
   const created = await tickets("where t.id = $1", [ticketId]);
   res.status(201).json(api.ListTicketsResponseItem.parse(created[0]));
 });
@@ -921,10 +960,13 @@ router.delete("/tickets/:id", async (req: AuthedRequest, res) => {
   res.status(204).end();
 });
 
-router.get("/tickets/:id", async (req, res) => {
+router.get("/tickets/:id", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
   const params = api.GetTicketParams.parse(req.params);
   const [ticket] = await tickets("where t.id = $1", [params.id]);
   if (!ticket) { res.status(404).json({ message: "Ticket not found" }); return; }
+  const vis = await getTicketVisibilitySettings();
+  if (!canSeeTicket(user.role, ticket.allowedRoles, vis)) { res.status(403).json({ message: "Access denied — you do not have permission to view this ticket." }); return; }
   const raw = await pool.query("select internal_notes from tickets where id = $1", [params.id]);
   const comments = await pool.query("select tc.id, tc.author_id as actor_id, u.name as actor_name, 'comment' as action, 'ticket' as entity_type, tc.ticket_id as entity_id, tc.body as summary, tc.created_at from ticket_comments tc join portal_users u on u.id = tc.author_id where tc.ticket_id = $1 order by tc.created_at", [params.id]);
   const history = await pool.query("select al.*, u.name as actor_name from activity_logs al join portal_users u on u.id = al.actor_id where al.entity_type = 'ticket' and al.entity_id = $1 order by al.created_at desc", [params.id]);
@@ -945,10 +987,15 @@ router.get("/tickets/:id", async (req, res) => {
 });
 
 router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
   const params = api.UpdateTicketParams.parse(req.params);
   const body = api.UpdateTicketBody.parse(req.body);
   const current = await pool.query("select * from tickets where id = $1", [params.id]);
   if (!current.rows[0]) { res.status(404).json({ message: "Ticket not found" }); return; }
+  const vis = await getTicketVisibilitySettings();
+  if (!canSeeTicket(user.role, current.rows[0].allowed_roles ?? [], vis)) { res.status(403).json({ message: "Access denied" }); return; }
+  const oldRoles: string[] = current.rows[0].allowed_roles ?? [];
+  const newRoles = "allowedRoles" in body ? (body.allowedRoles ?? []) : oldRoles;
   await pool.query(
     `update tickets set
       title = coalesce($1,title),
@@ -962,16 +1009,20 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
       due_date = coalesce($9,due_date),
       billing_status = coalesce($10,billing_status),
       internal_notes = coalesce($11,internal_notes),
+      allowed_roles = $12,
       resolved_at = case when $6 in ('Resolved','Closed') then now() else resolved_at end,
       updated_at = now()
-    where id = $12`,
+    where id = $13`,
     [body.title ?? null, body.description ?? null, body.category ?? null, body.source ?? null,
      body.priority ?? null, body.status ?? null,
      "slaLevelId" in body ? (body.slaLevelId ?? null) : current.rows[0].sla_level_id,
      "assignedToId" in body ? (body.assignedToId ?? null) : current.rows[0].assigned_to_id,
-     body.dueDate ?? null, body.billingStatus ?? null, body.internalNotes ?? null, params.id],
+     body.dueDate ?? null, body.billingStatus ?? null, body.internalNotes ?? null, newRoles, params.id],
   );
-  await audit(req.portalUser!.id, "ticket_update", "ticket", params.id, `${req.portalUser!.name} updated ticket ${params.id}`, body);
+  if (JSON.stringify(oldRoles.sort()) !== JSON.stringify([...newRoles].sort())) {
+    await audit(user.id, "ticket_visibility_change", "ticket", params.id, `${user.name} changed ticket visibility: [${oldRoles.join(", ")}] → [${newRoles.join(", ")}]`, { oldRoles, newRoles });
+  }
+  await audit(user.id, "ticket_update", "ticket", params.id, `${user.name} updated ticket ${params.id}`, body);
   const [updated] = await tickets("where t.id = $1", [params.id]);
   res.json(api.UpdateTicketResponse.parse(updated));
 });

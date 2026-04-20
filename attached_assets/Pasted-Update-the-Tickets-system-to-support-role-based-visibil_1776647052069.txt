@@ -1,0 +1,79 @@
+Update the Tickets system to support role-based visibility.
+
+Goal:
+Only users with specific roles can see certain tickets. Each ticket can be tagged with one or multiple roles, and only users with matching roles (or higher permissions) can view and interact with those tickets.
+
+Core requirements:
+
+1. Role-Based Ticket Visibility
+- Add a field to each ticket called "allowed_roles".
+- This should support multiple roles per ticket (array or relational table).
+- Only users whose role matches one of the allowed_roles can:
+  - view the ticket
+  - open the ticket details
+  - interact with the ticket (based on permissions)
+
+2. Default Behavior
+- If no roles are assigned to a ticket:
+  - define a default behavior (e.g., visible to all permitted users or only admins)
+- Make this configurable in admin settings.
+
+3. Ticket Creation / Editing
+- When creating or editing a ticket, allow selecting one or multiple roles:
+  - multi-select dropdown of all roles (Technician, Manager, Dispatcher, etc.)
+- Store selected roles with the ticket.
+
+4. Backend Enforcement (critical)
+- Enforce role checks in all backend API routes:
+  - ticket list endpoint
+  - ticket detail endpoint
+  - ticket update endpoints
+- Never rely only on frontend filtering.
+
+5. Ticket List Filtering
+- When fetching tickets for a user:
+  - only return tickets where user.role exists in ticket.allowed_roles
+- Also allow:
+  - Super Admin to see all tickets
+  - Admin override if enabled
+
+6. UI Behavior
+- Users should only see tickets they have access to.
+- If a user somehow tries to access a restricted ticket URL:
+  - block access and show "Access Denied"
+- In ticket creation/edit UI:
+  - clearly label role visibility section (e.g., "Who can see this ticket?")
+
+7. Permissions Integration
+- Integrate this with the existing permissions system:
+  - ability to override visibility rules for specific users if needed
+- Example:
+  - A technician normally cannot see Sales tickets
+  - But a specific technician can be granted access via override
+
+8. Admin Settings
+- Add settings for:
+  - default ticket visibility behavior
+  - whether Admin can override all role restrictions
+  - whether Managers can see all team tickets regardless of role tags
+
+9. Database Design
+- Create structure for:
+  - tickets
+  - roles
+  - ticket_roles (many-to-many relationship)
+- Ensure scalability for multiple roles per ticket.
+
+10. Audit Logging
+- Log changes when:
+  - roles are added/removed from a ticket
+  - visibility rules are changed
+- Store:
+  - user who made the change
+  - timestamp
+  - old roles vs new roles
+
+11. Build Notes
+- Make this secure, scalable, and reusable.
+- Keep logic consistent across frontend and backend.
+- Ensure performance is optimized when filtering tickets by role.
