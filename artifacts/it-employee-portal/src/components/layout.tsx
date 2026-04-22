@@ -28,6 +28,7 @@ import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
 import { getGetSessionQueryKey, useGetBranding, useGetSession, useGetUnreadNotificationCount, setUnauthorizedHandler } from "@workspace/api-client-react";
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
+import { NotificationsBell } from "@/components/notifications-bell";
 import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import { useLogout } from "@/hooks/use-logout";
@@ -258,6 +259,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-3">
             <TimeClockWidget />
+            <NotificationsBell />
             <ThemeToggle />
             <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => setLocation("/search")}>
               <Search className="mr-2 h-4 w-4" />
