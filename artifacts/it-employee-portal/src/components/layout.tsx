@@ -19,8 +19,15 @@ import {
   LogOut,
   X,
   UserCheck,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useState, useEffect } from "react";
+import {
+  useNotificationSound,
+  isNotificationSoundMuted,
+  setNotificationSoundMuted,
+} from "@/hooks/use-notification-sound";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TimeClockWidget } from "@/components/time-clock-widget";
@@ -83,6 +90,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
   });
   const unreadCount = unreadData?.count ?? 0;
   const unreadLabel = unreadCount > 99 ? "99+" : String(unreadCount);
+
+  useNotificationSound(unreadData?.count);
+  const [soundMuted, setSoundMuted] = useState<boolean>(() => isNotificationSoundMuted());
+  const toggleSound = () => {
+    const next = !soundMuted;
+    setSoundMuted(next);
+    setNotificationSoundMuted(next);
+  };
 
   useInactivityLogout();
   useActivityTracker();
@@ -260,6 +275,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3">
             <TimeClockWidget />
             <NotificationsBell />
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleSound}
+              aria-label={soundMuted ? "Unmute notification sounds" : "Mute notification sounds"}
+              title={soundMuted ? "Unmute notification sounds" : "Mute notification sounds"}
+              data-testid="button-toggle-notification-sound"
+            >
+              {soundMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+            </Button>
             <ThemeToggle />
             <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => setLocation("/search")}>
               <Search className="mr-2 h-4 w-4" />
