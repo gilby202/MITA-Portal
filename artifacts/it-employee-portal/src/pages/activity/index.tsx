@@ -15,6 +15,10 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { ChevronDown } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
 import { formatDistanceToNow, format, isToday, isYesterday, startOfDay, subDays } from "date-fns";
 import {
@@ -166,7 +170,7 @@ export default function Activity() {
   const { data: activity, isLoading, isError, error, refetch } = useListActivity();
 
   const [search, setSearch] = useState("");
-  const [actionFilter, setActionFilter] = useState<string>("all");
+  const [actionFilter, setActionFilter] = useState<string[]>([]);
   const [entityFilter, setEntityFilter] = useState<string>("all");
   const [actorFilter, setActorFilter] = useState<string>("all");
   const [dateRange, setDateRange] = useState<DateRangeKey>("7d");
@@ -185,7 +189,7 @@ export default function Activity() {
     const lowerBound = dateLowerBound(dateRange);
     const q = search.trim().toLowerCase();
     return items.filter((i) => {
-      if (actionFilter !== "all" && i.action !== actionFilter) return false;
+      if (actionFilter.length > 0 && !actionFilter.includes(i.action)) return false;
       if (entityFilter !== "all" && i.entityType !== entityFilter) return false;
       if (isPrivileged && actorFilter !== "all" && i.actorId !== actorFilter) return false;
       if (lowerBound && new Date(i.createdAt) < lowerBound) return false;
@@ -219,15 +223,28 @@ export default function Activity() {
   }, [filtered]);
 
   const totalUnfiltered = items.length;
-  const hasActiveFilters = search.trim() !== "" || actionFilter !== "all" || entityFilter !== "all" || actorFilter !== "all" || dateRange !== "7d";
+  const hasActiveFilters = search.trim() !== "" || actionFilter.length > 0 || entityFilter !== "all" || actorFilter !== "all" || dateRange !== "7d";
 
   const clearFilters = () => {
     setSearch("");
-    setActionFilter("all");
+    setActionFilter([]);
     setEntityFilter("all");
     setActorFilter("all");
     setDateRange("7d");
   };
+
+  const toggleAction = (action: string) => {
+    setActionFilter((prev) =>
+      prev.includes(action) ? prev.filter((a) => a !== action) : [...prev, action],
+    );
+  };
+
+  const actionFilterLabel =
+    actionFilter.length === 0
+      ? "All actions"
+      : actionFilter.length === 1
+      ? actionLabel(actionFilter[0])
+      : `${actionFilter.length} actions`;
 
   return (
     <div className="space-y-6">
@@ -266,15 +283,58 @@ export default function Activity() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={actionFilter} onValueChange={setActionFilter}>
-                  <SelectTrigger data-testid="activity-filter-action" className="w-full" aria-label="Filter by action"><SelectValue placeholder="Action" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All actions</SelectItem>
-                    {actionOptions.map(a => (
-                      <SelectItem key={a} value={a}>{actionLabel(a)}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      data-testid="activity-filter-action"
+                      aria-label="Filter by action"
+                      className="w-full justify-between font-normal h-9"
+                    >
+                      <span className="truncate">{actionFilterLabel}</span>
+                      <ChevronDown className="h-4 w-4 opacity-50 shrink-0 ml-2" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-64 p-0">
+                    <div className="flex items-center justify-between px-3 py-2 border-b">
+                      <span className="text-xs font-medium text-gray-500">Actions</span>
+                      {actionFilter.length > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-6 text-xs px-2"
+                          onClick={() => setActionFilter([])}
+                          data-testid="activity-filter-action-clear"
+                        >
+                          Clear
+                        </Button>
+                      )}
+                    </div>
+                    <ScrollArea className="max-h-72">
+                      <div className="p-2">
+                        {actionOptions.length === 0 ? (
+                          <p className="text-xs text-gray-400 px-2 py-3 text-center">No actions available</p>
+                        ) : actionOptions.map((a) => {
+                          const checked = actionFilter.includes(a);
+                          return (
+                            <label
+                              key={a}
+                              className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-gray-800 cursor-pointer text-sm"
+                              data-testid={`activity-filter-action-option-${a}`}
+                            >
+                              <Checkbox
+                                checked={checked}
+                                onCheckedChange={() => toggleAction(a)}
+                              />
+                              <span className="truncate">{actionLabel(a)}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </ScrollArea>
+                  </PopoverContent>
+                </Popover>
                 <Select value={entityFilter} onValueChange={setEntityFilter}>
                   <SelectTrigger data-testid="activity-filter-entity" className="w-full" aria-label="Filter by entity type"><SelectValue placeholder="Entity" /></SelectTrigger>
                   <SelectContent>
