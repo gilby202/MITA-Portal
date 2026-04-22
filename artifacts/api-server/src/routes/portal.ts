@@ -1136,10 +1136,23 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
   );
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
   if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
+    const meta = await pool.query<{ ticket_number: number; business_name: string }>(
+      "select t.ticket_number, c.business_name from tickets t join clients c on c.id = t.client_id where t.id = $1",
+      [ticketId],
+    );
+    const ticketNumber = meta.rows[0]?.ticket_number;
+    const clientName = meta.rows[0]?.business_name ?? "client";
+    const desc = (body.description ?? "").trim().replace(/\s+/g, " ");
+    const snippet = desc.length > 140 ? `${desc.slice(0, 140)}…` : desc;
+    const titlePrefix = ticketNumber ? `#${ticketNumber} ` : "";
     await notify({
       userId: body.assignedToId,
-      title: `New ticket assigned: ${body.title}`,
-      body: `${req.portalUser!.name} assigned this ${body.priority.toLowerCase()}-priority ticket to you.`,
+      title: `New ticket assigned: ${titlePrefix}${body.title}`,
+      body: [
+        `${req.portalUser!.name} assigned this ${body.priority.toLowerCase()}-priority ${body.category} ticket to you.`,
+        `Client: ${clientName}`,
+        snippet ? `Details: ${snippet}` : null,
+      ].filter(Boolean).join("\n"),
       type: "ticket",
       entityType: "ticket",
       entityId: ticketId,
@@ -1234,10 +1247,26 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
     const newAssignee: string | null = body.assignedToId ?? null;
     if (newAssignee && newAssignee !== oldAssignee && newAssignee !== user.id) {
       const ticketTitle: string = body.title ?? current.rows[0].title;
+      const meta = await pool.query<{ ticket_number: number; business_name: string }>(
+        "select t.ticket_number, c.business_name from tickets t join clients c on c.id = t.client_id where t.id = $1",
+        [params.id],
+      );
+      const ticketNumber = meta.rows[0]?.ticket_number;
+      const clientName = meta.rows[0]?.business_name ?? "client";
+      const priority: string = (body.priority ?? current.rows[0].priority ?? "Medium");
+      const category: string = (body.category ?? current.rows[0].category ?? "");
+      const description: string = (body.description ?? current.rows[0].description ?? "");
+      const desc = description.trim().replace(/\s+/g, " ");
+      const snippet = desc.length > 140 ? `${desc.slice(0, 140)}…` : desc;
+      const titlePrefix = ticketNumber ? `#${ticketNumber} ` : "";
       await notify({
         userId: newAssignee,
-        title: `Ticket assigned: ${ticketTitle}`,
-        body: `${user.name} assigned this ticket to you.`,
+        title: `Ticket assigned: ${titlePrefix}${ticketTitle}`,
+        body: [
+          `${user.name} assigned this ${priority.toLowerCase()}-priority${category ? ` ${category}` : ""} ticket to you.`,
+          `Client: ${clientName}`,
+          snippet ? `Details: ${snippet}` : null,
+        ].filter(Boolean).join("\n"),
         type: "ticket",
         entityType: "ticket",
         entityId: params.id,
