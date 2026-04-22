@@ -417,15 +417,17 @@ export default function TicketDetail() {
                     <p className="text-sm text-gray-500 text-center py-4">No comments yet. Be the first to comment.</p>
                   ) : ticket.comments.map(c => (
                     <div key={c.id} className="flex gap-3">
-                      <UserAvatar name={c.actorName ?? "?"} avatarUrl={c.actorAvatarUrl} size="sm" />
-                      <div className="flex-1">
-                        <div className="flex items-baseline gap-2 mb-1">
-                          <span className="text-sm font-medium">{c.actorName}</span>
+                      <div className="shrink-0">
+                        <UserAvatar name={c.actorName ?? "?"} avatarUrl={c.actorAvatarUrl} size="sm" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline gap-2 mb-1 flex-wrap">
+                          <span className="text-sm font-medium truncate">{c.actorName}</span>
                           <span className="text-xs text-gray-400">
                             {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
                           </span>
                         </div>
-                        <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-300">
+                        <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
                           {c.summary}
                         </div>
                       </div>
