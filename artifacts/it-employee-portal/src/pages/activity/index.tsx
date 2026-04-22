@@ -45,13 +45,14 @@ import {
   X,
 } from "lucide-react";
 
-type DateRangeKey = "today" | "7d" | "30d" | "all";
+type DateRangeKey = "today" | "7d" | "30d" | "all" | "custom";
 
 const DATE_RANGE_LABELS: Record<DateRangeKey, string> = {
   today: "Today",
   "7d": "Last 7 days",
   "30d": "Last 30 days",
   all: "All time",
+  custom: "Custom range",
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -148,6 +149,13 @@ function dateLowerBound(range: DateRangeKey): Date | null {
   return null;
 }
 
+function parseLocalDateInput(value: string): Date | null {
+  if (!value) return null;
+  const [y, m, d] = value.split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
 function entityHref(item: ActivityItem): string | null {
   if (!item.entityId) return null;
   switch (item.entityType) {
@@ -163,9 +171,7 @@ function entityHref(item: ActivityItem): string | null {
 }
 
 export default function Activity() {
-  const { data: session } = useGetSession();
-  const role = session?.user.role ?? "";
-  const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
+  useGetSession();
 
   const { data: activity, isLoading, isError, error, refetch } = useListActivity();
 
@@ -174,6 +180,8 @@ export default function Activity() {
   const [entityFilter, setEntityFilter] = useState<string>("all");
   const [actorFilter, setActorFilter] = useState<string>("all");
   const [dateRange, setDateRange] = useState<DateRangeKey>("7d");
+  const [customFrom, setCustomFrom] = useState<string>("");
+  const [customTo, setCustomTo] = useState<string>("");
 
   const items: ActivityItem[] = activity ?? [];
 
@@ -185,21 +193,30 @@ export default function Activity() {
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
   }, [items]);
 
+  // The backend already scopes activity by role (managers/admins see all, others
+  // see only their own). Show the actor filter when the dataset spans multiple
+  // actors, regardless of viewer role.
+  const showActorFilter = actorOptions.length > 1;
+
   const filtered = useMemo(() => {
-    const lowerBound = dateLowerBound(dateRange);
+    const lowerBound = dateRange === "custom" ? parseLocalDateInput(customFrom) : dateLowerBound(dateRange);
+    const upperBoundRaw = dateRange === "custom" ? parseLocalDateInput(customTo) : null;
+    const upperBound = upperBoundRaw ? new Date(upperBoundRaw.getTime() + 24 * 60 * 60 * 1000 - 1) : null;
     const q = search.trim().toLowerCase();
     return items.filter((i) => {
       if (actionFilter.length > 0 && !actionFilter.includes(i.action)) return false;
       if (entityFilter !== "all" && i.entityType !== entityFilter) return false;
-      if (isPrivileged && actorFilter !== "all" && i.actorId !== actorFilter) return false;
-      if (lowerBound && new Date(i.createdAt) < lowerBound) return false;
+      if (showActorFilter && actorFilter !== "all" && i.actorId !== actorFilter) return false;
+      const created = new Date(i.createdAt);
+      if (lowerBound && created < lowerBound) return false;
+      if (upperBound && created > upperBound) return false;
       if (q) {
         const hay = `${i.summary} ${i.actorName} ${actionLabel(i.action)} ${entityLabel(i.entityType)}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [items, actionFilter, entityFilter, actorFilter, dateRange, search, isPrivileged]);
+  }, [items, actionFilter, entityFilter, actorFilter, dateRange, customFrom, customTo, search, showActorFilter]);
 
   const grouped = useMemo(() => {
     const groups = new Map<string, { date: Date; items: ActivityItem[] }>();
@@ -344,7 +361,7 @@ export default function Activity() {
                     ))}
                   </SelectContent>
                 </Select>
-                {isPrivileged && (
+                {showActorFilter && (
                   <Select value={actorFilter} onValueChange={setActorFilter}>
                     <SelectTrigger data-testid="activity-filter-actor" className="w-full" aria-label="Filter by actor"><SelectValue placeholder="Actor" /></SelectTrigger>
                     <SelectContent>
@@ -357,6 +374,32 @@ export default function Activity() {
                 )}
               </div>
             </div>
+            {dateRange === "custom" && (
+              <div className="flex items-center gap-2 flex-wrap">
+                <label className="text-xs text-gray-500 flex items-center gap-1.5">
+                  From
+                  <Input
+                    type="date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="h-9 w-40"
+                    data-testid="activity-filter-date-from"
+                    aria-label="Custom date range from"
+                  />
+                </label>
+                <label className="text-xs text-gray-500 flex items-center gap-1.5">
+                  To
+                  <Input
+                    type="date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="h-9 w-40"
+                    data-testid="activity-filter-date-to"
+                    aria-label="Custom date range to"
+                  />
+                </label>
+              </div>
+            )}
             {hasActiveFilters && (
               <div className="flex items-center justify-between text-xs text-gray-500">
                 <div className="flex items-center gap-1">
