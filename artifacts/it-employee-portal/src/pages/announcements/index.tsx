@@ -4,6 +4,8 @@ import {
   useCreateAnnouncement,
   useGetSession,
   markAnnouncementRead,
+  updateAnnouncement,
+  deleteAnnouncement,
   getListAnnouncementsQueryKey,
 } from "@workspace/api-client-react";
 import type { Announcement, UserRole, AnnouncementInput } from "@workspace/api-client-react";
@@ -20,7 +22,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { Plus, Pin, Search, Megaphone, AlertTriangle } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Plus, Pin, PinOff, Search, Megaphone, AlertTriangle, MoreVertical, Archive, ArchiveRestore, Trash2, Clock,
+} from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { UserAvatar } from "@/components/user-avatar";
 
@@ -58,37 +69,77 @@ function formatPublished(iso: string) {
   });
 }
 
+function formatAutoArchive(iso: string) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const now = new Date();
+  const diffMs = d.getTime() - now.getTime();
+  if (diffMs <= 0) return "expiring now";
+  const diffMin = Math.round(diffMs / 60000);
+  if (diffMin < 60) return `in ${diffMin}m`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `in ${diffH}h`;
+  const diffD = Math.round(diffH / 24);
+  if (diffD < 14) return `in ${diffD}d`;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function toLocalDatetimeInput(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const off = d.getTimezoneOffset();
+  const local = new Date(d.getTime() - off * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function fromLocalDatetimeInput(value: string): string | null {
+  if (!value) return null;
+  return new Date(value).toISOString();
+}
+
 interface AnnouncementCardProps {
   a: Announcement;
   onMarkRead: (id: string) => void;
+  onTogglePin: (a: Announcement) => void;
+  onArchive: (a: Announcement, archived: boolean) => void;
+  onSchedule: (a: Announcement) => void;
+  onDelete: (a: Announcement) => void;
 }
 
-function AnnouncementCard({ a, onMarkRead }: AnnouncementCardProps) {
-  const accent = a.pinned
-    ? "border-l-amber-400"
-    : a.read
-      ? "border-l-transparent"
-      : "border-l-blue-500";
+function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete }: AnnouncementCardProps) {
+  const accent = a.archived
+    ? "border-l-gray-300"
+    : a.pinned
+      ? "border-l-amber-400"
+      : a.read
+        ? "border-l-transparent"
+        : "border-l-blue-500";
 
   function handleClick() {
-    if (!a.read) onMarkRead(a.id);
+    if (!a.read && !a.archived) onMarkRead(a.id);
   }
 
   return (
     <Card
       onClick={handleClick}
-      className={`border-l-4 ${accent} transition hover:shadow-sm cursor-pointer ${!a.read ? "bg-blue-50/40 dark:bg-blue-950/10" : ""}`}
+      className={`border-l-4 ${accent} transition hover:shadow-sm ${!a.read && !a.archived ? "bg-blue-50/40 dark:bg-blue-950/10 cursor-pointer" : "cursor-default"} ${a.archived ? "opacity-70" : ""}`}
     >
       <CardContent className="p-5 space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              {a.pinned && (
+              {a.pinned && !a.archived && (
                 <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
                   <Pin className="h-3 w-3 mr-1" /> Pinned
                 </Badge>
               )}
-              {!a.read && (
+              {a.archived && (
+                <Badge variant="outline" className="text-gray-600">
+                  <Archive className="h-3 w-3 mr-1" /> Archived
+                </Badge>
+              )}
+              {!a.read && !a.archived && (
                 <Badge className="bg-blue-600 text-white hover:bg-blue-600">New</Badge>
               )}
               <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 truncate">
@@ -96,6 +147,38 @@ function AnnouncementCard({ a, onMarkRead }: AnnouncementCardProps) {
               </h3>
             </div>
           </div>
+          {a.canManage && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                <Button variant="ghost" size="icon" className="h-8 w-8 -mr-2 -mt-1">
+                  <MoreVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                {!a.archived && (
+                  <DropdownMenuItem onClick={() => onTogglePin(a)}>
+                    {a.pinned ? <><PinOff className="h-4 w-4 mr-2" /> Unpin</> : <><Pin className="h-4 w-4 mr-2" /> Pin to top</>}
+                  </DropdownMenuItem>
+                )}
+                {!a.archived && (
+                  <DropdownMenuItem onClick={() => onSchedule(a)}>
+                    <Clock className="h-4 w-4 mr-2" />
+                    {a.autoArchiveAt ? "Change auto-archive" : "Set auto-archive"}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={() => onArchive(a, !a.archived)}>
+                  {a.archived ? <><ArchiveRestore className="h-4 w-4 mr-2" /> Unarchive</> : <><Archive className="h-4 w-4 mr-2" /> Archive</>}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950/30"
+                  onClick={() => onDelete(a)}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" /> Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
 
         <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
@@ -122,6 +205,12 @@ function AnnouncementCard({ a, onMarkRead }: AnnouncementCardProps) {
               ))
             )}
           </div>
+          {a.autoArchiveAt && !a.archived && (
+            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
+              <Clock className="h-3 w-3" />
+              Auto-archives {formatAutoArchive(a.autoArchiveAt)}
+            </span>
+          )}
         </div>
       </CardContent>
     </Card>
@@ -142,12 +231,15 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
     body: "",
     pinned: false,
     targetRoles: [],
+    autoArchiveAt: null,
   });
+  const [autoArchive, setAutoArchive] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setForm({ title: "", body: "", pinned: false, targetRoles: [] });
+      setForm({ title: "", body: "", pinned: false, targetRoles: [], autoArchiveAt: null });
+      setAutoArchive("");
     }
   }, [open]);
 
@@ -165,7 +257,9 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
     if (!form.title.trim() || !form.body.trim()) return;
     setSaving(true);
     try {
-      await create.mutateAsync({ data: form });
+      await create.mutateAsync({
+        data: { ...form, autoArchiveAt: fromLocalDatetimeInput(autoArchive) },
+      });
       await qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() });
       toast({ title: "Announcement published" });
       onClose();
@@ -221,6 +315,21 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
               onCheckedChange={(v) => setForm((f) => ({ ...f, pinned: v }))}
             />
           </div>
+          <div className="space-y-1.5 rounded-md border p-3">
+            <Label htmlFor="ann-archive-at" className="font-medium flex items-center gap-1.5">
+              <Clock className="h-4 w-4" /> Auto-archive on
+            </Label>
+            <p className="text-xs text-gray-500">
+              Optional — the announcement will be archived automatically at this time.
+            </p>
+            <Input
+              id="ann-archive-at"
+              type="datetime-local"
+              value={autoArchive}
+              onChange={(e) => setAutoArchive(e.target.value)}
+              className="mt-1"
+            />
+          </div>
           <div className="space-y-2">
             <Label>Target audience</Label>
             <p className="text-xs text-gray-500">
@@ -256,6 +365,71 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
   );
 }
 
+interface ScheduleDialogProps {
+  announcement: Announcement | null;
+  onClose: () => void;
+  onSave: (id: string, autoArchiveAt: string | null) => Promise<void>;
+}
+
+function ScheduleDialog({ announcement, onClose, onSave }: ScheduleDialogProps) {
+  const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (announcement) {
+      setValue(toLocalDatetimeInput(announcement.autoArchiveAt));
+    }
+  }, [announcement]);
+
+  if (!announcement) return null;
+
+  async function handleSave(clear = false) {
+    if (!announcement) return;
+    setSaving(true);
+    try {
+      await onSave(announcement.id, clear ? null : fromLocalDatetimeInput(value));
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Auto-archive timer</DialogTitle>
+          <DialogDescription>
+            Pick when "{announcement.title}" should be archived automatically.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="py-2">
+          <Input
+            type="datetime-local"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </div>
+        <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between gap-2">
+          <Button
+            variant="ghost"
+            onClick={() => handleSave(true)}
+            disabled={saving || !announcement.autoArchiveAt}
+          >
+            Clear timer
+          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button onClick={() => handleSave(false)} disabled={saving || !value}>
+              {saving ? "Saving..." : "Save"}
+            </Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function Announcements() {
   const { data: session } = useGetSession();
   const permissions = session?.permissions ?? [];
@@ -265,11 +439,20 @@ export default function Announcements() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
+  const [scheduleTarget, setScheduleTarget] = useState<Announcement | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Announcement | null>(null);
+
+  const archivedCount = useMemo(
+    () => (announcements ?? []).filter((a) => a.archived).length,
+    [announcements],
+  );
 
   const { pinned, others } = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = (announcements ?? []).filter((a) => {
+      if (a.archived !== showArchived) return false;
       if (!q) return true;
       return a.title.toLowerCase().includes(q) || a.body.toLowerCase().includes(q);
     });
@@ -277,7 +460,7 @@ export default function Announcements() {
       pinned: list.filter((a) => a.pinned),
       others: list.filter((a) => !a.pinned),
     };
-  }, [announcements, search]);
+  }, [announcements, search, showArchived]);
 
   async function handleMarkRead(id: string) {
     qc.setQueryData<Announcement[] | undefined>(getListAnnouncementsQueryKey(), (prev) =>
@@ -298,6 +481,61 @@ export default function Announcements() {
     }
   }
 
+  async function refreshAll() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() }),
+      qc.invalidateQueries({
+        predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/dashboard"),
+      }),
+    ]);
+  }
+
+  async function handleTogglePin(a: Announcement) {
+    try {
+      await updateAnnouncement(a.id, { pinned: !a.pinned });
+      await refreshAll();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't update pin", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function handleArchive(a: Announcement, archived: boolean) {
+    try {
+      await updateAnnouncement(a.id, { archived });
+      await refreshAll();
+      toast({ title: archived ? "Announcement archived" : "Announcement restored" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't update", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function handleSaveSchedule(announcementId: string, autoArchiveAt: string | null) {
+    try {
+      await updateAnnouncement(announcementId, { autoArchiveAt });
+      await refreshAll();
+      toast({ title: autoArchiveAt ? "Timer set" : "Timer cleared" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't update timer", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    try {
+      await deleteAnnouncement(target.id);
+      await refreshAll();
+      toast({ title: "Announcement deleted" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't delete", description: msg, variant: "destructive" });
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -314,14 +552,36 @@ export default function Announcements() {
         )}
       </div>
 
-      <div className="relative max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search announcements..."
-          className="pl-9"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative max-w-md flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search announcements..."
+            className="pl-9"
+          />
+        </div>
+        <div className="flex gap-1 rounded-md border p-1 self-start sm:self-auto">
+          <Button
+            type="button"
+            size="sm"
+            variant={showArchived ? "ghost" : "secondary"}
+            onClick={() => setShowArchived(false)}
+            className="h-8"
+          >
+            Active
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={showArchived ? "secondary" : "ghost"}
+            onClick={() => setShowArchived(true)}
+            className="h-8"
+          >
+            Archived{archivedCount > 0 ? ` (${archivedCount})` : ""}
+          </Button>
+        </div>
       </div>
 
       {isLoading && (
@@ -355,14 +615,20 @@ export default function Announcements() {
           <CardContent className="p-12 text-center text-gray-500">
             <Megaphone className="mx-auto h-10 w-10 text-gray-300 mb-3" />
             <p className="font-medium text-gray-900 dark:text-gray-100">
-              {search ? "No announcements match your search" : "No announcements yet"}
+              {search
+                ? "No announcements match your search"
+                : showArchived
+                  ? "No archived announcements"
+                  : "No announcements yet"}
             </p>
             <p className="text-sm mt-1">
               {search
                 ? "Try a different search term."
-                : canPublish
-                  ? "Publish the first one to get started."
-                  : "Check back soon."}
+                : showArchived
+                  ? "Archived items will show up here."
+                  : canPublish
+                    ? "Publish the first one to get started."
+                    : "Check back soon."}
             </p>
           </CardContent>
         </Card>
@@ -374,7 +640,15 @@ export default function Announcements() {
             <Pin className="h-3.5 w-3.5" /> Pinned
           </h2>
           {pinned.map((a) => (
-            <AnnouncementCard key={a.id} a={a} onMarkRead={handleMarkRead} />
+            <AnnouncementCard
+              key={a.id}
+              a={a}
+              onMarkRead={handleMarkRead}
+              onTogglePin={handleTogglePin}
+              onArchive={handleArchive}
+              onSchedule={setScheduleTarget}
+              onDelete={setDeleteTarget}
+            />
           ))}
         </section>
       )}
@@ -383,16 +657,50 @@ export default function Announcements() {
         <section className="space-y-3">
           {pinned.length > 0 && (
             <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-              Recent
+              {showArchived ? "Archived" : "Recent"}
             </h2>
           )}
           {others.map((a) => (
-            <AnnouncementCard key={a.id} a={a} onMarkRead={handleMarkRead} />
+            <AnnouncementCard
+              key={a.id}
+              a={a}
+              onMarkRead={handleMarkRead}
+              onTogglePin={handleTogglePin}
+              onArchive={handleArchive}
+              onSchedule={setScheduleTarget}
+              onDelete={setDeleteTarget}
+            />
           ))}
         </section>
       )}
 
       <NewAnnouncementDialog open={newOpen} onClose={() => setNewOpen(false)} />
+
+      <ScheduleDialog
+        announcement={scheduleTarget}
+        onClose={() => setScheduleTarget(null)}
+        onSave={handleSaveSchedule}
+      />
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this announcement?</AlertDialogTitle>
+            <AlertDialogDescription>
+              "{deleteTarget?.title}" will be permanently removed. This can't be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+              onClick={handleConfirmDelete}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

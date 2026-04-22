@@ -12,4 +12,5 @@ export interface AnnouncementInput {
   body: string;
   pinned: boolean;
   targetRoles: UserRole[];
+  autoArchiveAt?: string | null;
 }

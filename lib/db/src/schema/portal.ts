@@ -191,6 +191,8 @@ export const announcementsTable = pgTable("announcements", {
   targetRoles: jsonb("target_roles").$type<string[]>().notNull().default([]),
   publishedById: text("published_by_id").notNull(),
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+  archived: boolean("archived").notNull().default(false),
+  autoArchiveAt: timestamp("auto_archive_at", { withTimezone: true }),
 });
 
 export const announcementReadsTable = pgTable(

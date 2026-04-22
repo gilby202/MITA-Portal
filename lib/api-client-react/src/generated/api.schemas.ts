@@ -270,9 +270,13 @@ export interface Announcement {
   body: string;
   pinned: boolean;
   targetRoles: UserRole[];
+  publishedById: string;
   publishedByName: string;
   publishedAt: string;
   read: boolean;
+  archived: boolean;
+  autoArchiveAt: string | null;
+  canManage: boolean;
 }
 
 export interface Notification {
@@ -606,6 +610,13 @@ export interface AnnouncementInput {
   body: string;
   pinned: boolean;
   targetRoles: UserRole[];
+  autoArchiveAt?: string | null;
+}
+
+export interface AnnouncementUpdateInput {
+  archived?: boolean;
+  pinned?: boolean;
+  autoArchiveAt?: string | null;
 }
 
 export interface Sop {

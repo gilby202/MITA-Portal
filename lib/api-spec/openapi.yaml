@@ -719,6 +719,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Announcement"
+  /announcements/{id}:
+    patch:
+      operationId: updateAnnouncement
+      tags: [portal]
+      summary: Update announcement (archive, pin, auto-archive)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnnouncementUpdateInput"
+      responses:
+        "200":
+          description: Updated announcement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Announcement"
+    delete:
+      operationId: deleteAnnouncement
+      tags: [portal]
+      summary: Delete announcement
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /sops:
     get:
       operationId: listSops
@@ -1997,10 +2026,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/UserRole"
+        publishedById: { type: string }
         publishedByName: { type: string }
         publishedAt: { type: string }
         read: { type: boolean }
-      required: [id, title, body, pinned, targetRoles, publishedByName, publishedAt, read]
+        archived: { type: boolean }
+        autoArchiveAt: { type: string, nullable: true }
+        canManage: { type: boolean }
+      required: [id, title, body, pinned, targetRoles, publishedById, publishedByName, publishedAt, read, archived, autoArchiveAt, canManage]
     AnnouncementInput:
       type: object
       properties:
@@ -2011,7 +2044,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/UserRole"
+        autoArchiveAt: { type: string, nullable: true }
       required: [title, body, pinned, targetRoles]
+    AnnouncementUpdateInput:
+      type: object
+      properties:
+        archived: { type: boolean }
+        pinned: { type: boolean }
+        autoArchiveAt: { type: string, nullable: true }
     Sop:
       type: object
       properties:

@@ -1518,15 +1518,64 @@ router.get("/recurring-rules", async (_req, res) => {
   res.json(api.ListRecurringRulesResponse.parse(result.rows.map((row) => ({ id: row.id, title: row.title, cadence: row.cadence, assignmentType: row.assignment_type, assignee: row.assignee, nextRunAt: iso(row.next_run_at) ?? today(), active: Boolean(row.active) }))));
 });
 
+function isAnnouncementAdmin(user: PortalUser) {
+  return user.role === "super_admin" || user.role === "admin";
+}
+
+function canManageAnnouncement(user: PortalUser, row: { published_by_id: string }) {
+  return isAnnouncementAdmin(user) || row.published_by_id === user.id;
+}
+
+function announcementToDto(row: any, user: PortalUser) {
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    pinned: Boolean(row.pinned),
+    targetRoles: row.target_roles ?? [],
+    publishedById: row.published_by_id,
+    publishedByName: row.published_by_name,
+    publishedAt: iso(row.published_at) ?? today(),
+    read: Boolean(row.read),
+    archived: Boolean(row.archived),
+    autoArchiveAt: iso(row.auto_archive_at),
+    canManage: canManageAnnouncement(user, row),
+  };
+}
+
+async function autoArchiveExpired() {
+  await pool.query(
+    `update announcements set archived = true
+     where archived = false and auto_archive_at is not null and auto_archive_at <= now()`,
+  );
+}
+
 async function listAnnouncements(user: PortalUser) {
+  await autoArchiveExpired();
+  const isAdmin = isAnnouncementAdmin(user);
   const result = await pool.query(
     `select a.*, u.name as published_by_name,
        exists(select 1 from announcement_reads r where r.announcement_id = a.id and r.user_id = $1) as read
      from announcements a join portal_users u on u.id = a.published_by_id
+     where (a.archived = false) or ($2::boolean) or (a.published_by_id = $1)
      order by a.pinned desc, a.published_at desc`,
-    [user.id],
+    [user.id, isAdmin],
   );
-  return result.rows.filter((row) => !row.target_roles?.length || row.target_roles.includes(user.role)).map((row) => ({ id: row.id, title: row.title, body: row.body, pinned: Boolean(row.pinned), targetRoles: row.target_roles ?? [], publishedByName: row.published_by_name, publishedAt: iso(row.published_at) ?? today(), read: Boolean(row.read) }));
+  return result.rows
+    .filter((row) => !row.target_roles?.length || row.target_roles.includes(user.role))
+    .map((row) => announcementToDto(row, user));
+}
+
+function parseOptionalDate(value: string | null | undefined): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const d = new Date(value);
+  if (isNaN(d.getTime())) {
+    const err: any = new Error("Invalid date");
+    err.status = 400;
+    throw err;
+  }
+  return d;
 }
 
 router.get("/announcements", async (req: AuthedRequest, res) => {
@@ -1536,10 +1585,28 @@ router.get("/announcements", async (req: AuthedRequest, res) => {
 router.post("/announcements", requirePermission("publish"), async (req: AuthedRequest, res) => {
   const body = api.CreateAnnouncementBody.parse(req.body);
   const announcementId = id("a");
-  await pool.query("insert into announcements (id,title,body,pinned,target_roles,published_by_id) values ($1,$2,$3,$4,$5,$6)", [announcementId, body.title, body.body, body.pinned, JSON.stringify(body.targetRoles), req.portalUser!.id]);
+  let autoArchiveAt: Date | null;
+  try { autoArchiveAt = (parseOptionalDate(body.autoArchiveAt ?? null) as Date | null) ?? null; }
+  catch (e: any) { res.status(400).json({ message: "Invalid autoArchiveAt" }); return; }
+  await pool.query(
+    "insert into announcements (id,title,body,pinned,target_roles,published_by_id,auto_archive_at) values ($1,$2,$3,$4,$5,$6,$7)",
+    [announcementId, body.title, body.body, body.pinned, JSON.stringify(body.targetRoles), req.portalUser!.id, autoArchiveAt],
+  );
   await pool.query("insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing", [announcementId, req.portalUser!.id]);
   await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
-  res.status(201).json(api.ListAnnouncementsResponseItem.parse({ id: announcementId, title: body.title, body: body.body, pinned: body.pinned, targetRoles: body.targetRoles, publishedByName: req.portalUser!.name, publishedAt: today(), read: true }));
+  res.status(201).json(api.ListAnnouncementsResponseItem.parse(announcementToDto({
+    id: announcementId,
+    title: body.title,
+    body: body.body,
+    pinned: body.pinned,
+    target_roles: body.targetRoles,
+    published_by_id: req.portalUser!.id,
+    published_by_name: req.portalUser!.name,
+    published_at: new Date(),
+    read: true,
+    archived: false,
+    auto_archive_at: autoArchiveAt,
+  }, req.portalUser!)));
 });
 
 router.post("/announcements/:id/read", async (req: AuthedRequest, res) => {
@@ -1560,16 +1627,60 @@ router.post("/announcements/:id/read", async (req: AuthedRequest, res) => {
     "insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing",
     [params.id, user.id],
   );
-  res.json(api.MarkAnnouncementReadResponse.parse({
-    id: row.id,
-    title: row.title,
-    body: row.body,
-    pinned: Boolean(row.pinned),
-    targetRoles,
-    publishedByName: row.published_by_name,
-    publishedAt: iso(row.published_at) ?? today(),
-    read: true,
-  }));
+  res.json(api.MarkAnnouncementReadResponse.parse(announcementToDto({ ...row, read: true }, user)));
+});
+
+router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
+  const params = api.UpdateAnnouncementParams.parse(req.params);
+  const body = api.UpdateAnnouncementBody.parse(req.body);
+  const user = req.portalUser!;
+  const found = await pool.query(
+    "select a.*, u.name as published_by_name from announcements a join portal_users u on u.id = a.published_by_id where a.id = $1",
+    [params.id],
+  );
+  const row = found.rows[0];
+  if (!row) { res.status(404).json({ message: "Announcement not found" }); return; }
+  if (!canManageAnnouncement(user, row)) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  if (body.archived !== undefined) { sets.push(`archived = $${sets.length + 1}`); vals.push(body.archived); }
+  if (body.pinned !== undefined) { sets.push(`pinned = $${sets.length + 1}`); vals.push(body.pinned); }
+  if (body.autoArchiveAt !== undefined) {
+    let parsed: Date | null;
+    try { parsed = (parseOptionalDate(body.autoArchiveAt) as Date | null) ?? null; }
+    catch { res.status(400).json({ message: "Invalid autoArchiveAt" }); return; }
+    sets.push(`auto_archive_at = $${sets.length + 1}`);
+    vals.push(parsed);
+  }
+  if (sets.length > 0) {
+    vals.push(params.id);
+    await pool.query(`update announcements set ${sets.join(", ")} where id = $${vals.length}`, vals);
+  }
+  await audit(user.id, "announcement_update", "announcement", params.id, `${user.name} updated announcement ${row.title}`);
+  const updated = await pool.query(
+    `select a.*, u.name as published_by_name,
+       exists(select 1 from announcement_reads r where r.announcement_id = a.id and r.user_id = $1) as read
+     from announcements a join portal_users u on u.id = a.published_by_id where a.id = $2`,
+    [user.id, params.id],
+  );
+  res.json(api.UpdateAnnouncementResponse.parse(announcementToDto(updated.rows[0], user)));
+});
+
+router.delete("/announcements/:id", async (req: AuthedRequest, res) => {
+  const params = api.DeleteAnnouncementParams.parse(req.params);
+  const user = req.portalUser!;
+  const found = await pool.query("select * from announcements where id = $1", [params.id]);
+  const row = found.rows[0];
+  if (!row) { res.status(404).json({ message: "Announcement not found" }); return; }
+  if (!canManageAnnouncement(user, row)) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  await pool.query("delete from announcement_reads where announcement_id = $1", [params.id]);
+  await pool.query("delete from announcements where id = $1", [params.id]);
+  await audit(user.id, "announcement_delete", "announcement", params.id, `${user.name} deleted announcement ${row.title}`);
+  res.status(204).end();
 });
 
 router.get("/sops", async (req: AuthedRequest, res) => {

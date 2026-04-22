@@ -13,7 +13,11 @@ export interface Announcement {
   body: string;
   pinned: boolean;
   targetRoles: UserRole[];
+  publishedById: string;
   publishedByName: string;
   publishedAt: string;
   read: boolean;
+  archived: boolean;
+  autoArchiveAt: string | null;
+  canManage: boolean;
 }

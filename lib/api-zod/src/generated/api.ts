@@ -195,9 +195,13 @@ export const GetDashboardResponse = zod.object({
           "read_only",
         ]),
       ),
+      publishedById: zod.string(),
       publishedByName: zod.string(),
       publishedAt: zod.string(),
       read: zod.boolean(),
+      archived: zod.boolean(),
+      autoArchiveAt: zod.string().nullable(),
+      canManage: zod.boolean(),
     }),
   ),
   notifications: zod.array(
@@ -1387,9 +1391,13 @@ export const ListAnnouncementsResponseItem = zod.object({
       "read_only",
     ]),
   ),
+  publishedById: zod.string(),
   publishedByName: zod.string(),
   publishedAt: zod.string(),
   read: zod.boolean(),
+  archived: zod.boolean(),
+  autoArchiveAt: zod.string().nullable(),
+  canManage: zod.boolean(),
 });
 export const ListAnnouncementsResponse = zod.array(
   ListAnnouncementsResponseItem,
@@ -1414,6 +1422,7 @@ export const CreateAnnouncementBody = zod.object({
       "read_only",
     ]),
   ),
+  autoArchiveAt: zod.string().nullish(),
 });
 
 /**
@@ -1440,9 +1449,59 @@ export const MarkAnnouncementReadResponse = zod.object({
       "read_only",
     ]),
   ),
+  publishedById: zod.string(),
   publishedByName: zod.string(),
   publishedAt: zod.string(),
   read: zod.boolean(),
+  archived: zod.boolean(),
+  autoArchiveAt: zod.string().nullable(),
+  canManage: zod.boolean(),
+});
+
+/**
+ * @summary Update announcement (archive, pin, auto-archive)
+ */
+export const UpdateAnnouncementParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateAnnouncementBody = zod.object({
+  archived: zod.boolean().optional(),
+  pinned: zod.boolean().optional(),
+  autoArchiveAt: zod.string().nullish(),
+});
+
+export const UpdateAnnouncementResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  body: zod.string(),
+  pinned: zod.boolean(),
+  targetRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+  publishedById: zod.string(),
+  publishedByName: zod.string(),
+  publishedAt: zod.string(),
+  read: zod.boolean(),
+  archived: zod.boolean(),
+  autoArchiveAt: zod.string().nullable(),
+  canManage: zod.boolean(),
+});
+
+/**
+ * @summary Delete announcement
+ */
+export const DeleteAnnouncementParams = zod.object({
+  id: zod.coerce.string(),
 });
 
 /**
