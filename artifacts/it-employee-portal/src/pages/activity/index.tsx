@@ -171,7 +171,9 @@ function entityHref(item: ActivityItem): string | null {
 }
 
 export default function Activity() {
-  useGetSession();
+  const { data: session } = useGetSession();
+  const role = session?.user.role ?? "";
+  const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
 
   const { data: activity, isLoading, isError, error, refetch } = useListActivity();
 
