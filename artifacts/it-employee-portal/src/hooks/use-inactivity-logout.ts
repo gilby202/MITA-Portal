@@ -25,5 +25,5 @@ export function useInactivityLogout() {
       if (timerRef.current) clearTimeout(timerRef.current);
       ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, reset));
     };
-  }, [timeoutMs, signOut]);
+  }, [timeoutMs, logout]);
 }
