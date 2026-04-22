@@ -3662,6 +3662,90 @@ export const useCreateAnnouncement = <
 };
 
 /**
+ * @summary Mark announcement as read
+ */
+export const getMarkAnnouncementReadUrl = (id: string) => {
+  return `/api/announcements/${id}/read`;
+};
+
+export const markAnnouncementRead = async (
+  id: string,
+  options?: RequestInit,
+): Promise<Announcement> => {
+  return customFetch<Announcement>(getMarkAnnouncementReadUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getMarkAnnouncementReadMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof markAnnouncementRead>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof markAnnouncementRead>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["markAnnouncementRead"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof markAnnouncementRead>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return markAnnouncementRead(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MarkAnnouncementReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof markAnnouncementRead>>
+>;
+
+export type MarkAnnouncementReadMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Mark announcement as read
+ */
+export const useMarkAnnouncementRead = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof markAnnouncementRead>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof markAnnouncementRead>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getMarkAnnouncementReadMutationOptions(options));
+};
+
+/**
  * @summary SOP library
  */
 export const getListSopsUrl = () => {

@@ -1,4 +1,4 @@
-import { boolean, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const appSettingsTable = pgTable("app_settings", {
   key: text("key").primaryKey(),
@@ -192,6 +192,18 @@ export const announcementsTable = pgTable("announcements", {
   publishedById: text("published_by_id").notNull(),
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const announcementReadsTable = pgTable(
+  "announcement_reads",
+  {
+    announcementId: text("announcement_id").notNull(),
+    userId: text("user_id").notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.announcementId, t.userId] }),
+  }),
+);
 
 export const sopsTable = pgTable("sops", {
   id: text("id").primaryKey(),

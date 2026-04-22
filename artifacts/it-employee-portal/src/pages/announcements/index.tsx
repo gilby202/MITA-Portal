@@ -1,25 +1,395 @@
-import { useListAnnouncements } from "@workspace/api-client-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  useListAnnouncements,
+  useCreateAnnouncement,
+  useGetSession,
+  markAnnouncementRead,
+  getListAnnouncementsQueryKey,
+} from "@workspace/api-client-react";
+import type { Announcement, UserRole, AnnouncementInput } from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
+} from "@/components/ui/dialog";
+import { Plus, Pin, Search, Megaphone, AlertTriangle } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { UserAvatar } from "@/components/user-avatar";
+
+const ROLE_LABELS: Record<UserRole, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  manager: "Manager",
+  technician: "Technician",
+  dispatcher: "Dispatcher",
+  sales: "Sales",
+  billing: "Billing",
+  read_only: "Read-only",
+};
+
+const ROLE_OPTIONS: UserRole[] = [
+  "super_admin", "admin", "manager", "technician", "dispatcher", "sales", "billing", "read_only",
+];
+
+function formatPublished(iso: string) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const now = new Date();
+  const diffMs = now.getTime() - d.getTime();
+  const diffMin = Math.round(diffMs / 60000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffH = Math.round(diffMin / 60);
+  if (diffH < 24) return `${diffH}h ago`;
+  const diffD = Math.round(diffH / 24);
+  if (diffD < 7) return `${diffD}d ago`;
+  return d.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
+interface AnnouncementCardProps {
+  a: Announcement;
+  onMarkRead: (id: string) => void;
+}
+
+function AnnouncementCard({ a, onMarkRead }: AnnouncementCardProps) {
+  const accent = a.pinned
+    ? "border-l-amber-400"
+    : a.read
+      ? "border-l-transparent"
+      : "border-l-blue-500";
+
+  function handleClick() {
+    if (!a.read) onMarkRead(a.id);
+  }
+
+  return (
+    <Card
+      onClick={handleClick}
+      className={`border-l-4 ${accent} transition hover:shadow-sm cursor-pointer ${!a.read ? "bg-blue-50/40 dark:bg-blue-950/10" : ""}`}
+    >
+      <CardContent className="p-5 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {a.pinned && (
+                <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-400">
+                  <Pin className="h-3 w-3 mr-1" /> Pinned
+                </Badge>
+              )}
+              {!a.read && (
+                <Badge className="bg-blue-600 text-white hover:bg-blue-600">New</Badge>
+              )}
+              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100 truncate">
+                {a.title}
+              </h3>
+            </div>
+          </div>
+        </div>
+
+        <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
+          {a.body}
+        </p>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
+          <div className="flex items-center gap-2">
+            <UserAvatar name={a.publishedByName} size="xs" />
+            <span className="text-gray-600 dark:text-gray-400">
+              {a.publishedByName}
+            </span>
+            <span className="text-gray-400">·</span>
+            <span className="text-gray-500">{formatPublished(a.publishedAt)}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {a.targetRoles.length === 0 ? (
+              <Badge variant="outline" className="text-[10px] font-normal">Everyone</Badge>
+            ) : (
+              a.targetRoles.map((r) => (
+                <Badge key={r} variant="outline" className="text-[10px] font-normal">
+                  {ROLE_LABELS[r] ?? r}
+                </Badge>
+              ))
+            )}
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface NewAnnouncementDialogProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const create = useCreateAnnouncement();
+  const [form, setForm] = useState<AnnouncementInput>({
+    title: "",
+    body: "",
+    pinned: false,
+    targetRoles: [],
+  });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setForm({ title: "", body: "", pinned: false, targetRoles: [] });
+    }
+  }, [open]);
+
+  function toggleRole(role: UserRole) {
+    setForm((f) => ({
+      ...f,
+      targetRoles: f.targetRoles.includes(role)
+        ? f.targetRoles.filter((r) => r !== role)
+        : [...f.targetRoles, role],
+    }));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.title.trim() || !form.body.trim()) return;
+    setSaving(true);
+    try {
+      await create.mutateAsync({ data: form });
+      await qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() });
+      toast({ title: "Announcement published" });
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: "Could not publish", description: msg, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>New Announcement</DialogTitle>
+          <DialogDescription>
+            Publish a message to the team. Leave roles empty to send to everyone.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="ann-title">Title *</Label>
+            <Input
+              id="ann-title"
+              value={form.title}
+              onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+              placeholder="e.g. Service desk standup"
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ann-body">Body *</Label>
+            <Textarea
+              id="ann-body"
+              rows={5}
+              value={form.body}
+              onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
+              placeholder="What do you need the team to know?"
+              required
+            />
+          </div>
+          <div className="flex items-center justify-between rounded-md border p-3">
+            <div>
+              <Label htmlFor="ann-pinned" className="font-medium">Pin to top</Label>
+              <p className="text-xs text-gray-500 mt-0.5">
+                Pinned announcements always appear above others.
+              </p>
+            </div>
+            <Switch
+              id="ann-pinned"
+              checked={form.pinned}
+              onCheckedChange={(v) => setForm((f) => ({ ...f, pinned: v }))}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Target audience</Label>
+            <p className="text-xs text-gray-500">
+              Select roles that should see this. Leave all unchecked to send to everyone.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {ROLE_OPTIONS.map((r) => {
+                const checked = form.targetRoles.includes(r);
+                return (
+                  <label
+                    key={r}
+                    className="flex items-center gap-2 rounded-md border p-2 text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={() => toggleRole(r)}
+                    />
+                    <span>{ROLE_LABELS[r]}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={saving || !form.title.trim() || !form.body.trim()}>
+              {saving ? "Publishing..." : "Publish"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export default function Announcements() {
-  const { data: announcements, isLoading } = useListAnnouncements();
+  const { data: session } = useGetSession();
+  const permissions = session?.permissions ?? [];
+  const canPublish = permissions.includes("*") || permissions.includes("publish");
+
+  const { data: announcements, isLoading, isError, refetch } = useListAnnouncements();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [search, setSearch] = useState("");
+  const [newOpen, setNewOpen] = useState(false);
+
+  const { pinned, others } = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = (announcements ?? []).filter((a) => {
+      if (!q) return true;
+      return a.title.toLowerCase().includes(q) || a.body.toLowerCase().includes(q);
+    });
+    return {
+      pinned: list.filter((a) => a.pinned),
+      others: list.filter((a) => !a.pinned),
+    };
+  }, [announcements, search]);
+
+  async function handleMarkRead(id: string) {
+    qc.setQueryData<Announcement[] | undefined>(getListAnnouncementsQueryKey(), (prev) =>
+      prev ? prev.map((a) => (a.id === id ? { ...a, read: true } : a)) : prev,
+    );
+    try {
+      await markAnnouncementRead(id);
+      await qc.invalidateQueries({
+        predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/dashboard"),
+      });
+    } catch (err) {
+      qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() });
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't mark as read", description: msg, variant: "destructive" });
+    }
+  }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight">Announcements</h1>
-        <Button>
-          <Plus className="mr-2 h-4 w-4" /> New Announcement
-        </Button>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Announcements</h1>
+          <p className="text-sm text-gray-500 mt-1">
+            Company updates, reminders, and operational notices.
+          </p>
+        </div>
+        {canPublish && (
+          <Button onClick={() => setNewOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" /> New Announcement
+          </Button>
+        )}
       </div>
 
-      <Card>
-        <CardContent className="p-6">
-          <div className="text-sm text-gray-500">Announcements list placeholder...</div>
-        </CardContent>
-      </Card>
+      <div className="relative max-w-md">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search announcements..."
+          className="pl-9"
+        />
+      </div>
+
+      {isLoading && (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <Card key={i}>
+              <CardContent className="p-5 space-y-3">
+                <Skeleton className="h-5 w-1/2" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {isError && !isLoading && (
+        <Card>
+          <CardContent className="p-8 text-center">
+            <AlertTriangle className="mx-auto h-8 w-8 text-red-400 mb-2" />
+            <p className="font-medium text-gray-900 dark:text-gray-100">Couldn't load announcements</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
+              Try again
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {!isLoading && !isError && pinned.length === 0 && others.length === 0 && (
+        <Card>
+          <CardContent className="p-12 text-center text-gray-500">
+            <Megaphone className="mx-auto h-10 w-10 text-gray-300 mb-3" />
+            <p className="font-medium text-gray-900 dark:text-gray-100">
+              {search ? "No announcements match your search" : "No announcements yet"}
+            </p>
+            <p className="text-sm mt-1">
+              {search
+                ? "Try a different search term."
+                : canPublish
+                  ? "Publish the first one to get started."
+                  : "Check back soon."}
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {pinned.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 flex items-center gap-1.5">
+            <Pin className="h-3.5 w-3.5" /> Pinned
+          </h2>
+          {pinned.map((a) => (
+            <AnnouncementCard key={a.id} a={a} onMarkRead={handleMarkRead} />
+          ))}
+        </section>
+      )}
+
+      {others.length > 0 && (
+        <section className="space-y-3">
+          {pinned.length > 0 && (
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+              Recent
+            </h2>
+          )}
+          {others.map((a) => (
+            <AnnouncementCard key={a.id} a={a} onMarkRead={handleMarkRead} />
+          ))}
+        </section>
+      )}
+
+      <NewAnnouncementDialog open={newOpen} onClose={() => setNewOpen(false)} />
     </div>
   );
 }

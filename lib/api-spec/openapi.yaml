@@ -705,6 +705,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Announcement"
+  /announcements/{id}/read:
+    post:
+      operationId: markAnnouncementRead
+      tags: [portal]
+      summary: Mark announcement as read
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Updated announcement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Announcement"
   /sops:
     get:
       operationId: listSops

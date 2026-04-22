@@ -1417,6 +1417,35 @@ export const CreateAnnouncementBody = zod.object({
 });
 
 /**
+ * @summary Mark announcement as read
+ */
+export const MarkAnnouncementReadParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const MarkAnnouncementReadResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  body: zod.string(),
+  pinned: zod.boolean(),
+  targetRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+  publishedByName: zod.string(),
+  publishedAt: zod.string(),
+  read: zod.boolean(),
+});
+
+/**
  * @summary SOP library
  */
 export const ListSopsResponseItem = zod.object({

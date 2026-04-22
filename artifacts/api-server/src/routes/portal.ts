@@ -1519,8 +1519,14 @@ router.get("/recurring-rules", async (_req, res) => {
 });
 
 async function listAnnouncements(user: PortalUser) {
-  const result = await pool.query("select a.*, u.name as published_by_name from announcements a join portal_users u on u.id = a.published_by_id order by a.pinned desc, a.published_at desc");
-  return result.rows.filter((row) => !row.target_roles?.length || row.target_roles.includes(user.role)).map((row) => ({ id: row.id, title: row.title, body: row.body, pinned: Boolean(row.pinned), targetRoles: row.target_roles ?? [], publishedByName: row.published_by_name, publishedAt: iso(row.published_at) ?? today(), read: false }));
+  const result = await pool.query(
+    `select a.*, u.name as published_by_name,
+       exists(select 1 from announcement_reads r where r.announcement_id = a.id and r.user_id = $1) as read
+     from announcements a join portal_users u on u.id = a.published_by_id
+     order by a.pinned desc, a.published_at desc`,
+    [user.id],
+  );
+  return result.rows.filter((row) => !row.target_roles?.length || row.target_roles.includes(user.role)).map((row) => ({ id: row.id, title: row.title, body: row.body, pinned: Boolean(row.pinned), targetRoles: row.target_roles ?? [], publishedByName: row.published_by_name, publishedAt: iso(row.published_at) ?? today(), read: Boolean(row.read) }));
 }
 
 router.get("/announcements", async (req: AuthedRequest, res) => {
@@ -1532,7 +1538,37 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
   const announcementId = id("a");
   await pool.query("insert into announcements (id,title,body,pinned,target_roles,published_by_id) values ($1,$2,$3,$4,$5,$6)", [announcementId, body.title, body.body, body.pinned, JSON.stringify(body.targetRoles), req.portalUser!.id]);
   await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
-  res.status(201).json(api.ListAnnouncementsResponseItem.parse({ id: announcementId, title: body.title, body: body.body, pinned: body.pinned, targetRoles: body.targetRoles, publishedByName: req.portalUser!.name, publishedAt: today(), read: false }));
+  res.status(201).json(api.ListAnnouncementsResponseItem.parse({ id: announcementId, title: body.title, body: body.body, pinned: body.pinned, targetRoles: body.targetRoles, publishedByName: req.portalUser!.name, publishedAt: today(), read: true }));
+});
+
+router.post("/announcements/:id/read", async (req: AuthedRequest, res) => {
+  const params = api.MarkAnnouncementReadParams.parse(req.params);
+  const user = req.portalUser!;
+  const found = await pool.query(
+    "select a.*, u.name as published_by_name from announcements a join portal_users u on u.id = a.published_by_id where a.id = $1",
+    [params.id],
+  );
+  const row = found.rows[0];
+  if (!row) { res.status(404).json({ message: "Announcement not found" }); return; }
+  const targetRoles: string[] = row.target_roles ?? [];
+  if (targetRoles.length && !targetRoles.includes(user.role)) {
+    res.status(404).json({ message: "Announcement not found" });
+    return;
+  }
+  await pool.query(
+    "insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing",
+    [params.id, user.id],
+  );
+  res.json(api.MarkAnnouncementReadResponse.parse({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    pinned: Boolean(row.pinned),
+    targetRoles,
+    publishedByName: row.published_by_name,
+    publishedAt: iso(row.published_at) ?? today(),
+    read: true,
+  }));
 });
 
 router.get("/sops", async (req: AuthedRequest, res) => {
