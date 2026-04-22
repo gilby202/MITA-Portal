@@ -1988,6 +1988,21 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
   );
   await pool.query("insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing", [announcementId, req.portalUser!.id]);
   await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
+  const recipientQuery = body.targetRoles.length
+    ? await pool.query("select id from portal_users where role = any($1::portal_role[]) and id <> $2", [body.targetRoles, req.portalUser!.id])
+    : await pool.query("select id from portal_users where id <> $1", [req.portalUser!.id]);
+  const notifTitle = body.pinned ? `Pinned announcement: ${body.title}` : `New announcement: ${body.title}`;
+  const notifBody = `${req.portalUser!.name} posted an announcement.`;
+  for (const recipient of recipientQuery.rows) {
+    await notify({
+      userId: recipient.id,
+      title: notifTitle,
+      body: notifBody,
+      type: "announcement",
+      entityType: "announcement",
+      entityId: announcementId,
+    });
+  }
   res.status(201).json(api.ListAnnouncementsResponseItem.parse(announcementToDto({
     id: announcementId,
     title: body.title,
@@ -2228,7 +2243,7 @@ router.patch("/notifications/:id/read", async (req: AuthedRequest, res) => {
   const result = await pool.query("update notifications set read = true where id = $1 and (user_id = $2 or (user_id is null and role = $3) or (user_id is null and role is null)) returning *", [params.id, req.portalUser!.id, req.portalUser!.role]);
   if (!result.rows[0]) { res.status(404).json({ message: "Notification not found" }); return; }
   const row = result.rows[0];
-  res.json(api.MarkNotificationReadResponse.parse({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today() }));
+  res.json(api.MarkNotificationReadResponse.parse({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today(), entityType: row.entity_type ?? null, entityId: row.entity_id ?? null }));
 });
 
 router.get("/pto-requests", async (req: AuthedRequest, res) => {

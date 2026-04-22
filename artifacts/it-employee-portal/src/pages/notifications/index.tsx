@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Bell, AlertCircle, Info } from "lucide-react";
+import { CheckCircle2, Bell, AlertCircle, Info, Megaphone } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 function hrefForNotification(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
@@ -23,7 +23,7 @@ function hrefForNotification(entityType: string | null | undefined, entityId: st
 export default function Notifications() {
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
-  const { data: notifications, isLoading } = useListNotifications();
+  const { data: notifications, isLoading } = useListNotifications({ query: { refetchInterval: 15000 } });
   const markReadMutation = useMarkNotificationRead();
 
   const markRead = (id: string) =>
@@ -73,6 +73,7 @@ export default function Notifications() {
                     <div className="mt-1 shrink-0">
                       {notif.type === 'alert' ? <AlertCircle className="h-5 w-5 text-destructive" /> :
                        notif.type === 'success' ? <CheckCircle2 className="h-5 w-5 text-green-500" /> :
+                       notif.type === 'announcement' ? <Megaphone className="h-5 w-5 text-primary" /> :
                        <Info className="h-5 w-5 text-primary" />}
                     </div>
                     <div className="flex-1 min-w-0">
