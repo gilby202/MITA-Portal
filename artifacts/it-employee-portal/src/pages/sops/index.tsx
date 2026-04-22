@@ -297,8 +297,12 @@ function SopFormDialog({ open, onClose, initial, categories }: SopFormDialogProp
       await qc.invalidateQueries({ queryKey: getListSopsQueryKey() });
       onClose();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Unknown error";
-      toast({ title: isEdit ? "Couldn't update SOP" : "Couldn't publish SOP", description: msg, variant: "destructive" });
+      const status = (err as { status?: number } | undefined)?.status;
+      const description =
+        status === 403 || status === 404
+          ? "You don't have permission to do that."
+          : err instanceof Error ? err.message : "Please try again.";
+      toast({ title: isEdit ? "Couldn't update SOP" : "Couldn't publish SOP", description, variant: "destructive" });
     } finally {
       setSaving(false);
     }
@@ -582,8 +586,12 @@ export default function SOPs() {
       if (readerSop?.id === target.id) setReaderSop(null);
       toast({ title: "SOP deleted" });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Please try again.";
-      toast({ title: "Couldn't delete SOP", description: msg, variant: "destructive" });
+      const status = (err as { status?: number } | undefined)?.status;
+      const description =
+        status === 403 || status === 404
+          ? "You don't have permission to delete this SOP."
+          : err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't delete SOP", description, variant: "destructive" });
     }
   }
 
