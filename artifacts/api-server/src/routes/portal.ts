@@ -274,6 +274,15 @@ async function seed() {
   await pool.query("alter table recurring_rules add column if not exists time_of_day text");
   await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
+  // Backfill schedule defaults for legacy recurring rules created before the
+  // day_of_week / day_of_month / time_of_day / priority columns existed. These
+  // updates only touch rows where the column is still NULL, so they are safe
+  // to run on every boot.
+  await pool.query("update recurring_rules set time_of_day = '09:00' where time_of_day is null");
+  await pool.query("update recurring_rules set day_of_week = 1 where cadence = 'weekly' and day_of_week is null");
+  await pool.query("update recurring_rules set day_of_month = 1 where cadence = 'monthly' and day_of_month is null");
+  await pool.query("update recurring_rules set day_of_month = 15 where cadence = 'quarterly' and day_of_month is null");
+  await pool.query("update recurring_rules set priority = 'Medium' where priority is null");
   const existing = await pool.query("select count(*)::int as count from portal_users");
   if (existing.rows[0]?.count > 0) {
     seeded = true;
