@@ -1,20 +1,418 @@
-import { useListActivity } from "@workspace/api-client-react";
+import { useMemo, useState } from "react";
+import { Link } from "wouter";
+import { useListActivity, useGetSession } from "@workspace/api-client-react";
+import type { ActivityItem } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { UserAvatar } from "@/components/user-avatar";
+import { formatDistanceToNow, format, isToday, isYesterday, startOfDay, subDays } from "date-fns";
+import {
+  Activity as ActivityIcon,
+  Ticket as TicketIcon,
+  CheckSquare,
+  Calendar,
+  Clock,
+  Lock,
+  Megaphone,
+  FileText,
+  Users,
+  ShieldAlert,
+  LogIn,
+  LogOut,
+  CalendarOff,
+  ListChecks,
+  Settings,
+  Plus,
+  Pencil,
+  Trash2,
+  Search as SearchIcon,
+  Filter as FilterIcon,
+  X,
+} from "lucide-react";
+
+type DateRangeKey = "today" | "7d" | "30d" | "all";
+
+const DATE_RANGE_LABELS: Record<DateRangeKey, string> = {
+  today: "Today",
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+  all: "All time",
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  login: "Signed in",
+  logout: "Signed out",
+  clock_in: "Clocked in",
+  clock_out: "Clocked out",
+  ticket_create: "Created ticket",
+  ticket_update: "Updated ticket",
+  ticket_delete: "Deleted ticket",
+  ticket_comment: "Commented on ticket",
+  ticket_visibility_change: "Changed ticket visibility",
+  task_create: "Created task",
+  task_update: "Updated task",
+  task_delete: "Deleted task",
+  client_create: "Created client",
+  client_update: "Updated client",
+  client_delete: "Deleted client",
+  note_create: "Added client note",
+  vault_access: "Accessed vault item",
+  vault_create: "Created vault item",
+  asset_create: "Created asset",
+  asset_update: "Updated asset",
+  pto_request: "Requested PTO",
+  pto_decision: "Updated PTO request",
+  schedule_update: "Updated schedule",
+  announcement_create: "Posted announcement",
+  announcement_update: "Updated announcement",
+  sop_create: "Created SOP",
+  sop_update: "Updated SOP",
+  checklist_template_update: "Updated checklist template",
+  checklist_complete: "Completed checklist item",
+  user_create: "Added user",
+  user_update: "Updated user",
+  user_delete: "Removed user",
+  settings_update: "Updated settings",
+  permission_update: "Changed permissions",
+  comment: "Commented",
+};
+
+function actionLabel(action: string): string {
+  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
+  return action.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function entityLabel(entity: string): string {
+  if (!entity) return "";
+  return entity.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function iconForAction(action: string): React.ComponentType<{ className?: string }> {
+  if (action.startsWith("login")) return LogIn;
+  if (action.startsWith("logout")) return LogOut;
+  if (action.startsWith("clock_")) return Clock;
+  if (action.startsWith("ticket_create") || action === "ticket_comment") return Plus;
+  if (action.startsWith("ticket_delete")) return Trash2;
+  if (action.startsWith("ticket_")) return TicketIcon;
+  if (action.startsWith("task_create")) return Plus;
+  if (action.startsWith("task_delete")) return Trash2;
+  if (action.startsWith("task_")) return CheckSquare;
+  if (action.startsWith("client_") || action === "note_create") return Users;
+  if (action.startsWith("vault_")) return Lock;
+  if (action.startsWith("asset_")) return Settings;
+  if (action.startsWith("pto_")) return CalendarOff;
+  if (action.startsWith("schedule_")) return Calendar;
+  if (action.startsWith("announcement_")) return Megaphone;
+  if (action.startsWith("sop_")) return FileText;
+  if (action.startsWith("checklist_")) return ListChecks;
+  if (action.startsWith("user_") || action.startsWith("permission_")) return ShieldAlert;
+  if (action.startsWith("settings_")) return Settings;
+  if (action === "comment") return Pencil;
+  return ActivityIcon;
+}
+
+function colorForAction(action: string): string {
+  if (action.includes("delete")) return "text-destructive bg-destructive/10";
+  if (action.includes("create")) return "text-green-600 bg-green-100 dark:text-green-400 dark:bg-green-500/10";
+  if (action.startsWith("clock_") || action.startsWith("login") || action.startsWith("logout")) return "text-blue-600 bg-blue-100 dark:text-blue-400 dark:bg-blue-500/10";
+  if (action.startsWith("vault_") || action.startsWith("permission_") || action.startsWith("user_")) return "text-amber-600 bg-amber-100 dark:text-amber-400 dark:bg-amber-500/10";
+  return "text-gray-600 bg-gray-100 dark:text-gray-300 dark:bg-gray-800";
+}
+
+function dayHeader(date: Date): string {
+  if (isToday(date)) return "Today";
+  if (isYesterday(date)) return "Yesterday";
+  return format(date, "EEEE, MMM d, yyyy");
+}
+
+function dateLowerBound(range: DateRangeKey): Date | null {
+  const now = new Date();
+  if (range === "today") return startOfDay(now);
+  if (range === "7d") return startOfDay(subDays(now, 6));
+  if (range === "30d") return startOfDay(subDays(now, 29));
+  return null;
+}
+
+function entityHref(item: ActivityItem): string | null {
+  if (!item.entityId) return null;
+  switch (item.entityType) {
+    case "ticket": return `/tickets/${item.entityId}`;
+    case "client": return `/clients/${item.entityId}`;
+    case "asset": return `/assets`;
+    case "task": return `/tasks`;
+    case "announcement": return `/announcements`;
+    case "sop": return `/sops`;
+    case "pto": return `/pto`;
+    default: return null;
+  }
+}
 
 export default function Activity() {
-  const { data: activity, isLoading } = useListActivity();
+  const { data: session } = useGetSession();
+  const role = session?.user.role ?? "";
+  const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
+
+  const { data: activity, isLoading, isError, error, refetch } = useListActivity();
+
+  const [search, setSearch] = useState("");
+  const [actionFilter, setActionFilter] = useState<string>("all");
+  const [entityFilter, setEntityFilter] = useState<string>("all");
+  const [actorFilter, setActorFilter] = useState<string>("all");
+  const [dateRange, setDateRange] = useState<DateRangeKey>("7d");
+
+  const items: ActivityItem[] = activity ?? [];
+
+  const actionOptions = useMemo(() => Array.from(new Set(items.map(i => i.action))).sort(), [items]);
+  const entityOptions = useMemo(() => Array.from(new Set(items.map(i => i.entityType).filter(Boolean))).sort(), [items]);
+  const actorOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const i of items) map.set(i.actorId, i.actorName);
+    return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  }, [items]);
+
+  const filtered = useMemo(() => {
+    const lowerBound = dateLowerBound(dateRange);
+    const q = search.trim().toLowerCase();
+    return items.filter((i) => {
+      if (actionFilter !== "all" && i.action !== actionFilter) return false;
+      if (entityFilter !== "all" && i.entityType !== entityFilter) return false;
+      if (isPrivileged && actorFilter !== "all" && i.actorId !== actorFilter) return false;
+      if (lowerBound && new Date(i.createdAt) < lowerBound) return false;
+      if (q) {
+        const hay = `${i.summary} ${i.actorName} ${actionLabel(i.action)} ${entityLabel(i.entityType)}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [items, actionFilter, entityFilter, actorFilter, dateRange, search, isPrivileged]);
+
+  const grouped = useMemo(() => {
+    const groups = new Map<string, { date: Date; items: ActivityItem[] }>();
+    for (const i of filtered) {
+      const localDay = startOfDay(new Date(i.createdAt));
+      const key = format(localDay, "yyyy-MM-dd");
+      const bucket = groups.get(key);
+      if (bucket) {
+        bucket.items.push(i);
+      } else {
+        groups.set(key, { date: localDay, items: [i] });
+      }
+    }
+    return Array.from(groups.entries())
+      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+      .map(([key, { date, items: list }]) => ({
+        key,
+        date,
+        items: list.slice().sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
+      }));
+  }, [filtered]);
+
+  const totalUnfiltered = items.length;
+  const hasActiveFilters = search.trim() !== "" || actionFilter !== "all" || entityFilter !== "all" || actorFilter !== "all" || dateRange !== "7d";
+
+  const clearFilters = () => {
+    setSearch("");
+    setActionFilter("all");
+    setEntityFilter("all");
+    setActorFilter("all");
+    setDateRange("7d");
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <h1 className="text-2xl font-bold tracking-tight">Activity Log</h1>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Activity Log</h1>
+          <p className="text-sm text-gray-500 mt-1">
+            {isPrivileged
+              ? "A live audit trail of actions across the portal."
+              : "Your recent actions across the portal."}
+          </p>
+        </div>
       </div>
 
       <Card>
-        <CardContent className="p-6">
-          <div className="text-sm text-gray-500">Activity log placeholder...</div>
+        <CardContent className="p-4">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col lg:flex-row gap-3">
+              <div className="relative flex-1">
+                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <Input
+                  placeholder="Search summaries, actors, actions…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-9"
+                  data-testid="activity-search"
+                  aria-label="Search activity"
+                />
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <Select value={dateRange} onValueChange={(v) => setDateRange(v as DateRangeKey)}>
+                  <SelectTrigger data-testid="activity-filter-date" className="w-full" aria-label="Filter by date range"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(DATE_RANGE_LABELS) as DateRangeKey[]).map(k => (
+                      <SelectItem key={k} value={k}>{DATE_RANGE_LABELS[k]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={actionFilter} onValueChange={setActionFilter}>
+                  <SelectTrigger data-testid="activity-filter-action" className="w-full" aria-label="Filter by action"><SelectValue placeholder="Action" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All actions</SelectItem>
+                    {actionOptions.map(a => (
+                      <SelectItem key={a} value={a}>{actionLabel(a)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={entityFilter} onValueChange={setEntityFilter}>
+                  <SelectTrigger data-testid="activity-filter-entity" className="w-full" aria-label="Filter by entity type"><SelectValue placeholder="Entity" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All entities</SelectItem>
+                    {entityOptions.map(e => (
+                      <SelectItem key={e} value={e}>{entityLabel(e)}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {isPrivileged && (
+                  <Select value={actorFilter} onValueChange={setActorFilter}>
+                    <SelectTrigger data-testid="activity-filter-actor" className="w-full" aria-label="Filter by actor"><SelectValue placeholder="Actor" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All actors</SelectItem>
+                      {actorOptions.map(([id, name]) => (
+                        <SelectItem key={id} value={id}>{name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            </div>
+            {hasActiveFilters && (
+              <div className="flex items-center justify-between text-xs text-gray-500">
+                <div className="flex items-center gap-1">
+                  <FilterIcon className="h-3.5 w-3.5" />
+                  Showing {filtered.length} of {totalUnfiltered} events
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={clearFilters}
+                  data-testid="activity-clear-filters"
+                >
+                  <X className="h-3 w-3 mr-1" /> Clear filters
+                </Button>
+              </div>
+            )}
+          </div>
         </CardContent>
       </Card>
+
+      {isLoading ? (
+        <Card>
+          <CardContent className="p-4 space-y-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-start gap-3">
+                <Skeleton className="h-9 w-9 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : isError ? (
+        <Card>
+          <CardContent className="p-12 text-center">
+            <ShieldAlert className="h-10 w-10 mx-auto text-destructive mb-4" />
+            <p className="text-sm font-medium text-gray-900 dark:text-gray-100">Could not load activity</p>
+            <p className="text-xs text-gray-500 mt-1">{(error as Error)?.message ?? "An unexpected error occurred."}</p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={() => refetch()}>Retry</Button>
+          </CardContent>
+        </Card>
+      ) : filtered.length === 0 ? (
+        <Card>
+          <CardContent className="p-12 text-center text-gray-500 flex flex-col items-center justify-center">
+            <ActivityIcon className="h-10 w-10 mb-4 text-gray-300" />
+            <p className="text-sm">
+              {totalUnfiltered === 0 ? "No activity yet." : "No activity matches these filters."}
+            </p>
+            {hasActiveFilters && totalUnfiltered > 0 && (
+              <Button variant="outline" size="sm" className="mt-4" onClick={clearFilters}>Clear filters</Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : (
+        <TooltipProvider delayDuration={200}>
+          <div className="space-y-6">
+            {grouped.map(group => (
+              <div key={group.key}>
+                <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">
+                  {dayHeader(group.date)}
+                </h2>
+                <Card>
+                  <CardContent className="p-0">
+                    <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                      {group.items.map(item => {
+                        const Icon = iconForAction(item.action);
+                        const colorClass = colorForAction(item.action);
+                        const href = entityHref(item);
+                        const created = new Date(item.createdAt);
+                        const row = (
+                          <div className="p-4 flex items-start gap-3 transition-colors hover:bg-gray-50 dark:hover:bg-gray-900/40">
+                            <div className={`shrink-0 mt-0.5 w-9 h-9 rounded-full flex items-center justify-center ${colorClass}`}>
+                              <Icon className="h-4 w-4" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <UserAvatar name={item.actorName} avatarUrl={item.actorAvatarUrl ?? undefined} size="xs" />
+                                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{item.actorName}</span>
+                                <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">{actionLabel(item.action)}</Badge>
+                                {item.entityType && (
+                                  <Badge variant="outline" className="text-[10px] uppercase tracking-wide">{entityLabel(item.entityType)}</Badge>
+                                )}
+                              </div>
+                              <p className="text-sm text-gray-600 dark:text-gray-300 mt-1 break-words">{item.summary}</p>
+                            </div>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="shrink-0 text-xs text-gray-400 mt-1" data-testid="activity-row-time">
+                                  {formatDistanceToNow(created, { addSuffix: true })}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent>{format(created, "PPpp")}</TooltipContent>
+                            </Tooltip>
+                          </div>
+                        );
+                        return (
+                          <li key={item.id} data-testid="activity-row">
+                            {href ? (
+                              <Link href={href} className="block focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset">
+                                {row}
+                              </Link>
+                            ) : row}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </CardContent>
+                </Card>
+              </div>
+            ))}
+          </div>
+        </TooltipProvider>
+      )}
     </div>
   );
 }
