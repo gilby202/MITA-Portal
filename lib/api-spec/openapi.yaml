@@ -674,6 +674,52 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/RecurringRule"
+    post:
+      operationId: createRecurringRule
+      tags: [portal]
+      summary: Create recurring rule
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecurringRuleInput"
+      responses:
+        "201":
+          description: Created recurring rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringRule"
+  /recurring-rules/{id}:
+    patch:
+      operationId: updateRecurringRule
+      tags: [portal]
+      summary: Update recurring rule
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecurringRuleUpdateInput"
+      responses:
+        "200":
+          description: Updated recurring rule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecurringRule"
+    delete:
+      operationId: deleteRecurringRule
+      tags: [portal]
+      summary: Delete recurring rule
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /announcements:
     get:
       operationId: listAnnouncements
@@ -2058,9 +2104,51 @@ components:
         cadence: { type: string, enum: [daily, weekly, monthly, quarterly] }
         assignmentType: { type: string, enum: [employee, role, team] }
         assignee: { type: string }
+        assigneeName: { type: string, nullable: true }
+        clientId: { type: string, nullable: true }
+        clientName: { type: string, nullable: true }
+        ticketId: { type: string, nullable: true }
+        ticketNumber: { type: integer, nullable: true }
+        ticketTitle: { type: string, nullable: true }
+        dayOfWeek: { type: integer, nullable: true, minimum: 0, maximum: 6 }
+        dayOfMonth: { type: integer, nullable: true, minimum: 1, maximum: 31 }
+        timeOfDay: { type: string, nullable: true }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
         nextRunAt: { type: string }
         active: { type: boolean }
-      required: [id, title, cadence, assignmentType, assignee, nextRunAt, active]
+      required: [id, title, cadence, assignmentType, assignee, priority, nextRunAt, active]
+    RecurringRuleInput:
+      type: object
+      properties:
+        title: { type: string }
+        cadence: { type: string, enum: [daily, weekly, monthly, quarterly] }
+        assignmentType: { type: string, enum: [employee, role, team] }
+        assignee: { type: string }
+        clientId: { type: string, nullable: true }
+        ticketId: { type: string, nullable: true }
+        dayOfWeek: { type: integer, nullable: true, minimum: 0, maximum: 6 }
+        dayOfMonth: { type: integer, nullable: true, minimum: 1, maximum: 31 }
+        timeOfDay: { type: string, nullable: true }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        active: { type: boolean }
+      required: [title, cadence, assignmentType, assignee, priority]
+    RecurringRuleUpdateInput:
+      type: object
+      properties:
+        title: { type: string }
+        cadence: { type: string, enum: [daily, weekly, monthly, quarterly] }
+        assignmentType: { type: string, enum: [employee, role, team] }
+        assignee: { type: string }
+        clientId: { type: string, nullable: true }
+        ticketId: { type: string, nullable: true }
+        dayOfWeek: { type: integer, nullable: true, minimum: 0, maximum: 6 }
+        dayOfMonth: { type: integer, nullable: true, minimum: 1, maximum: 31 }
+        timeOfDay: { type: string, nullable: true }
+        priority:
+          $ref: "#/components/schemas/TicketPriority"
+        active: { type: boolean }
     Announcement:
       type: object
       properties:

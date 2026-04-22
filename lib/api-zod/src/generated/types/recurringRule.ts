@@ -7,6 +7,7 @@
  */
 import type { RecurringRuleAssignmentType } from "./recurringRuleAssignmentType";
 import type { RecurringRuleCadence } from "./recurringRuleCadence";
+import type { TicketPriority } from "./ticketPriority";
 
 export interface RecurringRule {
   id: string;
@@ -14,6 +15,24 @@ export interface RecurringRule {
   cadence: RecurringRuleCadence;
   assignmentType: RecurringRuleAssignmentType;
   assignee: string;
+  assigneeName?: string | null;
+  clientId?: string | null;
+  clientName?: string | null;
+  ticketId?: string | null;
+  ticketNumber?: number | null;
+  ticketTitle?: string | null;
+  /**
+   * @minimum 0
+   * @maximum 6
+   */
+  dayOfWeek?: number | null;
+  /**
+   * @minimum 1
+   * @maximum 31
+   */
+  dayOfMonth?: number | null;
+  timeOfDay?: string | null;
+  priority: TicketPriority;
   nextRunAt: string;
   active: boolean;
 }

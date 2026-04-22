@@ -1,10 +1,14 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   useListTasks, useCreateTask, useUpdateTask, useListRecurringRules,
+  useCreateRecurringRule, useUpdateRecurringRule, useDeleteRecurringRule,
   useListClients, useListTickets, useGetSession, customFetch,
-  getListTasksQueryKey,
+  getListTasksQueryKey, getListRecurringRulesQueryKey,
 } from "@workspace/api-client-react";
-import type { Task, TaskStatus, TicketPriority, UserRole, TaskInput, TaskUpdateInput } from "@workspace/api-client-react";
+import type {
+  Task, TaskStatus, TicketPriority, UserRole, TaskInput, TaskUpdateInput,
+  RecurringRule, RecurringRuleInput, RecurringRuleUpdateInput,
+} from "@workspace/api-client-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,7 +23,14 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon } from "lucide-react";
+import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2 } from "lucide-react";
+import {
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { UserAvatar } from "@/components/user-avatar";
@@ -358,8 +369,333 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
   );
 }
 
-function RecurringTab() {
+const CADENCE_OPTIONS = ["daily", "weekly", "monthly", "quarterly"] as const;
+const DAY_OF_WEEK_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function describeSchedule(r: RecurringRule): string {
+  const time = r.timeOfDay ? ` at ${r.timeOfDay}` : "";
+  if (r.cadence === "daily") return `Daily${time}`;
+  if (r.cadence === "weekly") return `Weekly on ${typeof r.dayOfWeek === "number" ? DAY_OF_WEEK_LABELS[r.dayOfWeek] : "—"}${time}`;
+  if (r.cadence === "monthly") return `Monthly on day ${r.dayOfMonth ?? "—"}${time}`;
+  if (r.cadence === "quarterly") return `Quarterly on day ${r.dayOfMonth ?? "—"}${time}`;
+  return r.cadence;
+}
+
+interface RecurringRuleDialogProps {
+  open: boolean;
+  onClose: () => void;
+  rule?: RecurringRule | null;
+}
+
+function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) {
+  const isEdit = !!rule;
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data: clients } = useListClients();
+  const { data: allTickets } = useListTickets({ view: "all" });
+  const { data: employees } = useQuery<{ id: string; name: string; role: string }[]>({
+    queryKey: ["employees"],
+    queryFn: () => customFetch<{ id: string; name: string; role: string }[]>("/api/employees"),
+  });
+  const createRule = useCreateRecurringRule();
+  const updateRule = useUpdateRecurringRule();
+
+  type AssignType = "employee" | "role" | "team";
+  type Cadence = typeof CADENCE_OPTIONS[number];
+  const [form, setForm] = useState<{
+    title: string;
+    cadence: Cadence;
+    assignmentType: AssignType;
+    assignee: string;
+    clientId: string;
+    ticketId: string;
+    dayOfWeek: string;
+    dayOfMonth: string;
+    timeOfDay: string;
+    priority: TicketPriority;
+    active: boolean;
+  }>({
+    title: "",
+    cadence: "weekly",
+    assignmentType: "role",
+    assignee: "technician",
+    clientId: "",
+    ticketId: "",
+    dayOfWeek: "1",
+    dayOfMonth: "1",
+    timeOfDay: "09:00",
+    priority: "Medium",
+    active: true,
+  });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (rule) {
+      setForm({
+        title: rule.title,
+        cadence: rule.cadence as Cadence,
+        assignmentType: rule.assignmentType as AssignType,
+        assignee: rule.assignee,
+        clientId: rule.clientId ?? "",
+        ticketId: rule.ticketId ?? "",
+        dayOfWeek: typeof rule.dayOfWeek === "number" ? String(rule.dayOfWeek) : "1",
+        dayOfMonth: typeof rule.dayOfMonth === "number" ? String(rule.dayOfMonth) : "1",
+        timeOfDay: rule.timeOfDay ?? "09:00",
+        priority: rule.priority,
+        active: rule.active,
+      });
+    } else {
+      setForm({
+        title: "", cadence: "weekly", assignmentType: "role", assignee: "technician",
+        clientId: "", ticketId: "", dayOfWeek: "1", dayOfMonth: "1",
+        timeOfDay: "09:00", priority: "Medium", active: true,
+      });
+    }
+  }, [open, rule]);
+
+  const ticketsForClient = useMemo(() => {
+    if (!form.clientId) return allTickets ?? [];
+    return (allTickets ?? []).filter(t => t.clientId === form.clientId);
+  }, [allTickets, form.clientId]);
+
+  function set<K extends keyof typeof form>(k: K, v: (typeof form)[K]) {
+    setForm(f => ({ ...f, [k]: v }));
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form.title || !form.assignee) return;
+    setSaving(true);
+    try {
+      const dayOfWeek = form.cadence === "weekly" ? Number(form.dayOfWeek) : null;
+      const dayOfMonth = form.cadence === "monthly" || form.cadence === "quarterly" ? Number(form.dayOfMonth) : null;
+      const timeOfDay = form.timeOfDay || null;
+      if (isEdit && rule) {
+        const data: RecurringRuleUpdateInput = {
+          title: form.title,
+          cadence: form.cadence,
+          assignmentType: form.assignmentType,
+          assignee: form.assignee,
+          clientId: form.clientId || null,
+          ticketId: form.ticketId || null,
+          dayOfWeek,
+          dayOfMonth,
+          timeOfDay,
+          priority: form.priority,
+          active: form.active,
+        };
+        await updateRule.mutateAsync({ id: rule.id, data });
+        toast({ title: "Recurring rule updated" });
+      } else {
+        const data: RecurringRuleInput = {
+          title: form.title,
+          cadence: form.cadence,
+          assignmentType: form.assignmentType,
+          assignee: form.assignee,
+          clientId: form.clientId || null,
+          ticketId: form.ticketId || null,
+          dayOfWeek,
+          dayOfMonth,
+          timeOfDay,
+          priority: form.priority,
+          active: form.active,
+        };
+        await createRule.mutateAsync({ data });
+        toast({ title: "Recurring rule created" });
+      }
+      await qc.invalidateQueries({ queryKey: getListRecurringRulesQueryKey() });
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: isEdit ? "Could not update rule" : "Could not create rule", description: msg, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={v => !v && onClose()}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{isEdit ? "Edit Recurring Rule" : "New Recurring Rule"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label>Title *</Label>
+            <Input value={form.title} onChange={e => set("title", e.target.value)} placeholder="e.g. Weekly backup verification" required />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Cadence *</Label>
+              <Select value={form.cadence} onValueChange={v => set("cadence", v as typeof CADENCE_OPTIONS[number])}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {CADENCE_OPTIONS.map(c => <SelectItem key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Time of day</Label>
+              <Input type="time" value={form.timeOfDay} onChange={e => set("timeOfDay", e.target.value)} />
+            </div>
+          </div>
+
+          {form.cadence === "weekly" && (
+            <div className="space-y-1.5">
+              <Label>Day of week</Label>
+              <Select value={form.dayOfWeek} onValueChange={v => set("dayOfWeek", v)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {DAY_OF_WEEK_LABELS.map((d, i) => <SelectItem key={i} value={String(i)}>{d}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          {(form.cadence === "monthly" || form.cadence === "quarterly") && (
+            <div className="space-y-1.5">
+              <Label>Day of month</Label>
+              <Input type="number" min={1} max={31} value={form.dayOfMonth} onChange={e => set("dayOfMonth", e.target.value)} />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Assign To *</Label>
+              <Select value={form.assignmentType} onValueChange={v => { set("assignmentType", v as "employee" | "role" | "team"); set("assignee", v === "employee" ? "" : v === "role" ? "technician" : "service-desk"); }}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="employee">Specific employee</SelectItem>
+                  <SelectItem value="role">Role</SelectItem>
+                  <SelectItem value="team">Team</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>{form.assignmentType === "employee" ? "Employee" : form.assignmentType === "role" ? "Role" : "Team"} *</Label>
+              {form.assignmentType === "employee" ? (
+                <Select value={form.assignee} onValueChange={v => set("assignee", v)}>
+                  <SelectTrigger><SelectValue placeholder="Pick an employee" /></SelectTrigger>
+                  <SelectContent>
+                    {employees?.map(emp => (
+                      <SelectItem key={emp.id} value={emp.id}>{emp.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : form.assignmentType === "role" ? (
+                <Select value={form.assignee} onValueChange={v => set("assignee", v)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {ROLE_OPTIONS.map(r => <SelectItem key={r} value={r}>{ROLE_LABELS[r]}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input value={form.assignee} onChange={e => set("assignee", e.target.value)} placeholder="e.g. service-desk" />
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Client (optional)</Label>
+              <Select value={form.clientId || "none"} onValueChange={v => { set("clientId", v === "none" ? "" : v); set("ticketId", ""); }}>
+                <SelectTrigger><SelectValue placeholder="No client" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No client</SelectItem>
+                  {clients?.map(c => (
+                    <SelectItem key={c.id} value={c.id}>{c.businessName}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Ticket (optional)</Label>
+              <Select value={form.ticketId || "none"} onValueChange={v => set("ticketId", v === "none" ? "" : v)}>
+                <SelectTrigger><SelectValue placeholder="No ticket" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No ticket</SelectItem>
+                  {ticketsForClient.slice(0, 100).map(t => (
+                    <SelectItem key={t.id} value={t.id}>#{t.ticketNumber} {t.title}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Priority</Label>
+              <Select value={form.priority} onValueChange={v => set("priority", v as TicketPriority)}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {PRIORITY_OPTIONS.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <Select value={form.active ? "active" : "paused"} onValueChange={v => set("active", v === "active")}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="paused">Paused</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={saving || !form.title || !form.assignee}>
+              {saving ? (isEdit ? "Saving..." : "Creating...") : (isEdit ? "Save Changes" : "Create Rule")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface RecurringTabProps {
+  canManage: boolean;
+  onNew: () => void;
+  onEdit: (rule: RecurringRule) => void;
+}
+
+function RecurringTab({ canManage, onNew, onEdit }: RecurringTabProps) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
   const { data: rules, isLoading } = useListRecurringRules();
+  const updateRule = useUpdateRecurringRule();
+  const deleteRule = useDeleteRecurringRule();
+  const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
+
+  async function togglePause(r: RecurringRule) {
+    try {
+      await updateRule.mutateAsync({ id: r.id, data: { active: !r.active } });
+      await qc.invalidateQueries({ queryKey: getListRecurringRulesQueryKey() });
+      toast({ title: r.active ? "Recurring rule paused" : "Recurring rule resumed" });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: "Could not update rule", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function handleDelete() {
+    if (!confirmDelete) return;
+    try {
+      await deleteRule.mutateAsync({ id: confirmDelete.id });
+      await qc.invalidateQueries({ queryKey: getListRecurringRulesQueryKey() });
+      toast({ title: "Recurring rule deleted" });
+      setConfirmDelete(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: "Could not delete rule", description: msg, variant: "destructive" });
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -374,32 +710,93 @@ function RecurringTab() {
       <div className="text-center py-16 text-gray-500">
         <Repeat className="mx-auto h-8 w-8 text-gray-300 mb-2" />
         <p className="font-medium">No recurring rules yet</p>
-        <p className="text-sm mt-1">Recurring task rules will show here once configured.</p>
+        <p className="text-sm mt-1">{canManage ? "Click New Recurring Rule to set one up." : "Recurring task rules will show here once configured."}</p>
+        {canManage && (
+          <Button className="mt-4" onClick={onNew}><Plus className="mr-2 h-4 w-4" /> New Recurring Rule</Button>
+        )}
       </div>
     );
   }
   return (
-    <div className="divide-y divide-gray-100 dark:divide-gray-800">
-      {rules.map(r => (
-        <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{r.title}</span>
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${r.active ? "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-gray-100 text-gray-500 border-gray-200 dark:bg-gray-800 dark:text-gray-400"}`}>
-                {r.active ? "Active" : "Paused"}
-              </span>
+    <>
+      <div className="divide-y divide-gray-100 dark:divide-gray-800">
+        {rules.map(r => {
+          const assigneeLabel = r.assignmentType === "employee"
+            ? (r.assigneeName ?? r.assignee)
+            : r.assignmentType === "role"
+              ? (ROLE_LABELS[r.assignee] ?? r.assignee)
+              : r.assignee;
+          return (
+            <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{r.title}</span>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${r.active ? "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-gray-100 text-gray-500 border-gray-200 dark:bg-gray-800 dark:text-gray-400"}`}>
+                    {r.active ? "Active" : "Paused"}
+                  </span>
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${PRIORITY_COLORS[r.priority] ?? "bg-gray-100 text-gray-600"}`}>
+                    {r.priority}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1">
+                  <span>{describeSchedule(r)}</span>
+                  <span>·</span>
+                  <span>{r.assignmentType === "employee" ? "Employee" : r.assignmentType === "role" ? "Role" : "Team"}: <span className="text-gray-700 dark:text-gray-300">{assigneeLabel}</span></span>
+                  {r.clientName && (<><span>·</span><span>{r.clientName}</span></>)}
+                  {r.ticketId && r.ticketNumber != null && (
+                    <>
+                      <span>·</span>
+                      <Link href={`/tickets/${r.ticketId}`} className="inline-flex items-center gap-1 text-primary hover:underline">
+                        <TicketIcon className="h-3 w-3" />
+                        #{r.ticketNumber} {r.ticketTitle ?? ""}
+                      </Link>
+                    </>
+                  )}
+                  <span>·</span>
+                  <span>Next run {new Date(r.nextRunAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
+                </div>
+              </div>
+              {canManage && (
+                <div className="flex items-center gap-1 self-start sm:self-auto">
+                  <Button size="sm" variant="outline" onClick={() => onEdit(r)}>
+                    <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button size="sm" variant="ghost" aria-label={`Actions for ${r.title}`}>
+                        <MoreVertical className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => togglePause(r)}>
+                        {r.active ? <><Pause className="mr-2 h-4 w-4" /> Pause</> : <><Play className="mr-2 h-4 w-4" /> Resume</>}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem className="text-red-600 focus:text-red-600" onClick={() => setConfirmDelete(r)}>
+                        <Trash2 className="mr-2 h-4 w-4" /> Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1">
-              <span className="capitalize">{r.cadence}</span>
-              <span>·</span>
-              <span>{r.assignmentType === "employee" ? "Employee" : r.assignmentType === "role" ? "Role" : "Team"}: <span className="text-gray-700 dark:text-gray-300">{ROLE_LABELS[r.assignee] ?? r.assignee}</span></span>
-              <span>·</span>
-              <span>Next run {new Date(r.nextRunAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
-            </div>
-          </div>
-        </div>
-      ))}
-    </div>
+          );
+        })}
+      </div>
+      <AlertDialog open={!!confirmDelete} onOpenChange={v => !v && setConfirmDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete recurring rule?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDelete ? `"${confirmDelete.title}" will stop generating future tasks. This cannot be undone.` : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -408,6 +805,8 @@ export default function Tasks() {
   const [search, setSearch] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
+  const [newRuleOpen, setNewRuleOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data: session } = useGetSession();
@@ -483,11 +882,18 @@ export default function Tasks() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight">Tasks</h1>
-        {canCreateTasks && (
-          <Button onClick={() => setNewOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" /> New Task
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {view === "recurring" && canManage && (
+            <Button onClick={() => setNewRuleOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" /> New Recurring Rule
+            </Button>
+          )}
+          {view !== "recurring" && canCreateTasks && (
+            <Button onClick={() => setNewOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" /> New Task
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card>
@@ -515,7 +921,7 @@ export default function Tasks() {
 
         <div>
           {view === "recurring" ? (
-            <RecurringTab />
+            <RecurringTab canManage={canManage} onNew={() => setNewRuleOpen(true)} onEdit={r => setEditingRule(r)} />
           ) : isLoading ? (
             <div className="divide-y divide-gray-100 dark:divide-gray-800">
               {[1, 2, 3, 4, 5].map(i => (
@@ -636,6 +1042,12 @@ export default function Tasks() {
         task={editing}
         canEdit={editing ? canEditTask(editing) : false}
       />
+      {canManage && (
+        <>
+          <RecurringRuleDialog open={newRuleOpen} onClose={() => setNewRuleOpen(false)} />
+          <RecurringRuleDialog open={!!editingRule} onClose={() => setEditingRule(null)} rule={editingRule} />
+        </>
+      )}
     </div>
   );
 }

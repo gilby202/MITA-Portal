@@ -601,8 +601,108 @@ export interface RecurringRule {
   cadence: RecurringRuleCadence;
   assignmentType: RecurringRuleAssignmentType;
   assignee: string;
+  assigneeName?: string | null;
+  clientId?: string | null;
+  clientName?: string | null;
+  ticketId?: string | null;
+  ticketNumber?: number | null;
+  ticketTitle?: string | null;
+  /**
+   * @minimum 0
+   * @maximum 6
+   */
+  dayOfWeek?: number | null;
+  /**
+   * @minimum 1
+   * @maximum 31
+   */
+  dayOfMonth?: number | null;
+  timeOfDay?: string | null;
+  priority: TicketPriority;
   nextRunAt: string;
   active: boolean;
+}
+
+export type RecurringRuleInputCadence =
+  (typeof RecurringRuleInputCadence)[keyof typeof RecurringRuleInputCadence];
+
+export const RecurringRuleInputCadence = {
+  daily: "daily",
+  weekly: "weekly",
+  monthly: "monthly",
+  quarterly: "quarterly",
+} as const;
+
+export type RecurringRuleInputAssignmentType =
+  (typeof RecurringRuleInputAssignmentType)[keyof typeof RecurringRuleInputAssignmentType];
+
+export const RecurringRuleInputAssignmentType = {
+  employee: "employee",
+  role: "role",
+  team: "team",
+} as const;
+
+export interface RecurringRuleInput {
+  title: string;
+  cadence: RecurringRuleInputCadence;
+  assignmentType: RecurringRuleInputAssignmentType;
+  assignee: string;
+  clientId?: string | null;
+  ticketId?: string | null;
+  /**
+   * @minimum 0
+   * @maximum 6
+   */
+  dayOfWeek?: number | null;
+  /**
+   * @minimum 1
+   * @maximum 31
+   */
+  dayOfMonth?: number | null;
+  timeOfDay?: string | null;
+  priority: TicketPriority;
+  active?: boolean;
+}
+
+export type RecurringRuleUpdateInputCadence =
+  (typeof RecurringRuleUpdateInputCadence)[keyof typeof RecurringRuleUpdateInputCadence];
+
+export const RecurringRuleUpdateInputCadence = {
+  daily: "daily",
+  weekly: "weekly",
+  monthly: "monthly",
+  quarterly: "quarterly",
+} as const;
+
+export type RecurringRuleUpdateInputAssignmentType =
+  (typeof RecurringRuleUpdateInputAssignmentType)[keyof typeof RecurringRuleUpdateInputAssignmentType];
+
+export const RecurringRuleUpdateInputAssignmentType = {
+  employee: "employee",
+  role: "role",
+  team: "team",
+} as const;
+
+export interface RecurringRuleUpdateInput {
+  title?: string;
+  cadence?: RecurringRuleUpdateInputCadence;
+  assignmentType?: RecurringRuleUpdateInputAssignmentType;
+  assignee?: string;
+  clientId?: string | null;
+  ticketId?: string | null;
+  /**
+   * @minimum 0
+   * @maximum 6
+   */
+  dayOfWeek?: number | null;
+  /**
+   * @minimum 1
+   * @maximum 31
+   */
+  dayOfMonth?: number | null;
+  timeOfDay?: string | null;
+  priority?: TicketPriority;
+  active?: boolean;
 }
 
 export interface AnnouncementInput {

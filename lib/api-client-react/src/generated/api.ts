@@ -61,6 +61,8 @@ import type {
   PtoRequestInput,
   PtoUpdateInput,
   RecurringRule,
+  RecurringRuleInput,
+  RecurringRuleUpdateInput,
   ReportAudit,
   ReportClients,
   ReportPto,
@@ -3501,6 +3503,264 @@ export function useListRecurringRules<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Create recurring rule
+ */
+export const getCreateRecurringRuleUrl = () => {
+  return `/api/recurring-rules`;
+};
+
+export const createRecurringRule = async (
+  recurringRuleInput: RecurringRuleInput,
+  options?: RequestInit,
+): Promise<RecurringRule> => {
+  return customFetch<RecurringRule>(getCreateRecurringRuleUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(recurringRuleInput),
+  });
+};
+
+export const getCreateRecurringRuleMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createRecurringRule>>,
+    TError,
+    { data: BodyType<RecurringRuleInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createRecurringRule>>,
+  TError,
+  { data: BodyType<RecurringRuleInput> },
+  TContext
+> => {
+  const mutationKey = ["createRecurringRule"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createRecurringRule>>,
+    { data: BodyType<RecurringRuleInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createRecurringRule(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateRecurringRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createRecurringRule>>
+>;
+export type CreateRecurringRuleMutationBody = BodyType<RecurringRuleInput>;
+export type CreateRecurringRuleMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create recurring rule
+ */
+export const useCreateRecurringRule = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createRecurringRule>>,
+    TError,
+    { data: BodyType<RecurringRuleInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createRecurringRule>>,
+  TError,
+  { data: BodyType<RecurringRuleInput> },
+  TContext
+> => {
+  return useMutation(getCreateRecurringRuleMutationOptions(options));
+};
+
+/**
+ * @summary Update recurring rule
+ */
+export const getUpdateRecurringRuleUrl = (id: string) => {
+  return `/api/recurring-rules/${id}`;
+};
+
+export const updateRecurringRule = async (
+  id: string,
+  recurringRuleUpdateInput: RecurringRuleUpdateInput,
+  options?: RequestInit,
+): Promise<RecurringRule> => {
+  return customFetch<RecurringRule>(getUpdateRecurringRuleUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(recurringRuleUpdateInput),
+  });
+};
+
+export const getUpdateRecurringRuleMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateRecurringRule>>,
+    TError,
+    { id: string; data: BodyType<RecurringRuleUpdateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateRecurringRule>>,
+  TError,
+  { id: string; data: BodyType<RecurringRuleUpdateInput> },
+  TContext
+> => {
+  const mutationKey = ["updateRecurringRule"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateRecurringRule>>,
+    { id: string; data: BodyType<RecurringRuleUpdateInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateRecurringRule(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateRecurringRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateRecurringRule>>
+>;
+export type UpdateRecurringRuleMutationBody =
+  BodyType<RecurringRuleUpdateInput>;
+export type UpdateRecurringRuleMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update recurring rule
+ */
+export const useUpdateRecurringRule = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateRecurringRule>>,
+    TError,
+    { id: string; data: BodyType<RecurringRuleUpdateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateRecurringRule>>,
+  TError,
+  { id: string; data: BodyType<RecurringRuleUpdateInput> },
+  TContext
+> => {
+  return useMutation(getUpdateRecurringRuleMutationOptions(options));
+};
+
+/**
+ * @summary Delete recurring rule
+ */
+export const getDeleteRecurringRuleUrl = (id: string) => {
+  return `/api/recurring-rules/${id}`;
+};
+
+export const deleteRecurringRule = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteRecurringRuleUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteRecurringRuleMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteRecurringRule>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteRecurringRule>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteRecurringRule"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteRecurringRule>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteRecurringRule(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteRecurringRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteRecurringRule>>
+>;
+
+export type DeleteRecurringRuleMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete recurring rule
+ */
+export const useDeleteRecurringRule = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteRecurringRule>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteRecurringRule>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteRecurringRuleMutationOptions(options));
+};
 
 /**
  * @summary Announcements board

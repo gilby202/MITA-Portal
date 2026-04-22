@@ -1358,18 +1358,145 @@ export const UpdateTaskResponse = zod.object({
 /**
  * @summary Recurring task rules
  */
+export const listRecurringRulesResponseDayOfWeekMin = 0;
+export const listRecurringRulesResponseDayOfWeekMax = 6;
+
+export const listRecurringRulesResponseDayOfMonthMax = 31;
+
 export const ListRecurringRulesResponseItem = zod.object({
   id: zod.string(),
   title: zod.string(),
   cadence: zod.enum(["daily", "weekly", "monthly", "quarterly"]),
   assignmentType: zod.enum(["employee", "role", "team"]),
   assignee: zod.string(),
+  assigneeName: zod.string().nullish(),
+  clientId: zod.string().nullish(),
+  clientName: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  ticketNumber: zod.number().nullish(),
+  ticketTitle: zod.string().nullish(),
+  dayOfWeek: zod
+    .number()
+    .min(listRecurringRulesResponseDayOfWeekMin)
+    .max(listRecurringRulesResponseDayOfWeekMax)
+    .nullish(),
+  dayOfMonth: zod
+    .number()
+    .min(1)
+    .max(listRecurringRulesResponseDayOfMonthMax)
+    .nullish(),
+  timeOfDay: zod.string().nullish(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
   nextRunAt: zod.string(),
   active: zod.boolean(),
 });
 export const ListRecurringRulesResponse = zod.array(
   ListRecurringRulesResponseItem,
 );
+
+/**
+ * @summary Create recurring rule
+ */
+export const createRecurringRuleBodyDayOfWeekMin = 0;
+export const createRecurringRuleBodyDayOfWeekMax = 6;
+
+export const createRecurringRuleBodyDayOfMonthMax = 31;
+
+export const CreateRecurringRuleBody = zod.object({
+  title: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly", "quarterly"]),
+  assignmentType: zod.enum(["employee", "role", "team"]),
+  assignee: zod.string(),
+  clientId: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  dayOfWeek: zod
+    .number()
+    .min(createRecurringRuleBodyDayOfWeekMin)
+    .max(createRecurringRuleBodyDayOfWeekMax)
+    .nullish(),
+  dayOfMonth: zod
+    .number()
+    .min(1)
+    .max(createRecurringRuleBodyDayOfMonthMax)
+    .nullish(),
+  timeOfDay: zod.string().nullish(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  active: zod.boolean().optional(),
+});
+
+/**
+ * @summary Update recurring rule
+ */
+export const UpdateRecurringRuleParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const updateRecurringRuleBodyDayOfWeekMin = 0;
+export const updateRecurringRuleBodyDayOfWeekMax = 6;
+
+export const updateRecurringRuleBodyDayOfMonthMax = 31;
+
+export const UpdateRecurringRuleBody = zod.object({
+  title: zod.string().optional(),
+  cadence: zod.enum(["daily", "weekly", "monthly", "quarterly"]).optional(),
+  assignmentType: zod.enum(["employee", "role", "team"]).optional(),
+  assignee: zod.string().optional(),
+  clientId: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  dayOfWeek: zod
+    .number()
+    .min(updateRecurringRuleBodyDayOfWeekMin)
+    .max(updateRecurringRuleBodyDayOfWeekMax)
+    .nullish(),
+  dayOfMonth: zod
+    .number()
+    .min(1)
+    .max(updateRecurringRuleBodyDayOfMonthMax)
+    .nullish(),
+  timeOfDay: zod.string().nullish(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]).optional(),
+  active: zod.boolean().optional(),
+});
+
+export const updateRecurringRuleResponseDayOfWeekMin = 0;
+export const updateRecurringRuleResponseDayOfWeekMax = 6;
+
+export const updateRecurringRuleResponseDayOfMonthMax = 31;
+
+export const UpdateRecurringRuleResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly", "quarterly"]),
+  assignmentType: zod.enum(["employee", "role", "team"]),
+  assignee: zod.string(),
+  assigneeName: zod.string().nullish(),
+  clientId: zod.string().nullish(),
+  clientName: zod.string().nullish(),
+  ticketId: zod.string().nullish(),
+  ticketNumber: zod.number().nullish(),
+  ticketTitle: zod.string().nullish(),
+  dayOfWeek: zod
+    .number()
+    .min(updateRecurringRuleResponseDayOfWeekMin)
+    .max(updateRecurringRuleResponseDayOfWeekMax)
+    .nullish(),
+  dayOfMonth: zod
+    .number()
+    .min(1)
+    .max(updateRecurringRuleResponseDayOfMonthMax)
+    .nullish(),
+  timeOfDay: zod.string().nullish(),
+  priority: zod.enum(["Low", "Medium", "High", "Critical"]),
+  nextRunAt: zod.string(),
+  active: zod.boolean(),
+});
+
+/**
+ * @summary Delete recurring rule
+ */
+export const DeleteRecurringRuleParams = zod.object({
+  id: zod.coerce.string(),
+});
 
 /**
  * @summary Announcements board

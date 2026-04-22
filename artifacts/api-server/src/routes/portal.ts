@@ -268,6 +268,11 @@ async function audit(actorId: string, action: string, entityType: string, entity
 async function seed() {
   if (seeded) return;
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
+  await pool.query("alter table recurring_rules add column if not exists ticket_id text");
+  await pool.query("alter table recurring_rules add column if not exists day_of_week integer");
+  await pool.query("alter table recurring_rules add column if not exists day_of_month integer");
+  await pool.query("alter table recurring_rules add column if not exists time_of_day text");
+  await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
   const existing = await pool.query("select count(*)::int as count from portal_users");
   if (existing.rows[0]?.count > 0) {
     seeded = true;
@@ -340,11 +345,11 @@ async function seed() {
   `);
 
   await pool.query(`
-    insert into recurring_rules (id, title, cadence, assignment_type, assignee, client_id, next_run_at, active) values
-    ('rr-1','Weekly backup verification','weekly','role','technician','c-northstar',now() + interval '7 days',true),
-    ('rr-2','Monthly patch review','monthly','role','technician',null,now() + interval '30 days',true),
-    ('rr-3','Quarterly client health check','quarterly','role','manager',null,now() + interval '90 days',true),
-    ('rr-4','Website maintenance reminder','monthly','employee','u-tech','c-summit',now() + interval '30 days',true)
+    insert into recurring_rules (id, title, cadence, assignment_type, assignee, client_id, ticket_id, day_of_week, day_of_month, time_of_day, priority, next_run_at, active) values
+    ('rr-1','Weekly backup verification','weekly','role','technician','c-northstar',null,1,null,'09:00','High',now() + interval '7 days',true),
+    ('rr-2','Monthly patch review','monthly','role','technician',null,null,null,1,'08:00','High',now() + interval '30 days',true),
+    ('rr-3','Quarterly client health check','quarterly','role','manager',null,null,null,15,'10:00','Medium',now() + interval '90 days',true),
+    ('rr-4','Website maintenance reminder','monthly','employee','u-tech','c-summit',null,null,5,'14:00','Medium',now() + interval '30 days',true)
     on conflict (id) do nothing
   `);
 
@@ -485,6 +490,17 @@ function requirePermission(permission: string) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     const user = req.portalUser;
     if (!user || !can(user.role, permission)) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    next();
+  };
+}
+
+function requireAnyPermission(...permissions: string[]) {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const user = req.portalUser;
+    if (!user || !permissions.some((p) => can(user.role, p))) {
       res.status(403).json({ message: "Forbidden" });
       return;
     }
@@ -1551,9 +1567,158 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
   res.json(api.UpdateTaskResponse.parse(updated));
 });
 
+type RecurringRuleRow = {
+  id: string;
+  title: string;
+  cadence: string;
+  assignment_type: string;
+  assignee: string;
+  assignee_name: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  ticket_id: string | null;
+  ticket_number: string | null;
+  ticket_title: string | null;
+  day_of_week: number | null;
+  day_of_month: number | null;
+  time_of_day: string | null;
+  priority: string | null;
+  next_run_at: Date | string | null;
+  active: boolean;
+};
+
+function mapRecurringRule(row: RecurringRuleRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    cadence: row.cadence,
+    assignmentType: row.assignment_type,
+    assignee: row.assignee,
+    assigneeName: row.assignee_name ?? null,
+    clientId: row.client_id ?? null,
+    clientName: row.client_name ?? null,
+    ticketId: row.ticket_id ?? null,
+    ticketNumber: row.ticket_number ?? null,
+    ticketTitle: row.ticket_title ?? null,
+    dayOfWeek: row.day_of_week ?? null,
+    dayOfMonth: row.day_of_month ?? null,
+    timeOfDay: row.time_of_day ?? null,
+    priority: row.priority ?? "Medium",
+    nextRunAt: iso(row.next_run_at) ?? today(),
+    active: Boolean(row.active),
+  };
+}
+
+const RECURRING_RULE_SELECT = `
+  select rr.*,
+    case when rr.assignment_type = 'employee' then u.name else null end as assignee_name,
+    c.business_name as client_name,
+    t.ticket_number as ticket_number,
+    t.title as ticket_title
+  from recurring_rules rr
+  left join portal_users u on rr.assignment_type = 'employee' and u.id = rr.assignee
+  left join clients c on c.id = rr.client_id
+  left join tickets t on t.id = rr.ticket_id
+`;
+
+function computeNextRunAt(cadence: string, dayOfWeek: number | null | undefined, dayOfMonth: number | null | undefined, timeOfDay: string | null | undefined): Date {
+  const now = new Date();
+  const next = new Date(now);
+  let hours = 9, minutes = 0;
+  if (timeOfDay && /^\d{1,2}:\d{2}$/.test(timeOfDay)) {
+    const [h, m] = timeOfDay.split(":").map(Number);
+    hours = h; minutes = m;
+  }
+  next.setHours(hours, minutes, 0, 0);
+  if (cadence === "daily") {
+    if (next <= now) next.setDate(next.getDate() + 1);
+  } else if (cadence === "weekly") {
+    const target = typeof dayOfWeek === "number" ? dayOfWeek : next.getDay();
+    let diff = (target - next.getDay() + 7) % 7;
+    if (diff === 0 && next <= now) diff = 7;
+    next.setDate(next.getDate() + diff);
+  } else if (cadence === "monthly" || cadence === "quarterly") {
+    const target = typeof dayOfMonth === "number" ? dayOfMonth : next.getDate();
+    const setToTargetDay = (d: Date) => {
+      const monthStart = new Date(d.getFullYear(), d.getMonth(), 1, hours, minutes, 0, 0);
+      const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+      monthStart.setDate(Math.min(Math.max(target, 1), lastDay));
+      return monthStart;
+    };
+    let candidate = setToTargetDay(next);
+    if (candidate <= now) {
+      const bumped = new Date(next.getFullYear(), next.getMonth() + (cadence === "quarterly" ? 3 : 1), 1);
+      candidate = setToTargetDay(bumped);
+    }
+    return candidate;
+  }
+  return next;
+}
+
 router.get("/recurring-rules", async (_req, res) => {
-  const result = await pool.query("select * from recurring_rules order by next_run_at");
-  res.json(api.ListRecurringRulesResponse.parse(result.rows.map((row) => ({ id: row.id, title: row.title, cadence: row.cadence, assignmentType: row.assignment_type, assignee: row.assignee, nextRunAt: iso(row.next_run_at) ?? today(), active: Boolean(row.active) }))));
+  const result = await pool.query(`${RECURRING_RULE_SELECT} order by rr.next_run_at`);
+  res.json(api.ListRecurringRulesResponse.parse(result.rows.map(mapRecurringRule)));
+});
+
+router.post("/recurring-rules", requireAnyPermission("manage_tasks", "manage_team"), async (req: AuthedRequest, res) => {
+  const body = api.CreateRecurringRuleBody.parse(req.body);
+  const ruleId = id("rr");
+  const nextRun = computeNextRunAt(body.cadence, body.dayOfWeek, body.dayOfMonth, body.timeOfDay);
+  await pool.query(
+    `insert into recurring_rules (id, title, cadence, assignment_type, assignee, client_id, ticket_id, day_of_week, day_of_month, time_of_day, priority, next_run_at, active)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [ruleId, body.title, body.cadence, body.assignmentType, body.assignee, body.clientId ?? null, body.ticketId ?? null, body.dayOfWeek ?? null, body.dayOfMonth ?? null, body.timeOfDay ?? null, body.priority, nextRun, body.active ?? true]
+  );
+  await audit(req.portalUser!.id, "recurring_rule_create", "recurring_rule", ruleId, `${req.portalUser!.name} created recurring rule ${body.title}`);
+  const result = await pool.query(`${RECURRING_RULE_SELECT} where rr.id = $1`, [ruleId]);
+  res.status(201).json(api.ListRecurringRulesResponseItem.parse(mapRecurringRule(result.rows[0])));
+});
+
+router.patch("/recurring-rules/:id", requireAnyPermission("manage_tasks", "manage_team"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateRecurringRuleParams.parse(req.params);
+  const body = api.UpdateRecurringRuleBody.parse(req.body);
+  const current = await pool.query("select * from recurring_rules where id = $1", [params.id]);
+  if (!current.rows[0]) { res.status(404).json({ message: "Recurring rule not found" }); return; }
+  const cur = current.rows[0];
+  const cadence = body.cadence ?? cur.cadence;
+  const dayOfWeek = Object.prototype.hasOwnProperty.call(body, "dayOfWeek") ? body.dayOfWeek ?? null : cur.day_of_week;
+  const dayOfMonth = Object.prototype.hasOwnProperty.call(body, "dayOfMonth") ? body.dayOfMonth ?? null : cur.day_of_month;
+  const timeOfDay = Object.prototype.hasOwnProperty.call(body, "timeOfDay") ? body.timeOfDay ?? null : cur.time_of_day;
+  const recomputeSchedule = body.cadence !== undefined || Object.prototype.hasOwnProperty.call(body, "dayOfWeek") || Object.prototype.hasOwnProperty.call(body, "dayOfMonth") || Object.prototype.hasOwnProperty.call(body, "timeOfDay");
+  const nextRun = recomputeSchedule ? computeNextRunAt(cadence, dayOfWeek, dayOfMonth, timeOfDay) : cur.next_run_at;
+  const setClient = Object.prototype.hasOwnProperty.call(body, "clientId");
+  const setTicket = Object.prototype.hasOwnProperty.call(body, "ticketId");
+  await pool.query(
+    `update recurring_rules set
+       title = coalesce($1, title),
+       cadence = coalesce($2, cadence),
+       assignment_type = coalesce($3, assignment_type),
+       assignee = coalesce($4, assignee),
+       client_id = case when $5::boolean then $6 else client_id end,
+       ticket_id = case when $7::boolean then $8 else ticket_id end,
+       day_of_week = $9,
+       day_of_month = $10,
+       time_of_day = $11,
+       priority = coalesce($12, priority),
+       active = coalesce($13, active),
+       next_run_at = $14
+     where id = $15`,
+    [body.title ?? null, body.cadence ?? null, body.assignmentType ?? null, body.assignee ?? null,
+      setClient, body.clientId ?? null, setTicket, body.ticketId ?? null,
+      dayOfWeek, dayOfMonth, timeOfDay,
+      body.priority ?? null, body.active ?? null, nextRun, params.id]
+  );
+  await audit(req.portalUser!.id, "recurring_rule_update", "recurring_rule", params.id, `${req.portalUser!.name} updated recurring rule ${params.id}`);
+  const result = await pool.query(`${RECURRING_RULE_SELECT} where rr.id = $1`, [params.id]);
+  res.json(api.UpdateRecurringRuleResponse.parse(mapRecurringRule(result.rows[0])));
+});
+
+router.delete("/recurring-rules/:id", requireAnyPermission("manage_tasks", "manage_team"), async (req: AuthedRequest, res) => {
+  const params = api.DeleteRecurringRuleParams.parse(req.params);
+  const result = await pool.query("delete from recurring_rules where id = $1", [params.id]);
+  if (result.rowCount === 0) { res.status(404).json({ message: "Recurring rule not found" }); return; }
+  await audit(req.portalUser!.id, "recurring_rule_delete", "recurring_rule", params.id, `${req.portalUser!.name} deleted recurring rule ${params.id}`);
+  res.status(204).send();
 });
 
 function isAnnouncementAdmin(user: PortalUser) {

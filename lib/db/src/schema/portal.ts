@@ -179,6 +179,11 @@ export const recurringRulesTable = pgTable("recurring_rules", {
   assignmentType: text("assignment_type").notNull(),
   assignee: text("assignee").notNull(),
   clientId: text("client_id"),
+  ticketId: text("ticket_id"),
+  dayOfWeek: integer("day_of_week"),
+  dayOfMonth: integer("day_of_month"),
+  timeOfDay: text("time_of_day"),
+  priority: text("priority").notNull().default("Medium"),
   nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull(),
   active: boolean("active").notNull().default(true),
 });
