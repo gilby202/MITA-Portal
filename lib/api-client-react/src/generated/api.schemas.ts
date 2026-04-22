@@ -840,6 +840,21 @@ export interface ChecklistItemUpdateInput {
   notes?: string;
 }
 
+export interface ChecklistTemplateItem {
+  id: string;
+  label: string;
+  sortOrder: number;
+}
+
+export interface ChecklistTemplate {
+  role: UserRole;
+  items: ChecklistTemplateItem[];
+}
+
+export interface ChecklistTemplateUpdateInput {
+  items: string[];
+}
+
 export interface ReportsOverview {
   timeByEmployee: MetricCard[];
   ticketStatus: MetricCard[];
@@ -971,6 +986,10 @@ export const ListTasksView = {
   overdue: "overdue",
   recurring: "recurring",
 } as const;
+
+export type ListChecklistHistoryParams = {
+  limit?: number;
+};
 
 export type ListActivityParams = {
   employeeId?: string;

@@ -1907,6 +1907,106 @@ export const GetTodayChecklistResponse = zod.object({
 });
 
 /**
+ * @summary Past daily checklists for current user
+ */
+export const ListChecklistHistoryQueryParams = zod.object({
+  limit: zod.coerce.number().optional(),
+});
+
+export const ListChecklistHistoryResponseItem = zod.object({
+  id: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  date: zod.string(),
+  completionPercent: zod.number(),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      completed: zod.boolean(),
+      notes: zod.string(),
+    }),
+  ),
+});
+export const ListChecklistHistoryResponse = zod.array(
+  ListChecklistHistoryResponseItem,
+);
+
+/**
+ * @summary List checklist templates by role
+ */
+export const ListChecklistTemplatesResponseItem = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      sortOrder: zod.number(),
+    }),
+  ),
+});
+export const ListChecklistTemplatesResponse = zod.array(
+  ListChecklistTemplatesResponseItem,
+);
+
+/**
+ * @summary Replace checklist template for a role
+ */
+export const UpdateChecklistTemplateParams = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+});
+
+export const UpdateChecklistTemplateBody = zod.object({
+  items: zod.array(zod.string()),
+});
+
+export const UpdateChecklistTemplateResponse = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      sortOrder: zod.number(),
+    }),
+  ),
+});
+
+/**
  * @summary Update checklist item
  */
 export const UpdateChecklistItemParams = zod.object({

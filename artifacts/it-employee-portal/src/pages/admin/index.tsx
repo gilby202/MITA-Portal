@@ -7,8 +7,9 @@ import { UsersCard } from "./users";
 import SlaLevelsAdmin from "./sla-levels";
 import { TicketVisibilitySettingsCard } from "./ticket-visibility-settings";
 import PermissionsAdmin from "./permissions";
+import { ChecklistTemplatesCard } from "./checklist-templates";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -83,6 +84,10 @@ export default function Admin() {
               <LockKeyhole className="h-4 w-4 mr-2" />
               Permissions
             </TabsTrigger>
+            <TabsTrigger value="checklists">
+              <ListChecks className="h-4 w-4 mr-2" />
+              Checklists
+            </TabsTrigger>
             <TabsTrigger value="system">
               <Settings className="h-4 w-4 mr-2" />
               System
@@ -136,6 +141,16 @@ export default function Admin() {
 
           <TabsContent value="permissions" className="mt-4">
             <PermissionsAdmin />
+          </TabsContent>
+
+          <TabsContent value="checklists" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Checklist Templates"
+                description="Configure the daily checklist items shown to each role. Changes apply to checklists generated from now on."
+              />
+              <ChecklistTemplatesCard />
+            </div>
           </TabsContent>
 
           <TabsContent value="system" className="space-y-6 mt-4">

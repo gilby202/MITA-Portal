@@ -274,6 +274,39 @@ async function seed() {
   await pool.query("alter table recurring_rules add column if not exists time_of_day text");
   await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
+  await pool.query(`
+    create table if not exists checklist_templates (
+      id text primary key,
+      role text not null,
+      label text not null,
+      sort_order integer not null default 0
+    )
+  `);
+  await pool.query("create index if not exists checklist_templates_role_idx on checklist_templates (role, sort_order)");
+  await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
+  // Seed default checklist templates idempotently so this works even when portal_users already exists.
+  await pool.query(`
+    insert into checklist_templates (id, role, label, sort_order) values
+    ('clt-tech-1','technician','Review assigned tickets and SLA risk',0),
+    ('clt-tech-2','technician','Verify backup alerts',1),
+    ('clt-tech-3','technician','Document ticket notes before handoff',2),
+    ('clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
+    ('clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
+    ('clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
+    ('clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
+    ('clt-manager-2','manager','Approve pending PTO requests',1),
+    ('clt-manager-3','manager','Check team utilization for the day',2),
+    ('clt-billing-1','billing','Check ready-to-bill tickets',0),
+    ('clt-billing-2','billing','Reconcile invoices flagged for review',1),
+    ('clt-super-1','super_admin','Review system audit log for unusual activity',0),
+    ('clt-super-2','super_admin','Confirm overnight backups completed',1),
+    ('clt-admin-1','admin','Review new user requests and role changes',0),
+    ('clt-admin-2','admin','Audit timesheet exceptions',1),
+    ('clt-sales-1','sales','Follow up on open quotes and proposals',0),
+    ('clt-sales-2','sales','Log sales calls and update opportunity notes',1),
+    ('clt-readonly-1','read_only','Review compliance dashboards',0)
+    on conflict (id) do nothing
+  `);
   // Backfill schedule defaults for legacy recurring rules created before the
   // day_of_week / day_of_month / time_of_day / priority columns existed. These
   // updates only touch rows where the column is still NULL, so they are safe
@@ -560,29 +593,42 @@ async function tasks(where = "", params: unknown[] = []) {
   return result.rows.map(taskRow);
 }
 
+async function checklistFromRow(row: any) {
+  const itemsResult = await pool.query("select * from checklist_items where checklist_id = $1 order by sort_order, id", [row.id]);
+  const items = itemsResult.rows.map((item) => ({ id: item.id, label: item.label, completed: Boolean(item.completed), notes: item.notes ?? "" }));
+  const done = items.filter((item) => item.completed).length;
+  return {
+    id: row.id,
+    role: row.role,
+    date: row.date,
+    completionPercent: items.length ? Math.round((done / items.length) * 100) : 0,
+    items,
+  };
+}
+
 async function todayChecklist(user: PortalUser) {
   let result = await pool.query("select * from daily_checklists where user_id = $1 and date = $2", [user.id, dateOnly()]);
   if (!result.rows[0]) {
     const checklistId = id("cl");
     await pool.query("insert into daily_checklists (id, user_id, role, date) values ($1,$2,$3,$4)", [checklistId, user.id, user.role, dateOnly()]);
-    const defaults = ["Review assigned work", "Update notes before handoff", "Check notifications"];
-    for (const label of defaults) {
-      await pool.query("insert into checklist_items (id, checklist_id, label, completed, notes) values ($1,$2,$3,false,'')", [id("cli"), checklistId, label]);
+    const tplResult = await pool.query("select label from checklist_templates where role = $1 order by sort_order, id", [user.role]);
+    const labels = tplResult.rows.length > 0
+      ? tplResult.rows.map((r) => r.label as string)
+      : ["Review assigned work", "Update notes before handoff", "Check notifications"];
+    for (let i = 0; i < labels.length; i++) {
+      await pool.query("insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)", [id("cli"), checklistId, labels[i], i]);
     }
     result = await pool.query("select * from daily_checklists where id = $1", [checklistId]);
   }
+  return checklistFromRow(result.rows[0]);
+}
 
-  const checklist = result.rows[0];
-  const itemsResult = await pool.query("select * from checklist_items where checklist_id = $1 order by id", [checklist.id]);
-  const items = itemsResult.rows.map((item) => ({ id: item.id, label: item.label, completed: Boolean(item.completed), notes: item.notes ?? "" }));
-  const done = items.filter((item) => item.completed).length;
-  return {
-    id: checklist.id,
-    role: checklist.role,
-    date: checklist.date,
-    completionPercent: items.length ? Math.round((done / items.length) * 100) : 0,
-    items,
-  };
+async function checklistHistory(user: PortalUser, limit: number) {
+  const result = await pool.query(
+    "select * from daily_checklists where user_id = $1 and date < $2 order by date desc limit $3",
+    [user.id, dateOnly(), limit]
+  );
+  return Promise.all(result.rows.map(checklistFromRow));
 }
 
 // Public, dev-only endpoint that powers the demo "pick a user" sign-in screen.
@@ -2075,9 +2121,55 @@ router.get("/checklists/today", async (req: AuthedRequest, res) => {
 router.patch("/checklists/:id/items/:itemId", async (req: AuthedRequest, res) => {
   const params = api.UpdateChecklistItemParams.parse(req.params);
   const body = api.UpdateChecklistItemBody.parse(req.body);
-  await pool.query("update checklist_items set completed = $1, notes = coalesce($2, notes) where id = $3 and checklist_id = $4", [body.completed, body.notes ?? null, params.itemId, params.id]);
+  // Verify the checklist belongs to the current user before mutating items.
+  const owner = await pool.query("select user_id from daily_checklists where id = $1", [params.id]);
+  if (!owner.rows[0] || owner.rows[0].user_id !== req.portalUser!.id) {
+    res.status(404).json({ message: "Checklist not found" });
+    return;
+  }
+  const updated = await pool.query(
+    "update checklist_items set completed = $1, notes = coalesce($2, notes) where id = $3 and checklist_id = $4 returning id",
+    [body.completed, body.notes ?? null, params.itemId, params.id]
+  );
+  if (updated.rowCount === 0) {
+    res.status(404).json({ message: "Checklist item not found" });
+    return;
+  }
   await audit(req.portalUser!.id, "checklist_update", "checklist", params.id, `${req.portalUser!.name} updated checklist item`);
   res.json(api.UpdateChecklistItemResponse.parse(await todayChecklist(req.portalUser!)));
+});
+
+router.get("/checklists/history", async (req: AuthedRequest, res) => {
+  const limit = Math.min(Math.max(parseInt((req.query.limit as string) ?? "30", 10) || 30, 1), 90);
+  res.json(api.ListChecklistHistoryResponse.parse(await checklistHistory(req.portalUser!, limit)));
+});
+
+router.get("/checklist-templates", requirePermission("manage_users"), async (_req: AuthedRequest, res) => {
+  const result = await pool.query("select * from checklist_templates order by role, sort_order, id");
+  const grouped: Record<string, Array<{ id: string; label: string; sortOrder: number }>> = {};
+  for (const row of result.rows) {
+    if (!grouped[row.role]) grouped[row.role] = [];
+    grouped[row.role].push({ id: row.id, label: row.label, sortOrder: row.sort_order });
+  }
+  const templates = Object.entries(grouped).map(([role, items]) => ({ role, items }));
+  res.json(api.ListChecklistTemplatesResponse.parse(templates));
+});
+
+router.put("/checklist-templates/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateChecklistTemplateParams.parse(req.params);
+  const body = api.UpdateChecklistTemplateBody.parse(req.body);
+  await pool.query("delete from checklist_templates where role = $1", [params.role]);
+  for (let i = 0; i < body.items.length; i++) {
+    const label = body.items[i].trim();
+    if (!label) continue;
+    await pool.query("insert into checklist_templates (id, role, label, sort_order) values ($1,$2,$3,$4)", [id("clt"), params.role, label, i]);
+  }
+  await audit(req.portalUser!.id, "checklist_template_update", "checklist_template", params.role, `${req.portalUser!.name} updated checklist template for ${params.role}`);
+  const result = await pool.query("select * from checklist_templates where role = $1 order by sort_order, id", [params.role]);
+  res.json(api.UpdateChecklistTemplateResponse.parse({
+    role: params.role,
+    items: result.rows.map((r) => ({ id: r.id, label: r.label, sortOrder: r.sort_order })),
+  }));
 });
 
 async function listActivityItems(user: PortalUser) {

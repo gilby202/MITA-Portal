@@ -976,6 +976,64 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DailyChecklist"
+  /checklists/history:
+    get:
+      operationId: listChecklistHistory
+      tags: [portal]
+      summary: Past daily checklists for current user
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: History
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DailyChecklist"
+  /checklist-templates:
+    get:
+      operationId: listChecklistTemplates
+      tags: [portal]
+      summary: List checklist templates by role
+      responses:
+        "200":
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChecklistTemplate"
+  /checklist-templates/{role}:
+    put:
+      operationId: updateChecklistTemplate
+      tags: [portal]
+      summary: Replace checklist template for a role
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UserRole"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChecklistTemplateUpdateInput"
+      responses:
+        "200":
+          description: Updated template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplate"
   /checklists/{id}/items/{itemId}:
     patch:
       operationId: updateChecklistItem
@@ -2318,6 +2376,30 @@ components:
         completed: { type: boolean }
         notes: { type: string }
       required: [completed]
+    ChecklistTemplate:
+      type: object
+      properties:
+        role:
+          $ref: "#/components/schemas/UserRole"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChecklistTemplateItem"
+      required: [role, items]
+    ChecklistTemplateItem:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        sortOrder: { type: number }
+      required: [id, label, sortOrder]
+    ChecklistTemplateUpdateInput:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { type: string }
+      required: [items]
     ActivityItem:
       type: object
       properties:
