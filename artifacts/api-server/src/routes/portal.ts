@@ -273,6 +273,7 @@ async function seed() {
   await pool.query("alter table recurring_rules add column if not exists day_of_month integer");
   await pool.query("alter table recurring_rules add column if not exists time_of_day text");
   await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
+  await pool.query("alter table announcements add column if not exists updated_at timestamptz");
   const existing = await pool.query("select count(*)::int as count from portal_users");
   if (existing.rows[0]?.count > 0) {
     seeded = true;
@@ -1742,6 +1743,7 @@ function announcementToDto(row: any, user: PortalUser) {
     read: Boolean(row.read),
     archived: Boolean(row.archived),
     autoArchiveAt: iso(row.auto_archive_at),
+    updatedAt: iso(row.updated_at),
     canManage: canManageAnnouncement(user, row),
   };
 }
@@ -1848,6 +1850,20 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
   }
   const sets: string[] = [];
   const vals: unknown[] = [];
+  let contentEdited = false;
+  if (body.title !== undefined) {
+    const t = body.title.trim();
+    if (!t) { res.status(400).json({ message: "Title cannot be empty" }); return; }
+    sets.push(`title = $${sets.length + 1}`); vals.push(t); contentEdited = true;
+  }
+  if (body.body !== undefined) {
+    const b = body.body.trim();
+    if (!b) { res.status(400).json({ message: "Body cannot be empty" }); return; }
+    sets.push(`body = $${sets.length + 1}`); vals.push(b); contentEdited = true;
+  }
+  if (body.targetRoles !== undefined) {
+    sets.push(`target_roles = $${sets.length + 1}`); vals.push(JSON.stringify(body.targetRoles)); contentEdited = true;
+  }
   if (body.archived !== undefined) { sets.push(`archived = $${sets.length + 1}`); vals.push(body.archived); }
   if (body.pinned !== undefined) { sets.push(`pinned = $${sets.length + 1}`); vals.push(body.pinned); }
   if (body.autoArchiveAt !== undefined) {
@@ -1856,6 +1872,9 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
     catch { res.status(400).json({ message: "Invalid autoArchiveAt" }); return; }
     sets.push(`auto_archive_at = $${sets.length + 1}`);
     vals.push(parsed);
+  }
+  if (contentEdited) {
+    sets.push(`updated_at = now()`);
   }
   if (sets.length > 0) {
     vals.push(params.id);

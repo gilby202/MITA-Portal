@@ -4008,7 +4008,7 @@ export const useMarkAnnouncementRead = <
 };
 
 /**
- * @summary Update announcement (archive, pin, auto-archive)
+ * @summary Update announcement (edit, archive, pin, auto-archive)
  */
 export const getUpdateAnnouncementUrl = (id: string) => {
   return `/api/announcements/${id}`;
@@ -4072,7 +4072,7 @@ export type UpdateAnnouncementMutationBody = BodyType<AnnouncementUpdateInput>;
 export type UpdateAnnouncementMutationError = ErrorType<unknown>;
 
 /**
- * @summary Update announcement (archive, pin, auto-archive)
+ * @summary Update announcement (edit, archive, pin, auto-archive)
  */
 export const useUpdateAnnouncement = <
   TError = ErrorType<unknown>,

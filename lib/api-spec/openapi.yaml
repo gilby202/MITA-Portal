@@ -769,7 +769,7 @@ paths:
     patch:
       operationId: updateAnnouncement
       tags: [portal]
-      summary: Update announcement (archive, pin, auto-archive)
+      summary: Update announcement (edit, archive, pin, auto-archive)
       parameters:
         - $ref: "#/components/parameters/IdPath"
       requestBody:
@@ -2166,8 +2166,9 @@ components:
         read: { type: boolean }
         archived: { type: boolean }
         autoArchiveAt: { type: string, nullable: true }
+        updatedAt: { type: string, nullable: true }
         canManage: { type: boolean }
-      required: [id, title, body, pinned, targetRoles, publishedById, publishedByName, publishedAt, read, archived, autoArchiveAt, canManage]
+      required: [id, title, body, pinned, targetRoles, publishedById, publishedByName, publishedAt, read, archived, autoArchiveAt, updatedAt, canManage]
     AnnouncementInput:
       type: object
       properties:
@@ -2183,6 +2184,12 @@ components:
     AnnouncementUpdateInput:
       type: object
       properties:
+        title: { type: string }
+        body: { type: string }
+        targetRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
         archived: { type: boolean }
         pinned: { type: boolean }
         autoArchiveAt: { type: string, nullable: true }

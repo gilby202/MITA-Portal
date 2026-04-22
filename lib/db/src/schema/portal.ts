@@ -198,6 +198,7 @@ export const announcementsTable = pgTable("announcements", {
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
   archived: boolean("archived").notNull().default(false),
   autoArchiveAt: timestamp("auto_archive_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
 });
 
 export const announcementReadsTable = pgTable(

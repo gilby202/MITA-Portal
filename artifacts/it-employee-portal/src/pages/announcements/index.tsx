@@ -30,7 +30,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Plus, Pin, PinOff, Search, Megaphone, AlertTriangle, MoreVertical, Archive, ArchiveRestore, Trash2, Clock,
+  Plus, Pin, PinOff, Search, Megaphone, AlertTriangle, MoreVertical, Archive, ArchiveRestore, Trash2, Clock, Pencil,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { UserAvatar } from "@/components/user-avatar";
@@ -105,9 +105,10 @@ interface AnnouncementCardProps {
   onArchive: (a: Announcement, archived: boolean) => void;
   onSchedule: (a: Announcement) => void;
   onDelete: (a: Announcement) => void;
+  onEdit: (a: Announcement) => void;
 }
 
-function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete }: AnnouncementCardProps) {
+function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete, onEdit }: AnnouncementCardProps) {
   const accent = a.archived
     ? "border-l-gray-300"
     : a.pinned
@@ -155,6 +156,9 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+                <DropdownMenuItem onClick={() => onEdit(a)}>
+                  <Pencil className="h-4 w-4 mr-2" /> Edit
+                </DropdownMenuItem>
                 {!a.archived && (
                   <DropdownMenuItem onClick={() => onTogglePin(a)}>
                     {a.pinned ? <><PinOff className="h-4 w-4 mr-2" /> Unpin</> : <><Pin className="h-4 w-4 mr-2" /> Pin to top</>}
@@ -193,6 +197,17 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
             </span>
             <span className="text-gray-400">·</span>
             <span className="text-gray-500">{formatPublished(a.publishedAt)}</span>
+            {a.updatedAt && (
+              <>
+                <span className="text-gray-400">·</span>
+                <span
+                  className="text-gray-500 italic"
+                  title={`Last edited ${new Date(a.updatedAt).toLocaleString()}`}
+                >
+                  edited {formatPublished(a.updatedAt)}
+                </span>
+              </>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-1">
             {a.targetRoles.length === 0 ? (
@@ -365,6 +380,116 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
   );
 }
 
+interface EditAnnouncementDialogProps {
+  announcement: Announcement | null;
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+}
+
+function EditAnnouncementDialog({ announcement, onClose, onSaved }: EditAnnouncementDialogProps) {
+  const { toast } = useToast();
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [targetRoles, setTargetRoles] = useState<UserRole[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (announcement) {
+      setTitle(announcement.title);
+      setBody(announcement.body);
+      setTargetRoles(announcement.targetRoles);
+    }
+  }, [announcement]);
+
+  if (!announcement) return null;
+
+  function toggleRole(role: UserRole) {
+    setTargetRoles((rs) => rs.includes(role) ? rs.filter((r) => r !== role) : [...rs, role]);
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!announcement) return;
+    if (!title.trim() || !body.trim()) return;
+    setSaving(true);
+    try {
+      await updateAnnouncement(announcement.id, {
+        title: title.trim(),
+        body: body.trim(),
+        targetRoles,
+      });
+      await onSaved();
+      toast({ title: "Announcement updated" });
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't update", description: msg, variant: "destructive" });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Edit Announcement</DialogTitle>
+          <DialogDescription>
+            Update the title, body, or audience. Changes are visible to the team immediately.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="ann-edit-title">Title *</Label>
+            <Input
+              id="ann-edit-title"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ann-edit-body">Body *</Label>
+            <Textarea
+              id="ann-edit-body"
+              rows={5}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label>Target audience</Label>
+            <p className="text-xs text-gray-500">
+              Select roles that should see this. Leave all unchecked to send to everyone.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {ROLE_OPTIONS.map((r) => {
+                const checked = targetRoles.includes(r);
+                return (
+                  <label
+                    key={r}
+                    className="flex items-center gap-2 rounded-md border p-2 text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
+                  >
+                    <Checkbox checked={checked} onCheckedChange={() => toggleRole(r)} />
+                    <span>{ROLE_LABELS[r]}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
+            <Button type="submit" disabled={saving || !title.trim() || !body.trim()}>
+              {saving ? "Saving..." : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 interface ScheduleDialogProps {
   announcement: Announcement | null;
   onClose: () => void;
@@ -443,6 +568,7 @@ export default function Announcements() {
   const [newOpen, setNewOpen] = useState(false);
   const [scheduleTarget, setScheduleTarget] = useState<Announcement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Announcement | null>(null);
+  const [editTarget, setEditTarget] = useState<Announcement | null>(null);
 
   const archivedCount = useMemo(
     () => (announcements ?? []).filter((a) => a.archived).length,
@@ -648,6 +774,7 @@ export default function Announcements() {
               onArchive={handleArchive}
               onSchedule={setScheduleTarget}
               onDelete={setDeleteTarget}
+              onEdit={setEditTarget}
             />
           ))}
         </section>
@@ -669,12 +796,19 @@ export default function Announcements() {
               onArchive={handleArchive}
               onSchedule={setScheduleTarget}
               onDelete={setDeleteTarget}
+              onEdit={setEditTarget}
             />
           ))}
         </section>
       )}
 
       <NewAnnouncementDialog open={newOpen} onClose={() => setNewOpen(false)} />
+
+      <EditAnnouncementDialog
+        announcement={editTarget}
+        onClose={() => setEditTarget(null)}
+        onSaved={refreshAll}
+      />
 
       <ScheduleDialog
         announcement={scheduleTarget}

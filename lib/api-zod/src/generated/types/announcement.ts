@@ -19,5 +19,6 @@ export interface Announcement {
   read: boolean;
   archived: boolean;
   autoArchiveAt: string | null;
+  updatedAt: string | null;
   canManage: boolean;
 }

@@ -276,6 +276,7 @@ export interface Announcement {
   read: boolean;
   archived: boolean;
   autoArchiveAt: string | null;
+  updatedAt: string | null;
   canManage: boolean;
 }
 
@@ -714,6 +715,9 @@ export interface AnnouncementInput {
 }
 
 export interface AnnouncementUpdateInput {
+  title?: string;
+  body?: string;
+  targetRoles?: UserRole[];
   archived?: boolean;
   pinned?: boolean;
   autoArchiveAt?: string | null;
