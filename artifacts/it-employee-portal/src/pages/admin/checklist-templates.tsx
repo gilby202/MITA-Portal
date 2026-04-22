@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import {
   useListChecklistTemplates,
   useUpdateChecklistTemplate,
+  UserRole,
+  type UserRole as UserRoleType,
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,22 +12,22 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Loader2, Plus, Trash2, ArrowUp, ArrowDown, Save } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-const ROLE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: "super_admin", label: "Super Admin" },
-  { value: "admin", label: "Admin" },
-  { value: "manager", label: "Manager" },
-  { value: "technician", label: "Technician" },
-  { value: "dispatcher", label: "Dispatcher" },
-  { value: "sales", label: "Sales" },
-  { value: "billing", label: "Billing" },
-  { value: "read_only", label: "Read Only" },
+const ROLE_OPTIONS: Array<{ value: UserRoleType; label: string }> = [
+  { value: UserRole.super_admin, label: "Super Admin" },
+  { value: UserRole.admin, label: "Admin" },
+  { value: UserRole.manager, label: "Manager" },
+  { value: UserRole.technician, label: "Technician" },
+  { value: UserRole.dispatcher, label: "Dispatcher" },
+  { value: UserRole.sales, label: "Sales" },
+  { value: UserRole.billing, label: "Billing" },
+  { value: UserRole.read_only, label: "Read Only" },
 ];
 
 export function ChecklistTemplatesCard() {
   const { toast } = useToast();
   const { data: templates, isLoading, refetch } = useListChecklistTemplates();
   const update = useUpdateChecklistTemplate();
-  const [selectedRole, setSelectedRole] = useState<string>("technician");
+  const [selectedRole, setSelectedRole] = useState<UserRoleType>(UserRole.technician);
   const [items, setItems] = useState<string[]>([]);
 
   const templateMap = useMemo(() => {
@@ -63,7 +65,7 @@ export function ChecklistTemplatesCard() {
   const save = async () => {
     const cleaned = items.map((s) => s.trim()).filter((s) => s.length > 0);
     try {
-      await update.mutateAsync({ role: selectedRole as any, data: { items: cleaned } });
+      await update.mutateAsync({ role: selectedRole, data: { items: cleaned } });
       toast({
         title: "Template saved",
         description: "New checklists for this role will use these items starting tomorrow.",
@@ -90,7 +92,7 @@ export function ChecklistTemplatesCard() {
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="flex-1 max-w-xs">
             <label className="text-xs font-medium text-muted-foreground mb-1 block">Role</label>
-            <Select value={selectedRole} onValueChange={setSelectedRole}>
+            <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as UserRoleType)}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>

@@ -176,6 +176,12 @@ export default function Admin() {
               <Clock className="h-4 w-4 mr-2" />
               Time & Attendance
             </TabsTrigger>
+            {isAdmin && (
+              <TabsTrigger value="checklists">
+                <ListChecks className="h-4 w-4 mr-2" />
+                Checklists
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="people" className="space-y-6 mt-4">
@@ -197,6 +203,18 @@ export default function Admin() {
               <AdminTimesheetsCard />
             </div>
           </TabsContent>
+
+          {isAdmin && (
+            <TabsContent value="checklists" className="space-y-6 mt-4">
+              <div>
+                <SectionHeader
+                  title="Checklist Templates"
+                  description="Configure the daily checklist items shown to each role. Changes apply to checklists generated from now on."
+                />
+                <ChecklistTemplatesCard />
+              </div>
+            </TabsContent>
+          )}
         </Tabs>
       )}
     </div>
