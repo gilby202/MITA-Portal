@@ -285,9 +285,12 @@ export default function Announcements() {
     );
     try {
       await markAnnouncementRead(id);
-      await qc.invalidateQueries({
-        predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/dashboard"),
-      });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() }),
+        qc.invalidateQueries({
+          predicate: (q) => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/dashboard"),
+        }),
+      ]);
     } catch (err) {
       qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() });
       const msg = err instanceof Error ? err.message : "Please try again.";

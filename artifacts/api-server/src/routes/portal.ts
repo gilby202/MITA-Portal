@@ -1537,6 +1537,7 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
   const body = api.CreateAnnouncementBody.parse(req.body);
   const announcementId = id("a");
   await pool.query("insert into announcements (id,title,body,pinned,target_roles,published_by_id) values ($1,$2,$3,$4,$5,$6)", [announcementId, body.title, body.body, body.pinned, JSON.stringify(body.targetRoles), req.portalUser!.id]);
+  await pool.query("insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing", [announcementId, req.portalUser!.id]);
   await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
   res.status(201).json(api.ListAnnouncementsResponseItem.parse({ id: announcementId, title: body.title, body: body.body, pinned: body.pinned, targetRoles: body.targetRoles, publishedByName: req.portalUser!.name, publishedAt: today(), read: true }));
 });
