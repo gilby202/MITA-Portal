@@ -38,7 +38,23 @@ export function useLogout() {
           (q.queryKey[0] as string).startsWith("/api/tickets"),
       });
 
-      signOut(afterSignOut);
+      // Clear the demo user selection so the next visit returns to the picker.
+      let wasDemoUser = false;
+      try {
+        wasDemoUser = !!window.localStorage.getItem("portalDemoUserId");
+        window.localStorage.removeItem("portalDemoUserId");
+      } catch { /* ignore */ }
+      qc.clear();
+
+      if (wasDemoUser) {
+        // Demo users have no Clerk session, so signOut's callback may never fire.
+        // Run the post-signout navigation immediately, then ask Clerk to sign out
+        // any leftover session in the background.
+        afterSignOut?.();
+        try { signOut(); } catch { /* no-op */ }
+      } else {
+        signOut(afterSignOut);
+      }
     },
     [signOut, qc]
   );

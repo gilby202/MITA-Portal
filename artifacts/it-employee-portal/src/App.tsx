@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-import { ClerkProvider, SignIn, SignUp, Show, useClerk, useUser } from "@clerk/react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { ClerkProvider, SignUp, useClerk, useUser } from "@clerk/react";
+import DemoSignIn from "@/pages/demo-sign-in";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -91,19 +92,24 @@ const clerkAppearance = {
 };
 
 function SignInPage() {
-  // To update login providers, app branding, or OAuth settings use the Auth
-  // pane in the workspace toolbar. More information can be found in the Replit docs.
-  return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4">
-      <SignIn
-        routing="path"
-        path={`${basePath}/sign-in`}
-        signUpUrl={`${basePath}/sign-up`}
-        fallbackRedirectUrl={`${basePath}/portal`}
-        forceRedirectUrl={undefined}
-      />
-    </div>
-  );
+  // Demo mode: no Clerk UI, no passwords — pick a seeded portal user.
+  return <DemoSignIn />;
+}
+
+// Subscribe to localStorage changes for the demo user ID so auth state stays
+// reactive across tabs and after picker selection.
+function subscribeDemoUser(callback: () => void) {
+  const handler = (e: StorageEvent) => {
+    if (e.key === "portalDemoUserId" || e.key === null) callback();
+  };
+  window.addEventListener("storage", handler);
+  return () => window.removeEventListener("storage", handler);
+}
+function getDemoUserId(): string | null {
+  try { return window.localStorage.getItem("portalDemoUserId"); } catch { return null; }
+}
+function useDemoUserId(): string | null {
+  return useSyncExternalStore(subscribeDemoUser, getDemoUserId, () => null);
 }
 
 function SignUpPage() {
@@ -124,33 +130,33 @@ function SignUpPage() {
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
+  const demoUserId = useDemoUserId();
   const [, setLocation] = useLocation();
 
   useEffect(() => {
-    if (isLoaded && isSignedIn) {
+    if ((isLoaded && isSignedIn) || demoUserId) {
       setLocation("/portal", { replace: true });
     }
-  }, [isLoaded, isSignedIn, setLocation]);
+  }, [isLoaded, isSignedIn, demoUserId, setLocation]);
 
-  if (!isLoaded) return null;
+  if (!isLoaded && !demoUserId) return null;
+  if (isSignedIn || demoUserId) return null;
 
-  if (isSignedIn) return null;
-
-  return <Home />;
+  // Demo mode: skip the marketing home and go straight to the user picker.
+  return <Redirect to="/sign-in" />;
 }
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
+  const { isLoaded, isSignedIn } = useUser();
+  const demoUserId = useDemoUserId();
+
+  if (!isLoaded && !demoUserId) return null;
+  if (!isSignedIn && !demoUserId) return <Redirect to="/sign-in" />;
+
   return (
-    <>
-      <Show when="signed-in">
-        <Layout>
-          <Component />
-        </Layout>
-      </Show>
-      <Show when="signed-out">
-        <Redirect to="/sign-in" />
-      </Show>
-    </>
+    <Layout>
+      <Component />
+    </Layout>
   );
 }
 

@@ -424,7 +424,12 @@ async function seed() {
 
 async function currentUser(req: AuthedRequest, res: Response, next: NextFunction) {
   await seed();
-  const demoId = req.header("x-demo-user-id");
+  // Demo header is only honored outside production so a forged header cannot
+  // impersonate a portal user on a live deployment. In production the user must
+  // come from a real Clerk session.
+  const demoId = process.env.NODE_ENV !== "production"
+    ? req.header("x-demo-user-id")
+    : undefined;
   const auth = getAuth(req);
   let user: PortalUser | null = null;
 
@@ -553,6 +558,39 @@ async function todayChecklist(user: PortalUser) {
     items,
   };
 }
+
+// Public, dev-only endpoint that powers the demo "pick a user" sign-in screen.
+// Disabled in production so real deployments still require Clerk auth.
+router.get("/demo/users", async (_req, res) => {
+  if (process.env.NODE_ENV === "production") {
+    res.status(404).json({ message: "Not found" });
+    return;
+  }
+  const result = await pool.query(
+    `select id, name, email, role, department, avatar_url
+       from portal_users
+       where status = 'active'
+       order by case role
+         when 'super_admin' then 1
+         when 'admin' then 2
+         when 'manager' then 3
+         when 'technician' then 4
+         when 'dispatcher' then 5
+         when 'sales' then 6
+         when 'billing' then 7
+         else 8 end, name`,
+  );
+  res.json(
+    result.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      role: r.role,
+      department: r.department ?? null,
+      avatarUrl: r.avatar_url ?? null,
+    })),
+  );
+});
 
 router.use(currentUser);
 
