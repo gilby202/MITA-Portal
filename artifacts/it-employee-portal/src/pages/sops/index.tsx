@@ -19,8 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { MarkdownEditor, MarkdownView } from "@/components/markdown";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
@@ -77,72 +77,6 @@ function isRecent(iso: string) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return false;
   return Date.now() - d.getTime() < RECENTLY_UPDATED_DAYS * 86400000;
-}
-
-// Tiny markdown-ish renderer: headings (##, ###), bullet lists (- / *),
-// numbered lists, and plain paragraphs. Keeps everything safe (text only).
-function FormattedBody({ text }: { text: string }) {
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const blocks: React.ReactNode[] = [];
-  let i = 0;
-  let key = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim()) { i++; continue; }
-
-    const h2 = line.match(/^##\s+(.*)$/);
-    const h3 = line.match(/^###\s+(.*)$/);
-    if (h2) {
-      blocks.push(<h3 key={key++} className="mt-4 text-base font-semibold text-gray-900 dark:text-gray-100">{h2[1]}</h3>);
-      i++; continue;
-    }
-    if (h3) {
-      blocks.push(<h4 key={key++} className="mt-3 text-sm font-semibold text-gray-800 dark:text-gray-200">{h3[1]}</h4>);
-      i++; continue;
-    }
-
-    if (/^[-*]\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*]\s+/, ""));
-        i++;
-      }
-      blocks.push(
-        <ul key={key++} className="list-disc pl-5 space-y-1 text-sm text-gray-700 dark:text-gray-300">
-          {items.map((it, idx) => <li key={idx}>{it}</li>)}
-        </ul>
-      );
-      continue;
-    }
-
-    if (/^\d+\.\s+/.test(line)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push(
-        <ol key={key++} className="list-decimal pl-5 space-y-1 text-sm text-gray-700 dark:text-gray-300">
-          {items.map((it, idx) => <li key={idx}>{it}</li>)}
-        </ol>
-      );
-      continue;
-    }
-
-    // Paragraph: collect consecutive non-empty plain lines
-    const para: string[] = [line];
-    i++;
-    while (i < lines.length && lines[i].trim() && !/^(##|###|[-*]\s|\d+\.\s)/.test(lines[i])) {
-      para.push(lines[i]);
-      i++;
-    }
-    blocks.push(
-      <p key={key++} className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-line">
-        {para.join(" ")}
-      </p>
-    );
-  }
-  return <div className="space-y-2">{blocks}</div>;
 }
 
 interface SopCardProps {
@@ -319,7 +253,7 @@ function SopFormDialog({ open, onClose, initial, categories }: SopFormDialogProp
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit SOP" : "New SOP"}</DialogTitle>
           <DialogDescription>
-            Standard Operating Procedure documentation. Body supports headings (`##`, `###`), bullet lists (`-`) and numbered lists (`1.`).
+            Standard Operating Procedure documentation. The body editor supports full Markdown — headings, lists, tables, fenced code blocks, links, and inline formatting.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
@@ -371,15 +305,15 @@ function SopFormDialog({ open, onClose, initial, categories }: SopFormDialogProp
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="sop-content">Body *</Label>
-            <Textarea
+            <MarkdownEditor
               id="sop-content"
-              rows={12}
               value={form.content}
-              onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
-              placeholder={"## Purpose\n...\n\n## Steps\n1. ..."}
-              className="font-mono text-sm"
-              required
+              onChange={(v) => setForm((f) => ({ ...f, content: v }))}
+              height={380}
             />
+            <p className="text-xs text-gray-500">
+              Markdown supported: headings, lists, tables, code blocks, links, and inline formatting. Toggle the preview tab to see it rendered.
+            </p>
           </div>
           <div className="space-y-2">
             <Label>Allowed roles</Label>
@@ -514,7 +448,7 @@ function HistoryTab({ sopId }: { sopId: string }) {
         <div>
           <div className="text-xs text-gray-500 mb-1">Body at this revision</div>
           <div className="rounded-md border bg-gray-50 dark:bg-gray-900/40 p-4">
-            <FormattedBody text={viewing.content || "_No content._"} />
+            <MarkdownView text={viewing.content || "_No content._"} />
           </div>
         </div>
       </div>
@@ -637,7 +571,7 @@ function SopReader({ sop, onClose, onEdit, onDelete }: SopReaderProps) {
 
             <TabsContent value="content" className="space-y-6 mt-4">
               <div className="rounded-md border bg-gray-50 dark:bg-gray-900/40 p-4">
-                <FormattedBody text={sop.content || "_No content yet._"} />
+                <MarkdownView text={sop.content || "_No content yet._"} />
               </div>
 
               <div className="space-y-3 text-sm">
