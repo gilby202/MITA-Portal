@@ -2119,6 +2119,8 @@ components:
         status:
           $ref: "#/components/schemas/TaskStatus"
         recurring: { type: boolean }
+        sourceRuleId: { type: string, nullable: true }
+        sourceRuleTitle: { type: string, nullable: true }
         notes: { type: string }
       required: [id, title, dueDate, priority, status, recurring, notes]
     TaskInput:

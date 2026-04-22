@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response, type NextFunction } 
 import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import * as api from "@workspace/api-zod";
+import { logger } from "../lib/logger";
 
 const router: IRouter = Router();
 
@@ -178,6 +179,8 @@ function taskRow(row: any) {
     priority: row.priority,
     status: row.status,
     recurring: Boolean(row.recurring),
+    sourceRuleId: row.source_rule_id ?? null,
+    sourceRuleTitle: row.source_rule_title ?? null,
     notes: row.notes ?? "",
   };
 }
@@ -294,6 +297,7 @@ async function seed() {
   `);
   await pool.query("create index if not exists checklist_templates_role_idx on checklist_templates (role, sort_order)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
+  await pool.query("alter table tasks add column if not exists source_rule_id text");
   // Seed default checklist templates idempotently so this works even when portal_users already exists.
   await pool.query(`
     insert into checklist_templates (id, role, label, sort_order) values
@@ -592,10 +596,12 @@ async function tickets(where = "", params: unknown[] = []) {
 
 async function tasks(where = "", params: unknown[] = []) {
   const result = await pool.query(
-    `select tasks.*, users.name as assigned_to_name, clients.business_name as client_name
+    `select tasks.*, users.name as assigned_to_name, clients.business_name as client_name,
+            rr.title as source_rule_title
      from tasks
      left join portal_users users on users.id = tasks.assigned_to_id
      left join clients on clients.id = tasks.client_id
+     left join recurring_rules rr on rr.id = tasks.source_rule_id
      ${where}
      order by tasks.due_date asc`,
     params,
@@ -1600,6 +1606,7 @@ router.put("/permissions/users/:userId", requirePermission("manage_users"), asyn
 });
 
 router.get("/tasks", async (req: AuthedRequest, res) => {
+  await runDueRecurringRules();
   const parsed = api.ListTasksQueryParams.parse(req.query);
   let where = "";
   let params: unknown[] = [];
@@ -1740,6 +1747,67 @@ function computeNextRunAt(cadence: string, dayOfWeek: number | null | undefined,
     return candidate;
   }
   return next;
+}
+
+type RecurringGenerationRow = {
+  id: string;
+  title: string;
+  cadence: string;
+  assignment_type: string;
+  assignee: string;
+  client_id: string | null;
+  ticket_id: string | null;
+  day_of_week: number | null;
+  day_of_month: number | null;
+  time_of_day: string | null;
+  priority: string | null;
+  next_run_at: Date;
+};
+
+let runRecurringRulesPromise: Promise<{ generated: number }> | null = null;
+
+export async function runDueRecurringRules(): Promise<{ generated: number }> {
+  if (runRecurringRulesPromise) return runRecurringRulesPromise;
+  runRecurringRulesPromise = (async () => {
+    let generated = 0;
+    try {
+      const due = await pool.query<RecurringGenerationRow>(
+        `select id, title, cadence, assignment_type, assignee, client_id, ticket_id,
+                day_of_week, day_of_month, time_of_day, priority, next_run_at
+           from recurring_rules
+          where active = true and next_run_at <= now()
+          order by next_run_at asc
+          limit 200`,
+      );
+      for (const rule of due.rows) {
+        const dueDate = rule.next_run_at instanceof Date ? rule.next_run_at : new Date(rule.next_run_at);
+        const assignedToId = rule.assignment_type === "employee" ? rule.assignee : null;
+        const assignedRole = rule.assignment_type === "role" ? rule.assignee : null;
+        const taskId = id("task");
+        const priority = rule.priority ?? "Medium";
+        const title = rule.title;
+        const notes = `Auto-generated from recurring rule "${rule.title}".`;
+        const createdById = "system";
+        await pool.query(
+          `insert into tasks (id, title, assigned_to_id, assigned_role, client_id, ticket_id, due_date, priority, status, recurring, source_rule_id, notes, created_by_id)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,'Pending', true, $9, $10, $11)`,
+          [taskId, title, assignedToId, assignedRole, rule.client_id, rule.ticket_id, dueDate, priority, rule.id, notes, createdById],
+        );
+        const next = computeNextRunAt(rule.cadence, rule.day_of_week, rule.day_of_month, rule.time_of_day);
+        await pool.query(`update recurring_rules set next_run_at = $1 where id = $2`, [next, rule.id]);
+        generated++;
+      }
+    } catch (err) {
+      logger.error({ err }, "Failed to generate recurring tasks");
+    } finally {
+      runRecurringRulesPromise = null;
+    }
+    if (generated > 0) {
+      logger.info({ generated }, "Generated recurring tasks");
+    }
+    return { generated };
+  })();
+  return runRecurringRulesPromise;
 }
 
 router.get("/recurring-rules", async (_req, res) => {

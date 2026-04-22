@@ -174,6 +174,8 @@ export const GetDashboardResponse = zod.object({
         "Cancelled",
       ]),
       recurring: zod.boolean(),
+      sourceRuleId: zod.string().nullish(),
+      sourceRuleTitle: zod.string().nullish(),
       notes: zod.string(),
     }),
   ),
@@ -1248,6 +1250,8 @@ export const ListTasksResponseItem = zod.object({
     "Cancelled",
   ]),
   recurring: zod.boolean(),
+  sourceRuleId: zod.string().nullish(),
+  sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
 });
 export const ListTasksResponse = zod.array(ListTasksResponseItem);
@@ -1353,6 +1357,8 @@ export const UpdateTaskResponse = zod.object({
     "Cancelled",
   ]),
   recurring: zod.boolean(),
+  sourceRuleId: zod.string().nullish(),
+  sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
 });
 

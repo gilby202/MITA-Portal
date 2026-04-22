@@ -261,6 +261,8 @@ export interface Task {
   priority: TicketPriority;
   status: TaskStatus;
   recurring: boolean;
+  sourceRuleId?: string | null;
+  sourceRuleTitle?: string | null;
   notes: string;
 }
 

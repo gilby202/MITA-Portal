@@ -166,6 +166,7 @@ export const tasksTable = pgTable("tasks", {
   priority: text("priority").notNull(),
   status: text("status").notNull(),
   recurring: boolean("recurring").notNull().default(false),
+  sourceRuleId: text("source_rule_id"),
   notes: text("notes").notNull().default(""),
   createdById: text("created_by_id").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

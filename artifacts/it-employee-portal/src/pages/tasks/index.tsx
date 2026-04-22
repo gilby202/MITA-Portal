@@ -978,6 +978,16 @@ export default function Tasks() {
                               <Repeat className="h-2.5 w-2.5" /> Recurring
                             </span>
                           )}
+                          {t.sourceRuleId && (
+                            <Link
+                              href="/tasks?view=recurring"
+                              onClick={e => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-300 hover:underline"
+                              title={t.sourceRuleTitle ? `From rule: ${t.sourceRuleTitle}` : "From recurring rule"}
+                            >
+                              <Repeat className="h-2.5 w-2.5" /> From rule{t.sourceRuleTitle ? `: ${t.sourceRuleTitle}` : ""}
+                            </Link>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500">
                           <span className={`inline-flex items-center gap-1 ${due.overdue ? "text-red-600 dark:text-red-400 font-medium" : ""}`}>
