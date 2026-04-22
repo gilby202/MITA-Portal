@@ -268,13 +268,13 @@ async function audit(actorId: string, action: string, entityType: string, entity
   );
 }
 
-async function notify(opts: { userId?: string | null; role?: string | null; title: string; body: string; type: string }) {
+async function notify(opts: { userId?: string | null; role?: string | null; title: string; body: string; type: string; entityType?: string | null; entityId?: string | null }) {
   const userId = opts.userId ?? null;
   const role = opts.role ?? null;
   if (!userId && !role) return;
   await pool.query(
-    "insert into notifications (id, user_id, role, title, body, type, read) values ($1,$2,$3,$4,$5,$6,false)",
-    [id("notif"), userId, role, opts.title, opts.body, opts.type],
+    "insert into notifications (id, user_id, role, title, body, type, entity_type, entity_id, read) values ($1,$2,$3,$4,$5,$6,$7,$8,false)",
+    [id("notif"), userId, role, opts.title, opts.body, opts.type, opts.entityType ?? null, opts.entityId ?? null],
   );
 }
 
@@ -287,6 +287,8 @@ async function seed() {
   await pool.query("alter table recurring_rules add column if not exists time_of_day text");
   await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
+  await pool.query("alter table notifications add column if not exists entity_type text");
+  await pool.query("alter table notifications add column if not exists entity_id text");
   await pool.query(`
     create table if not exists checklist_templates (
       id text primary key,
@@ -1139,6 +1141,8 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
       title: `New ticket assigned: ${body.title}`,
       body: `${req.portalUser!.name} assigned this ${body.priority.toLowerCase()}-priority ticket to you.`,
       type: "ticket",
+      entityType: "ticket",
+      entityId: ticketId,
     });
   }
   const created = await tickets("where t.id = $1", [ticketId]);
@@ -1235,6 +1239,8 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
         title: `Ticket assigned: ${ticketTitle}`,
         body: `${user.name} assigned this ticket to you.`,
         type: "ticket",
+        entityType: "ticket",
+        entityId: params.id,
       });
     }
   }
@@ -2172,7 +2178,7 @@ router.post("/assets", requirePermission("manage_operations"), async (req: Authe
 
 async function listNotifications(user: PortalUser) {
   const result = await pool.query("select * from notifications where user_id = $1 or role = $2 or (user_id is null and role is null) order by read asc, created_at desc", [user.id, user.role]);
-  return result.rows.map((row) => ({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today() }));
+  return result.rows.map((row) => ({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today(), entityType: row.entity_type ?? null, entityId: row.entity_id ?? null }));
 }
 
 router.get("/notifications", async (req: AuthedRequest, res) => {

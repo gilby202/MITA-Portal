@@ -215,6 +215,8 @@ export const GetDashboardResponse = zod.object({
       type: zod.string(),
       read: zod.boolean(),
       createdAt: zod.string(),
+      entityType: zod.string().nullish(),
+      entityId: zod.string().nullish(),
     }),
   ),
   checklist: zod.object({
@@ -1814,6 +1816,8 @@ export const ListNotificationsResponseItem = zod.object({
   type: zod.string(),
   read: zod.boolean(),
   createdAt: zod.string(),
+  entityType: zod.string().nullish(),
+  entityId: zod.string().nullish(),
 });
 export const ListNotificationsResponse = zod.array(
   ListNotificationsResponseItem,
@@ -1833,6 +1837,8 @@ export const MarkNotificationReadResponse = zod.object({
   type: zod.string(),
   read: zod.boolean(),
   createdAt: zod.string(),
+  entityType: zod.string().nullish(),
+  entityId: zod.string().nullish(),
 });
 
 /**

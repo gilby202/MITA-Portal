@@ -2323,6 +2323,8 @@ components:
         type: { type: string }
         read: { type: boolean }
         createdAt: { type: string }
+        entityType: { type: string, nullable: true }
+        entityId: { type: string, nullable: true }
       required: [id, title, body, type, read, createdAt]
     PtoRequest:
       type: object

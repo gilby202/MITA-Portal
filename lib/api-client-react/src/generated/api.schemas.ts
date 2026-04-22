@@ -289,6 +289,8 @@ export interface Notification {
   type: string;
   read: boolean;
   createdAt: string;
+  entityType?: string | null;
+  entityId?: string | null;
 }
 
 export interface ChecklistItem {
