@@ -34,6 +34,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionResponse"
+  /auth/logout:
+    post:
+      operationId: logoutSession
+      tags: [portal]
+      summary: Record portal sign-out for audit purposes
+      responses:
+        "204":
+          description: Logout recorded
   /dashboard:
     get:
       operationId: getDashboard

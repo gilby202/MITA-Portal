@@ -716,9 +716,24 @@ router.get("/session", async (req: AuthedRequest, res) => {
   const demo = isSuper
     ? await pool.query("select * from portal_users order by case role when 'super_admin' then 1 when 'admin' then 2 when 'manager' then 3 when 'technician' then 4 when 'dispatcher' then 5 when 'sales' then 6 when 'billing' then 7 else 8 end, name asc")
     : { rows: [] as any[] };
+  const prev = await pool.query("select last_login_at from portal_users where id = $1", [req.portalUser!.id]);
+  const lastLoginAt = prev.rows[0]?.last_login_at ? new Date(prev.rows[0].last_login_at) : null;
+  const SESSION_GAP_MS = 30 * 60 * 1000;
+  const isFreshSession = !lastLoginAt || (Date.now() - lastLoginAt.getTime()) > SESSION_GAP_MS;
   await pool.query("update portal_users set last_login_at = now() where id = $1", [req.portalUser!.id]);
-  await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${req.portalUser!.name} opened the portal`);
+  if (isFreshSession) {
+    await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${req.portalUser!.name} signed in`);
+  }
   res.json(api.GetSessionResponse.parse({ user: req.portalUser, permissions: req.permissions ?? [], demoAccounts: demo.rows.map(userRow) }));
+});
+
+router.post("/auth/logout", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  await audit(user.id, "logout", "user", user.id, `${user.name} signed out`);
+  // Clear last_login_at so the next sign-in is recognized as a fresh session
+  // and recorded in the audit log.
+  await pool.query("update portal_users set last_login_at = null where id = $1", [user.id]);
+  res.status(204).end();
 });
 
 router.get("/dashboard", async (req: AuthedRequest, res) => {

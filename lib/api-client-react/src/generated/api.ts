@@ -266,6 +266,85 @@ export function useGetSession<
 }
 
 /**
+ * @summary Record portal sign-out for audit purposes
+ */
+export const getLogoutSessionUrl = () => {
+  return `/api/auth/logout`;
+};
+
+export const logoutSession = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getLogoutSessionUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getLogoutSessionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logoutSession>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof logoutSession>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["logoutSession"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof logoutSession>>,
+    void
+  > = () => {
+    return logoutSession(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LogoutSessionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof logoutSession>>
+>;
+
+export type LogoutSessionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record portal sign-out for audit purposes
+ */
+export const useLogoutSession = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logoutSession>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof logoutSession>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getLogoutSessionMutationOptions(options));
+};
+
+/**
  * @summary Personalized employee dashboard
  */
 export const getGetDashboardUrl = (params?: GetDashboardParams) => {

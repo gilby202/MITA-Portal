@@ -5,6 +5,7 @@ import {
   clockOut,
   stopTicketWork,
   listTickets,
+  logoutSession,
   getGetTimeClockStatusQueryKey,
 } from "@workspace/api-client-react";
 
@@ -29,6 +30,12 @@ export function useLogout() {
         await clockOut({ note: "Auto clock-out on logout" });
       } catch {
         /* best effort — user might not be clocked in */
+      }
+
+      try {
+        await logoutSession();
+      } catch {
+        /* best effort — audit row is non-critical */
       }
 
       qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
