@@ -854,6 +854,22 @@ paths:
       responses:
         "204":
           description: Deleted
+  /sops/{id}/revisions:
+    get:
+      operationId: listSopRevisions
+      tags: [portal]
+      summary: SOP version history
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Revisions, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SopRevision"
   /assets:
     get:
       operationId: listAssets
@@ -2297,6 +2313,27 @@ components:
           items:
             $ref: "#/components/schemas/UserRole"
       required: [title, description, content, category, version, allowedRoles]
+    SopRevision:
+      type: object
+      properties:
+        id: { type: string }
+        sopId: { type: string }
+        version: { type: string }
+        title: { type: string }
+        description: { type: string }
+        content: { type: string }
+        category: { type: string }
+        allowedRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+        editedById: { type: string }
+        editedByName: { type: string }
+        editedAt: { type: string }
+        changedFields:
+          type: array
+          items: { type: string }
+      required: [id, sopId, version, title, description, content, category, allowedRoles, editedById, editedByName, editedAt, changedFields]
     Asset:
       type: object
       properties:

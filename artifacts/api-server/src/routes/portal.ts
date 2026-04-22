@@ -298,6 +298,22 @@ async function seed() {
     )
   `);
   await pool.query("create index if not exists checklist_templates_role_idx on checklist_templates (role, sort_order)");
+  await pool.query(`
+    create table if not exists sop_revisions (
+      id text primary key,
+      sop_id text not null,
+      version text not null,
+      title text not null,
+      description text not null,
+      content text not null,
+      category text not null,
+      allowed_roles jsonb not null default '[]'::jsonb,
+      changed_fields jsonb not null default '[]'::jsonb,
+      edited_by_id text not null,
+      edited_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists sop_revisions_sop_idx on sop_revisions (sop_id, edited_at desc)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
   // Seed default checklist templates idempotently so this works even when portal_users already exists.
@@ -426,6 +442,17 @@ async function seed() {
     ('sop-2','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','Support','2.1','u-manager','["technician","manager","admin"]'),
     ('sop-3','Invoice note requirements','Required details before a ticket can be billed.','Billing','1.2','u-billing','["billing","manager","admin"]'),
     ('sop-4','Security incident escalation','Initial response workflow for suspected compromises.','Security','3.0','u-admin','["super_admin","admin","manager","technician"]')
+    on conflict (id) do nothing
+  `);
+
+  await pool.query(`
+    insert into sop_revisions (id, sop_id, version, title, description, content, category, allowed_roles, changed_fields, edited_by_id, edited_at) values
+    ('sopr-1-a','sop-1','1.0','New ticket triage','How dispatch qualifies, prioritizes, and assigns incoming tickets.','## Purpose\n\nDescribe the initial triage workflow.','Dispatch','["dispatcher","manager","admin"]','["created"]','u-manager', now() - interval '90 days'),
+    ('sopr-1-b','sop-1','1.4','New ticket triage','How dispatch qualifies, prioritizes, and assigns incoming tickets.','## Purpose\n\nDescribe the initial triage workflow.','Dispatch','["dispatcher","manager","admin"]','["version","content"]','u-manager', now() - interval '12 days'),
+    ('sopr-2-a','sop-2','2.0','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','## Steps\n1. Review nightly job report.','Support','["technician","manager","admin"]','["created"]','u-manager', now() - interval '60 days'),
+    ('sopr-2-b','sop-2','2.1','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','## Steps\n1. Review nightly job report.\n2. Document exceptions in ticket.','Support','["technician","manager","admin"]','["version","content"]','u-manager', now() - interval '5 days'),
+    ('sopr-3-a','sop-3','1.2','Invoice note requirements','Required details before a ticket can be billed.','## Required fields','Billing','["billing","manager","admin"]','["created"]','u-billing', now() - interval '30 days'),
+    ('sopr-4-a','sop-4','3.0','Security incident escalation','Initial response workflow for suspected compromises.','## Initial response','Security','["super_admin","admin","manager","technician"]','["created"]','u-admin', now() - interval '20 days')
     on conflict (id) do nothing
   `);
 
@@ -2160,6 +2187,42 @@ async function fetchSopWithOwner(id: string) {
   return r.rows[0];
 }
 
+async function insertSopRevision(opts: {
+  sopId: string;
+  body: { title: string; description: string; content: string; category: string; version: string; allowedRoles: string[] };
+  changedFields: string[];
+  editorId: string;
+}) {
+  await pool.query(
+    "insert into sop_revisions (id, sop_id, version, title, description, content, category, allowed_roles, changed_fields, edited_by_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+    [
+      id("sopr"),
+      opts.sopId,
+      opts.body.version,
+      opts.body.title,
+      opts.body.description,
+      opts.body.content,
+      opts.body.category,
+      JSON.stringify(opts.body.allowedRoles),
+      JSON.stringify(opts.changedFields),
+      opts.editorId,
+    ],
+  );
+}
+
+function diffSopFields(prev: any, next: { title: string; description: string; content: string; category: string; version: string; allowedRoles: string[] }) {
+  const changed: string[] = [];
+  if (prev.title !== next.title) changed.push("title");
+  if (prev.description !== next.description) changed.push("description");
+  if ((prev.content ?? "") !== next.content) changed.push("content");
+  if (prev.category !== next.category) changed.push("category");
+  if (prev.version !== next.version) changed.push("version");
+  const prevRoles = JSON.stringify([...(prev.allowed_roles ?? [])].sort());
+  const nextRoles = JSON.stringify([...next.allowedRoles].sort());
+  if (prevRoles !== nextRoles) changed.push("allowedRoles");
+  return changed;
+}
+
 router.post("/sops", requirePermission("publish"), async (req: AuthedRequest, res) => {
   const body = api.CreateSopBody.parse(req.body);
   const user = req.portalUser!;
@@ -2168,6 +2231,7 @@ router.post("/sops", requirePermission("publish"), async (req: AuthedRequest, re
     "insert into sops (id, title, description, content, category, version, owner_id, allowed_roles) values ($1,$2,$3,$4,$5,$6,$7,$8)",
     [sopId, body.title, body.description, body.content, body.category, body.version, user.id, JSON.stringify(body.allowedRoles)],
   );
+  await insertSopRevision({ sopId, body, changedFields: ["created"], editorId: user.id });
   await audit(user.id, "sop_create", "sop", sopId, `${user.name} created SOP ${body.title}`);
   const row = await fetchSopWithOwner(sopId);
   res.status(201).json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
@@ -2188,9 +2252,46 @@ router.patch("/sops/:id", async (req: AuthedRequest, res) => {
     "update sops set title = $1, description = $2, content = $3, category = $4, version = $5, allowed_roles = $6, last_updated_at = now() where id = $7",
     [body.title, body.description, body.content, body.category, body.version, JSON.stringify(body.allowedRoles), params.id],
   );
+  const changed = diffSopFields(existing, body);
+  if (changed.length > 0) {
+    await insertSopRevision({ sopId: params.id, body, changedFields: changed, editorId: user.id });
+  }
   await audit(user.id, "sop_update", "sop", params.id, `${user.name} updated SOP ${body.title}`);
   const row = await fetchSopWithOwner(params.id);
   res.json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
+});
+
+router.get("/sops/:id/revisions", async (req: AuthedRequest, res) => {
+  const params = api.ListSopRevisionsParams.parse(req.params);
+  const user = req.portalUser!;
+  const existing = await fetchSopWithOwner(params.id);
+  if (!existing) { res.status(404).json({ message: "SOP not found" }); return; }
+  if (!canViewSop(user, existing)) {
+    res.status(404).json({ message: "SOP not found" });
+    return;
+  }
+  const result = await pool.query(
+    `select r.*, u.name as edited_by_name
+       from sop_revisions r
+       left join portal_users u on u.id = r.edited_by_id
+      where r.sop_id = $1
+      order by r.edited_at desc`,
+    [params.id],
+  );
+  res.json(api.ListSopRevisionsResponse.parse(result.rows.map((row) => ({
+    id: row.id,
+    sopId: row.sop_id,
+    version: row.version,
+    title: row.title,
+    description: row.description,
+    content: row.content ?? "",
+    category: row.category,
+    allowedRoles: row.allowed_roles ?? [],
+    editedById: row.edited_by_id,
+    editedByName: row.edited_by_name ?? "Unknown",
+    editedAt: iso(row.edited_at) ?? today(),
+    changedFields: row.changed_fields ?? [],
+  }))));
 });
 
 router.delete("/sops/:id", async (req: AuthedRequest, res) => {

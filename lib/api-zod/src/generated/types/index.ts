@@ -90,6 +90,7 @@ export * from "./slaLevel";
 export * from "./slaLevelInput";
 export * from "./sop";
 export * from "./sopInput";
+export * from "./sopRevision";
 export * from "./task";
 export * from "./taskInput";
 export * from "./taskStatus";

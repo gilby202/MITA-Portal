@@ -751,6 +751,21 @@ export interface SopInput {
   allowedRoles: UserRole[];
 }
 
+export interface SopRevision {
+  id: string;
+  sopId: string;
+  version: string;
+  title: string;
+  description: string;
+  content: string;
+  category: string;
+  allowedRoles: UserRole[];
+  editedById: string;
+  editedByName: string;
+  editedAt: string;
+  changedFields: string[];
+}
+
 export interface Asset {
   id: string;
   assetTag: string;

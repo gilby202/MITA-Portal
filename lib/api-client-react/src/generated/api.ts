@@ -79,6 +79,7 @@ import type {
   SlaLevelInput,
   Sop,
   SopInput,
+  SopRevision,
   Task,
   TaskInput,
   TaskUpdateInput,
@@ -4504,6 +4505,93 @@ export const useDeleteSop = <
 > => {
   return useMutation(getDeleteSopMutationOptions(options));
 };
+
+/**
+ * @summary SOP version history
+ */
+export const getListSopRevisionsUrl = (id: string) => {
+  return `/api/sops/${id}/revisions`;
+};
+
+export const listSopRevisions = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SopRevision[]> => {
+  return customFetch<SopRevision[]>(getListSopRevisionsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSopRevisionsQueryKey = (id: string) => {
+  return [`/api/sops/${id}/revisions`] as const;
+};
+
+export const getListSopRevisionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSopRevisions>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSopRevisions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSopRevisionsQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSopRevisions>>
+  > = ({ signal }) => listSopRevisions(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSopRevisions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSopRevisionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSopRevisions>>
+>;
+export type ListSopRevisionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary SOP version history
+ */
+
+export function useListSopRevisions<
+  TData = Awaited<ReturnType<typeof listSopRevisions>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSopRevisions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSopRevisionsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Asset inventory

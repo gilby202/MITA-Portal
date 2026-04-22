@@ -1773,6 +1773,40 @@ export const DeleteSopParams = zod.object({
 });
 
 /**
+ * @summary SOP version history
+ */
+export const ListSopRevisionsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListSopRevisionsResponseItem = zod.object({
+  id: zod.string(),
+  sopId: zod.string(),
+  version: zod.string(),
+  title: zod.string(),
+  description: zod.string(),
+  content: zod.string(),
+  category: zod.string(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+  editedById: zod.string(),
+  editedByName: zod.string(),
+  editedAt: zod.string(),
+  changedFields: zod.array(zod.string()),
+});
+export const ListSopRevisionsResponse = zod.array(ListSopRevisionsResponseItem);
+
+/**
  * @summary Asset inventory
  */
 export const ListAssetsResponseItem = zod.object({
