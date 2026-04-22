@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
-import { useClerk } from "@clerk/react";
 import { useGetTimeClockSettings } from "@workspace/api-client-react";
+import { useLogout } from "./use-logout";
 
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "scroll", "click"] as const;
 
 export function useInactivityLogout() {
-  const { signOut } = useClerk();
+  const logout = useLogout();
   const { data: settings } = useGetTimeClockSettings();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const timeoutMs = (settings?.sessionTimeoutMinutes ?? 30) * 60 * 1000;
@@ -14,7 +14,7 @@ export function useInactivityLogout() {
     const reset = () => {
       if (timerRef.current) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(() => {
-        signOut();
+        logout();
       }, timeoutMs);
     };
 

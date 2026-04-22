@@ -30,6 +30,7 @@ import { getGetSessionQueryKey, useGetBranding, useGetSession, setUnauthorizedHa
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
+import { useLogout } from "@/hooks/use-logout";
 import { useActivityTracker } from "@/hooks/use-activity-tracker";
 import {
   DropdownMenu,
@@ -68,6 +69,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { user } = useUser();
   const { signOut } = useClerk();
+  const logout = useLogout();
   const { data: session } = useGetSession();
   const { data: branding } = useGetBranding();
 
@@ -82,7 +84,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }, [signOut, setLocation]);
 
   const handleSignOut = () => {
-    signOut(() => setLocation("/"));
+    logout(() => setLocation("/"));
   };
 
   const handleDemoSwitch = (userId: string) => {

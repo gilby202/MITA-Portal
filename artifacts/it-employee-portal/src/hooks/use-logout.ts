@@ -1,0 +1,45 @@
+import { useCallback } from "react";
+import { useClerk } from "@clerk/react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  clockOut,
+  stopTicketWork,
+  listTickets,
+  getGetTimeClockStatusQueryKey,
+} from "@workspace/api-client-react";
+
+export function useLogout() {
+  const { signOut } = useClerk();
+  const qc = useQueryClient();
+
+  return useCallback(
+    async (afterSignOut?: () => void) => {
+      try {
+        const working = await listTickets({ view: "working" });
+        await Promise.allSettled(
+          (working ?? []).map((t) =>
+            stopTicketWork(t.id, { note: "Stopped on logout" })
+          )
+        );
+      } catch {
+        /* best effort */
+      }
+
+      try {
+        await clockOut({ note: "Auto clock-out on logout" });
+      } catch {
+        /* best effort — user might not be clocked in */
+      }
+
+      qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
+      qc.invalidateQueries({
+        predicate: (q) =>
+          typeof q.queryKey?.[0] === "string" &&
+          (q.queryKey[0] as string).startsWith("/api/tickets"),
+      });
+
+      signOut(afterSignOut);
+    },
+    [signOut, qc]
+  );
+}
