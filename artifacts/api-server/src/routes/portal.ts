@@ -265,6 +265,16 @@ async function audit(actorId: string, action: string, entityType: string, entity
   );
 }
 
+async function notify(opts: { userId?: string | null; role?: string | null; title: string; body: string; type: string }) {
+  const userId = opts.userId ?? null;
+  const role = opts.role ?? null;
+  if (!userId && !role) return;
+  await pool.query(
+    "insert into notifications (id, user_id, role, title, body, type, read) values ($1,$2,$3,$4,$5,$6,false)",
+    [id("notif"), userId, role, opts.title, opts.body, opts.type],
+  );
+}
+
 async function seed() {
   if (seeded) return;
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
@@ -1117,6 +1127,14 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
     [ticketId, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? "", rolesArray],
   );
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
+  if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
+    await notify({
+      userId: body.assignedToId,
+      title: `New ticket assigned: ${body.title}`,
+      body: `${req.portalUser!.name} assigned this ${body.priority.toLowerCase()}-priority ticket to you.`,
+      type: "ticket",
+    });
+  }
   const created = await tickets("where t.id = $1", [ticketId]);
   res.status(201).json(api.ListTicketsResponseItem.parse(created[0]));
 });
@@ -1201,6 +1219,19 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
     await audit(user.id, "ticket_visibility_change", "ticket", params.id, `${user.name} changed ticket visibility: [${oldRoles.join(", ")}] → [${newRoles.join(", ")}]`, { oldRoles, newRoles });
   }
   await audit(user.id, "ticket_update", "ticket", params.id, `${user.name} updated ticket ${params.id}`, body);
+  if ("assignedToId" in body) {
+    const oldAssignee: string | null = current.rows[0].assigned_to_id ?? null;
+    const newAssignee: string | null = body.assignedToId ?? null;
+    if (newAssignee && newAssignee !== oldAssignee && newAssignee !== user.id) {
+      const ticketTitle: string = body.title ?? current.rows[0].title;
+      await notify({
+        userId: newAssignee,
+        title: `Ticket assigned: ${ticketTitle}`,
+        body: `${user.name} assigned this ticket to you.`,
+        type: "ticket",
+      });
+    }
+  }
   const [updated] = await tickets("where t.id = $1", [params.id]);
   res.json(api.UpdateTicketResponse.parse(updated));
 });
