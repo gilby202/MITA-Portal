@@ -6,10 +6,14 @@ import {
   useGetTimeClockStatus,
   useEditTimeEntry,
   useDeleteTimeEntry,
+  useListTickets,
   getGetMyTimesheetQueryKey,
   getGetTimeClockStatusQueryKey,
   type TimeEntry as Entry,
+  type Ticket,
 } from "@workspace/api-client-react";
+import { Link } from "wouter";
+import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,7 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, CalendarDays, Pencil, Camera, Trash2, Loader2 } from "lucide-react";
+import { Clock, CalendarDays, Pencil, Camera, Trash2, Loader2, Ticket as TicketIcon } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
 import { customFetch } from "@workspace/api-client-react";
 
@@ -181,12 +185,144 @@ function useLiveHours() {
   return { todayHours, weekHours, isClockedIn: status?.isClockedIn ?? false };
 }
 
+const TICKET_STATUS_GROUPS: { key: string; label: string; statuses: string[]; color: string }[] = [
+  {
+    key: "open",
+    label: "Open",
+    statuses: ["New", "Open"],
+    color: "bg-blue-100 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-400",
+  },
+  {
+    key: "in_progress",
+    label: "In Progress",
+    statuses: ["In Progress"],
+    color: "bg-indigo-100 text-indigo-700 border-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400",
+  },
+  {
+    key: "waiting",
+    label: "Waiting",
+    statuses: ["Waiting on Client", "Waiting on Vendor"],
+    color: "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400",
+  },
+];
+
+const TICKET_PRIORITY_COLORS: Record<string, string> = {
+  Critical: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400",
+  High: "bg-orange-100 text-orange-700 border-orange-200 dark:bg-orange-900/30 dark:text-orange-400",
+  Medium: "bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400",
+  Low: "bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400",
+};
+
+function MyTicketsCard({ tickets, isLoading }: { tickets: Ticket[] | undefined; isLoading: boolean }) {
+  const active = (tickets ?? []).filter((t) =>
+    TICKET_STATUS_GROUPS.some((g) => g.statuses.includes(t.status))
+  );
+  const totalActive = active.length;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <TicketIcon className="h-4 w-4" /> My Tickets
+        </CardTitle>
+        <CardDescription>
+          {isLoading
+            ? "Loading..."
+            : totalActive === 0
+            ? "Tickets assigned to you will appear here."
+            : `${totalActive} active ticket${totalActive === 1 ? "" : "s"} assigned to you.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading...</p>
+        ) : totalActive === 0 ? (
+          <div className="text-center py-8 text-sm text-muted-foreground">
+            <TicketIcon className="h-8 w-8 mx-auto mb-2 opacity-40" />
+            <p className="font-medium">You have no open tickets</p>
+            <p className="text-xs mt-1">When tickets are assigned to you, they'll show up here.</p>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {TICKET_STATUS_GROUPS.map((group) => {
+              const rows = active.filter((t) => group.statuses.includes(t.status));
+              if (rows.length === 0) return null;
+              return (
+                <div key={group.key} data-testid={`group-${group.key}`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <h3 className="font-semibold text-sm flex items-center gap-2">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${group.color}`}
+                      >
+                        {group.label}
+                      </span>
+                    </h3>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {rows.length}
+                    </span>
+                  </div>
+                  <div className="border rounded-md divide-y">
+                    {rows.map((t) => (
+                      <Link key={t.id} href={`/tickets/${t.id}`}>
+                        <div
+                          className="flex items-center gap-3 p-3 text-sm hover:bg-muted/50 transition-colors cursor-pointer group"
+                          data-testid={`row-my-ticket-${t.id}`}
+                        >
+                          <span className="text-xs font-mono text-muted-foreground w-14 flex-shrink-0 text-right hidden sm:block">
+                            #{t.ticketNumber}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-mono text-muted-foreground sm:hidden">
+                                #{t.ticketNumber}
+                              </span>
+                              <span className="font-medium text-foreground group-hover:text-primary transition-colors truncate">
+                                {t.title}
+                              </span>
+                              {t.priority && (
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${
+                                    TICKET_PRIORITY_COLORS[t.priority] ?? ""
+                                  }`}
+                                >
+                                  {t.priority}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
+                              <span className="font-medium text-foreground/80">{t.clientName}</span>
+                              {t.updatedAt && (
+                                <>
+                                  <span>·</span>
+                                  <span className="flex items-center gap-1">
+                                    <Clock className="h-3 w-3" />
+                                    {formatDistanceToNow(new Date(t.updatedAt), { addSuffix: true })}
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function Profile() {
   const { data: session, refetch: refetchSession } = useGetSession();
   const isSuperAdmin = session?.user.role === "super_admin";
   const { data: schedule } = useGetMySchedule();
   const { data: timesheet, isLoading } = useGetMyTimesheet();
   const { todayHours: liveTodayHours, weekHours: liveWeekHours, isClockedIn } = useLiveHours();
+  const { data: myTickets, isLoading: ticketsLoading } = useListTickets({ view: "mine" });
   const editEntry = useEditTimeEntry();
   const deleteEntry = useDeleteTimeEntry();
   const qc = useQueryClient();
@@ -268,6 +404,8 @@ export default function Profile() {
           </CardContent>
         </Card>
       )}
+
+      <MyTicketsCard tickets={myTickets} isLoading={ticketsLoading} />
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card className={isClockedIn ? "border-emerald-300 dark:border-emerald-700" : ""}>
