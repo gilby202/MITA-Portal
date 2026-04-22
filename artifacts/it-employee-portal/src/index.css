@@ -208,6 +208,30 @@
   body {
     @apply font-sans antialiased bg-background text-foreground;
   }
+
+  /* In dark mode, any input/textarea/select that explicitly uses a white
+     background (Clerk forms, search bars, filter inputs, etc.) would otherwise
+     inherit the light foreground color and render invisible white-on-white
+     text. Force readable dark text in those cases. */
+  .dark input.bg-white,
+  .dark textarea.bg-white,
+  .dark select.bg-white,
+  .dark .bg-white > input:not([class*="bg-"]),
+  .dark .bg-white > textarea:not([class*="bg-"]),
+  .dark .bg-white > select:not([class*="bg-"]),
+  .dark .bg-white input:not([class*="bg-"]):not([type="checkbox"]):not([type="radio"]),
+  .dark .bg-white textarea:not([class*="bg-"]),
+  .dark .bg-white select:not([class*="bg-"]) {
+    color: rgb(17 24 39); /* gray-900 */
+    caret-color: rgb(17 24 39);
+  }
+
+  .dark input.bg-white::placeholder,
+  .dark textarea.bg-white::placeholder,
+  .dark .bg-white input:not([class*="bg-"])::placeholder,
+  .dark .bg-white textarea:not([class*="bg-"])::placeholder {
+    color: rgb(107 114 128); /* gray-500 */
+  }
 }
 
 @layer utilities {
