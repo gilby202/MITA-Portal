@@ -78,20 +78,20 @@ export function ActivityCheckModal() {
 
   const handleMissed = async () => {
     setOpen(false);
-    if (settings?.autoClockOutOnFail) {
-      try {
-        await autoOut.mutateAsync({ data: { reason: "Activity check failed" } });
-        qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
-        toast({
-          title: "Auto clocked out",
-          description: "We didn't get a response to the activity check, so your shift was ended.",
-          variant: "destructive",
-        });
-      } catch {
-        toast({ title: "Auto clock-out failed", variant: "destructive" });
-      }
-    } else {
-      toast({ title: "Activity check missed", description: "Please confirm next time.", variant: "destructive" });
+    if (intervalIdRef.current) {
+      window.clearInterval(intervalIdRef.current);
+      intervalIdRef.current = null;
+    }
+    try {
+      await autoOut.mutateAsync({ data: { reason: "Activity check failed" } });
+      qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
+      toast({
+        title: "Auto clocked out",
+        description: "We didn't get a response to the activity check, so your shift was ended.",
+        variant: "destructive",
+      });
+    } catch {
+      toast({ title: "Auto clock-out failed", variant: "destructive" });
     }
   };
 
