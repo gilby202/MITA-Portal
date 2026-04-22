@@ -1824,6 +1824,13 @@ export const ListNotificationsResponse = zod.array(
 );
 
 /**
+ * @summary Unread notification count for current user
+ */
+export const GetUnreadNotificationCountResponse = zod.object({
+  count: zod.number(),
+});
+
+/**
  * @summary Mark notification read
  */
 export const MarkNotificationReadParams = zod.object({

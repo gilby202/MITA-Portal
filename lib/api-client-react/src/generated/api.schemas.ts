@@ -778,6 +778,10 @@ export interface AssetInput {
   notes?: string;
 }
 
+export interface UnreadNotificationCount {
+  count: number;
+}
+
 export type PtoRequestType =
   (typeof PtoRequestType)[keyof typeof PtoRequestType];
 

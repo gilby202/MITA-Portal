@@ -1,4 +1,4 @@
-import { useListNotifications, useMarkNotificationRead, getListNotificationsQueryKey } from "@workspace/api-client-react";
+import { useListNotifications, useMarkNotificationRead, getListNotificationsQueryKey, getGetUnreadNotificationCountQueryKey, getGetDashboardQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
@@ -27,9 +27,11 @@ export default function Notifications() {
   const markReadMutation = useMarkNotificationRead();
 
   const markRead = (id: string) =>
-    markReadMutation.mutateAsync({ id }).then(() =>
-      queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() }),
-    );
+    markReadMutation.mutateAsync({ id }).then(() => {
+      queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetUnreadNotificationCountQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
+    });
 
   const handleClick = async (notif: { id: string; read: boolean; entityType?: string | null; entityId?: string | null }) => {
     const href = hrefForNotification(notif.entityType, notif.entityId);

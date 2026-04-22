@@ -26,7 +26,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
-import { getGetSessionQueryKey, useGetBranding, useGetSession, setUnauthorizedHandler } from "@workspace/api-client-react";
+import { getGetSessionQueryKey, useGetBranding, useGetSession, useGetUnreadNotificationCount, setUnauthorizedHandler } from "@workspace/api-client-react";
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
@@ -72,6 +72,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const logout = useLogout();
   const { data: session } = useGetSession();
   const { data: branding } = useGetBranding();
+  const { data: unreadData } = useGetUnreadNotificationCount({
+    query: {
+      refetchOnWindowFocus: true,
+      refetchOnMount: true,
+      refetchInterval: 30_000,
+      staleTime: 10_000,
+    },
+  });
+  const unreadCount = unreadData?.count ?? 0;
+  const unreadLabel = unreadCount > 99 ? "99+" : String(unreadCount);
 
   useInactivityLogout();
   useActivityTracker();
@@ -137,19 +147,43 @@ export function Layout({ children }: { children: React.ReactNode }) {
               : navigation;
             return allItems.map((item) => {
               const isActive = location === item.href || location.startsWith(item.href + "/");
+              const isNotifications = item.href === "/notifications";
+              const showBadge = isNotifications && unreadCount > 0;
               return (
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-label={showBadge ? `${item.name}, ${unreadCount} unread` : undefined}
                   className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
                     isActive
                       ? "bg-primary/10 text-primary"
                       : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
                   }`}
                   onClick={() => setSidebarOpen(false)}
+                  data-testid={isNotifications ? "nav-notifications" : undefined}
                 >
-                  <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
-                  {item.name}
+                  <span className="relative shrink-0">
+                    <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
+                    {showBadge && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center ring-2 ring-white dark:ring-gray-950"
+                        data-testid="badge-unread-icon"
+                      >
+                        {unreadLabel}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex-1">{item.name}</span>
+                  {showBadge && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold"
+                      data-testid="badge-unread-count"
+                    >
+                      {unreadLabel}
+                    </span>
+                  )}
                 </Link>
               );
             });

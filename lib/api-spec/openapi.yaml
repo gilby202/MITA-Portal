@@ -899,6 +899,18 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Notification"
+  /notifications/unread-count:
+    get:
+      operationId: getUnreadNotificationCount
+      tags: [portal]
+      summary: Unread notification count for current user
+      responses:
+        "200":
+          description: Unread notification count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadNotificationCount"
   /notifications/{id}/read:
     patch:
       operationId: markNotificationRead
@@ -2326,6 +2338,11 @@ components:
         entityType: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
       required: [id, title, body, type, read, createdAt]
+    UnreadNotificationCount:
+      type: object
+      properties:
+        count: { type: integer }
+      required: [count]
     PtoRequest:
       type: object
       properties:

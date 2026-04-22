@@ -2185,9 +2185,18 @@ router.get("/notifications", async (req: AuthedRequest, res) => {
   res.json(api.ListNotificationsResponse.parse(await listNotifications(req.portalUser!)));
 });
 
+router.get("/notifications/unread-count", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const result = await pool.query<{ count: number }>(
+    "select count(*)::int as count from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))",
+    [user.id, user.role],
+  );
+  res.json(api.GetUnreadNotificationCountResponse.parse({ count: Number(result.rows[0]?.count ?? 0) }));
+});
+
 router.patch("/notifications/:id/read", async (req: AuthedRequest, res) => {
   const params = api.MarkNotificationReadParams.parse(req.params);
-  const result = await pool.query("update notifications set read = true where id = $1 and (user_id = $2 or role = $3 or user_id is null) returning *", [params.id, req.portalUser!.id, req.portalUser!.role]);
+  const result = await pool.query("update notifications set read = true where id = $1 and (user_id = $2 or (user_id is null and role = $3) or (user_id is null and role is null)) returning *", [params.id, req.portalUser!.id, req.portalUser!.role]);
   if (!result.rows[0]) { res.status(404).json({ message: "Notification not found" }); return; }
   const row = result.rows[0];
   res.json(api.MarkNotificationReadResponse.parse({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today() }));
