@@ -1511,10 +1511,14 @@ export const ListSopsResponseItem = zod.object({
   id: zod.string(),
   title: zod.string(),
   description: zod.string(),
+  content: zod.string(),
   category: zod.string(),
   version: zod.string(),
+  ownerId: zod.string(),
   ownerName: zod.string(),
+  createdAt: zod.string(),
   lastUpdatedAt: zod.string(),
+  canManage: zod.boolean(),
   allowedRoles: zod.array(
     zod.enum([
       "super_admin",
@@ -1529,6 +1533,89 @@ export const ListSopsResponseItem = zod.object({
   ),
 });
 export const ListSopsResponse = zod.array(ListSopsResponseItem);
+
+/**
+ * @summary Create SOP
+ */
+export const CreateSopBody = zod.object({
+  title: zod.string(),
+  description: zod.string(),
+  content: zod.string(),
+  category: zod.string(),
+  version: zod.string(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+});
+
+/**
+ * @summary Update SOP
+ */
+export const UpdateSopParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateSopBody = zod.object({
+  title: zod.string(),
+  description: zod.string(),
+  content: zod.string(),
+  category: zod.string(),
+  version: zod.string(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+});
+
+export const UpdateSopResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  description: zod.string(),
+  content: zod.string(),
+  category: zod.string(),
+  version: zod.string(),
+  ownerId: zod.string(),
+  ownerName: zod.string(),
+  createdAt: zod.string(),
+  lastUpdatedAt: zod.string(),
+  canManage: zod.boolean(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+});
+
+/**
+ * @summary Delete SOP
+ */
+export const DeleteSopParams = zod.object({
+  id: zod.coerce.string(),
+});
 
 /**
  * @summary Asset inventory

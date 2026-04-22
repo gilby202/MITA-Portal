@@ -11,9 +11,13 @@ export interface Sop {
   id: string;
   title: string;
   description: string;
+  content: string;
   category: string;
   version: string;
+  ownerId: string;
   ownerName: string;
+  createdAt: string;
   lastUpdatedAt: string;
+  canManage: boolean;
   allowedRoles: UserRole[];
 }

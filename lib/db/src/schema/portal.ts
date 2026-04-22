@@ -211,10 +211,12 @@ export const sopsTable = pgTable("sops", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
   description: text("description").notNull(),
+  content: text("content").notNull().default(""),
   category: text("category").notNull(),
   version: text("version").notNull(),
   ownerId: text("owner_id").notNull(),
   allowedRoles: jsonb("allowed_roles").$type<string[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastUpdatedAt: timestamp("last_updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

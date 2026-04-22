@@ -762,6 +762,52 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Sop"
+    post:
+      operationId: createSop
+      tags: [portal]
+      summary: Create SOP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SopInput"
+      responses:
+        "201":
+          description: Created SOP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sop"
+  /sops/{id}:
+    patch:
+      operationId: updateSop
+      tags: [portal]
+      summary: Update SOP
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SopInput"
+      responses:
+        "200":
+          description: Updated SOP
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sop"
+    delete:
+      operationId: deleteSop
+      tags: [portal]
+      summary: Delete SOP
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /assets:
     get:
       operationId: listAssets
@@ -2058,15 +2104,32 @@ components:
         id: { type: string }
         title: { type: string }
         description: { type: string }
+        content: { type: string }
         category: { type: string }
         version: { type: string }
+        ownerId: { type: string }
         ownerName: { type: string }
+        createdAt: { type: string }
         lastUpdatedAt: { type: string }
+        canManage: { type: boolean }
         allowedRoles:
           type: array
           items:
             $ref: "#/components/schemas/UserRole"
-      required: [id, title, description, category, version, ownerName, lastUpdatedAt, allowedRoles]
+      required: [id, title, description, content, category, version, ownerId, ownerName, createdAt, lastUpdatedAt, canManage, allowedRoles]
+    SopInput:
+      type: object
+      properties:
+        title: { type: string }
+        description: { type: string }
+        content: { type: string }
+        category: { type: string }
+        version: { type: string }
+        allowedRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+      required: [title, description, content, category, version, allowedRoles]
     Asset:
       type: object
       properties:

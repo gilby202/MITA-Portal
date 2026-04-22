@@ -1683,9 +1683,102 @@ router.delete("/announcements/:id", async (req: AuthedRequest, res) => {
   res.status(204).end();
 });
 
+function isSopAdmin(user: PortalUser) {
+  return user.role === "super_admin" || user.role === "admin";
+}
+
+function canManageSop(user: PortalUser, row: { owner_id: string }) {
+  return isSopAdmin(user) || row.owner_id === user.id;
+}
+
+function canViewSop(user: PortalUser, row: { allowed_roles: string[] }) {
+  // Empty allowedRoles means visible to everyone (matches UI "Everyone" copy).
+  if (!row.allowed_roles || row.allowed_roles.length === 0) return true;
+  return row.allowed_roles.includes(user.role) || can(user.role, "view_sensitive");
+}
+
+function sopToDto(row: any, user: PortalUser) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    content: row.content ?? "",
+    category: row.category,
+    version: row.version,
+    ownerId: row.owner_id,
+    ownerName: row.owner_name,
+    createdAt: iso(row.created_at) ?? today(),
+    lastUpdatedAt: iso(row.last_updated_at) ?? today(),
+    canManage: canManageSop(user, row),
+    allowedRoles: row.allowed_roles,
+  };
+}
+
 router.get("/sops", async (req: AuthedRequest, res) => {
-  const result = await pool.query("select s.*, u.name as owner_name from sops s join portal_users u on u.id = s.owner_id order by s.category, s.title");
-  res.json(api.ListSopsResponse.parse(result.rows.filter((row) => row.allowed_roles.includes(req.portalUser!.role) || can(req.portalUser!.role, "view_sensitive")).map((row) => ({ id: row.id, title: row.title, description: row.description, category: row.category, version: row.version, ownerName: row.owner_name, lastUpdatedAt: iso(row.last_updated_at) ?? today(), allowedRoles: row.allowed_roles }))));
+  const user = req.portalUser!;
+  const result = await pool.query(
+    "select s.*, u.name as owner_name from sops s join portal_users u on u.id = s.owner_id order by s.category, s.title",
+  );
+  res.json(
+    api.ListSopsResponse.parse(
+      result.rows.filter((row) => canViewSop(user, row)).map((row) => sopToDto(row, user)),
+    ),
+  );
+});
+
+async function fetchSopWithOwner(id: string) {
+  const r = await pool.query(
+    "select s.*, u.name as owner_name from sops s join portal_users u on u.id = s.owner_id where s.id = $1",
+    [id],
+  );
+  return r.rows[0];
+}
+
+router.post("/sops", requirePermission("publish"), async (req: AuthedRequest, res) => {
+  const body = api.CreateSopBody.parse(req.body);
+  const user = req.portalUser!;
+  const sopId = id("sop");
+  await pool.query(
+    "insert into sops (id, title, description, content, category, version, owner_id, allowed_roles) values ($1,$2,$3,$4,$5,$6,$7,$8)",
+    [sopId, body.title, body.description, body.content, body.category, body.version, user.id, JSON.stringify(body.allowedRoles)],
+  );
+  await audit(user.id, "sop_create", "sop", sopId, `${user.name} created SOP ${body.title}`);
+  const row = await fetchSopWithOwner(sopId);
+  res.status(201).json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
+});
+
+router.patch("/sops/:id", async (req: AuthedRequest, res) => {
+  const params = api.UpdateSopParams.parse(req.params);
+  const body = api.UpdateSopBody.parse(req.body);
+  const user = req.portalUser!;
+  const existing = await fetchSopWithOwner(params.id);
+  if (!existing) { res.status(404).json({ message: "SOP not found" }); return; }
+  // Owners and SOP admins may manage even if their role is not in allowedRoles.
+  if (!canManageSop(user, existing)) {
+    res.status(canViewSop(user, existing) ? 403 : 404).json({ message: canViewSop(user, existing) ? "Forbidden" : "SOP not found" });
+    return;
+  }
+  await pool.query(
+    "update sops set title = $1, description = $2, content = $3, category = $4, version = $5, allowed_roles = $6, last_updated_at = now() where id = $7",
+    [body.title, body.description, body.content, body.category, body.version, JSON.stringify(body.allowedRoles), params.id],
+  );
+  await audit(user.id, "sop_update", "sop", params.id, `${user.name} updated SOP ${body.title}`);
+  const row = await fetchSopWithOwner(params.id);
+  res.json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
+});
+
+router.delete("/sops/:id", async (req: AuthedRequest, res) => {
+  const params = api.DeleteSopParams.parse(req.params);
+  const user = req.portalUser!;
+  const existing = await fetchSopWithOwner(params.id);
+  if (!existing) { res.status(404).json({ message: "SOP not found" }); return; }
+  if (!canManageSop(user, existing)) {
+    res.status(canViewSop(user, existing) ? 403 : 404).json({ message: canViewSop(user, existing) ? "Forbidden" : "SOP not found" });
+    return;
+  }
+  await pool.query("delete from sops where id = $1", [params.id]);
+  await audit(user.id, "sop_delete", "sop", params.id, `${user.name} deleted SOP ${existing.title}`);
+  res.status(204).end();
 });
 
 router.get("/assets", async (_req, res) => {

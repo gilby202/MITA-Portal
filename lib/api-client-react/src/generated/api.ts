@@ -73,6 +73,7 @@ import type {
   SlaLevel,
   SlaLevelInput,
   Sop,
+  SopInput,
   Task,
   TaskInput,
   TaskUpdateInput,
@@ -3981,6 +3982,263 @@ export function useListSops<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Create SOP
+ */
+export const getCreateSopUrl = () => {
+  return `/api/sops`;
+};
+
+export const createSop = async (
+  sopInput: SopInput,
+  options?: RequestInit,
+): Promise<Sop> => {
+  return customFetch<Sop>(getCreateSopUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sopInput),
+  });
+};
+
+export const getCreateSopMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSop>>,
+    TError,
+    { data: BodyType<SopInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSop>>,
+  TError,
+  { data: BodyType<SopInput> },
+  TContext
+> => {
+  const mutationKey = ["createSop"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSop>>,
+    { data: BodyType<SopInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createSop(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSopMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSop>>
+>;
+export type CreateSopMutationBody = BodyType<SopInput>;
+export type CreateSopMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create SOP
+ */
+export const useCreateSop = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSop>>,
+    TError,
+    { data: BodyType<SopInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSop>>,
+  TError,
+  { data: BodyType<SopInput> },
+  TContext
+> => {
+  return useMutation(getCreateSopMutationOptions(options));
+};
+
+/**
+ * @summary Update SOP
+ */
+export const getUpdateSopUrl = (id: string) => {
+  return `/api/sops/${id}`;
+};
+
+export const updateSop = async (
+  id: string,
+  sopInput: SopInput,
+  options?: RequestInit,
+): Promise<Sop> => {
+  return customFetch<Sop>(getUpdateSopUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(sopInput),
+  });
+};
+
+export const getUpdateSopMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSop>>,
+    TError,
+    { id: string; data: BodyType<SopInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSop>>,
+  TError,
+  { id: string; data: BodyType<SopInput> },
+  TContext
+> => {
+  const mutationKey = ["updateSop"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSop>>,
+    { id: string; data: BodyType<SopInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateSop(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSopMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSop>>
+>;
+export type UpdateSopMutationBody = BodyType<SopInput>;
+export type UpdateSopMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update SOP
+ */
+export const useUpdateSop = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSop>>,
+    TError,
+    { id: string; data: BodyType<SopInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSop>>,
+  TError,
+  { id: string; data: BodyType<SopInput> },
+  TContext
+> => {
+  return useMutation(getUpdateSopMutationOptions(options));
+};
+
+/**
+ * @summary Delete SOP
+ */
+export const getDeleteSopUrl = (id: string) => {
+  return `/api/sops/${id}`;
+};
+
+export const deleteSop = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSopUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSopMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSop>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSop>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteSop"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSop>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteSop(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSopMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSop>>
+>;
+
+export type DeleteSopMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete SOP
+ */
+export const useDeleteSop = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSop>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSop>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteSopMutationOptions(options));
+};
 
 /**
  * @summary Asset inventory
