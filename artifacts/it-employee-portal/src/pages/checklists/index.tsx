@@ -68,6 +68,12 @@ function ChecklistItemRow({
   const update = useUpdateChecklistItem();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialNotesRef = useRef(item.notes ?? "");
+  // Always reflects the latest known completed state so debounced notes
+  // saves never overwrite a newer checkbox toggle with stale data.
+  const completedRef = useRef(item.completed);
+  useEffect(() => {
+    completedRef.current = item.completed;
+  }, [item.completed]);
 
   // Reset local state when the underlying item changes (e.g. after refetch).
   useEffect(() => {
@@ -90,6 +96,7 @@ function ChecklistItemRow({
   };
 
   const toggle = (checked: boolean) => {
+    completedRef.current = checked;
     optimisticUpdate?.({ ...item, completed: checked, notes });
     void persist(checked, notes);
   };
@@ -101,11 +108,11 @@ function ChecklistItemRow({
       await update.mutateAsync({
         id: checklistId,
         itemId: item.id,
-        data: { completed: item.completed, notes: value },
+        data: { completed: completedRef.current, notes: value },
       });
       initialNotesRef.current = value;
       setSavedAt(Date.now());
-      optimisticUpdate?.({ ...item, notes: value });
+      optimisticUpdate?.({ ...item, completed: completedRef.current, notes: value });
     } catch {
       toast({ title: "Could not save notes", variant: "destructive" });
     } finally {
