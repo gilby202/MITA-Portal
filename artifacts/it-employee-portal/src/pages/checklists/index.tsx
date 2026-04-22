@@ -1,8 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useGetTodayChecklist,
   useUpdateChecklistItem,
   useListChecklistHistory,
+  getGetTodayChecklistQueryKey,
+  type DailyChecklist,
+  type ChecklistItem,
+  type UserRole,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -11,10 +16,20 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, ListChecks, CheckCircle2, Loader2, History } from "lucide-react";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  CalendarDays,
+  ListChecks,
+  CheckCircle2,
+  Loader2,
+  History,
+  PartyPopper,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-const ROLE_LABELS: Record<string, string> = {
+const ROLE_LABELS: Record<UserRole | string, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
   manager: "Manager",
@@ -38,42 +53,59 @@ function ChecklistItemRow({
   checklistId,
   item,
   readOnly = false,
-  onChanged,
+  optimisticUpdate,
 }: {
   checklistId: string;
-  item: { id: string; label: string; completed: boolean; notes: string };
+  item: ChecklistItem;
   readOnly?: boolean;
-  onChanged?: () => void;
+  optimisticUpdate?: (next: ChecklistItem) => void;
 }) {
   const { toast } = useToast();
   const [notes, setNotes] = useState(item.notes ?? "");
   const [showNotes, setShowNotes] = useState(Boolean(item.notes));
   const [savingNotes, setSavingNotes] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const update = useUpdateChecklistItem();
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialNotesRef = useRef(item.notes ?? "");
 
-  const toggle = async (checked: boolean) => {
+  // Reset local state when the underlying item changes (e.g. after refetch).
+  useEffect(() => {
+    setNotes(item.notes ?? "");
+    initialNotesRef.current = item.notes ?? "";
+  }, [item.id, item.notes]);
+
+  const persist = async (nextCompleted: boolean, nextNotes: string) => {
     try {
       await update.mutateAsync({
         id: checklistId,
         itemId: item.id,
-        data: { completed: checked, notes },
+        data: { completed: nextCompleted, notes: nextNotes },
       });
-      onChanged?.();
     } catch {
+      // Roll back optimistic UI on failure.
+      optimisticUpdate?.({ ...item });
       toast({ title: "Could not update item", variant: "destructive" });
     }
   };
 
-  const saveNotes = async () => {
+  const toggle = (checked: boolean) => {
+    optimisticUpdate?.({ ...item, completed: checked, notes });
+    void persist(checked, notes);
+  };
+
+  const saveNotesNow = async (value: string) => {
+    if (value === initialNotesRef.current) return;
     setSavingNotes(true);
     try {
       await update.mutateAsync({
         id: checklistId,
         itemId: item.id,
-        data: { completed: item.completed, notes },
+        data: { completed: item.completed, notes: value },
       });
-      toast({ title: "Notes saved" });
-      onChanged?.();
+      initialNotesRef.current = value;
+      setSavedAt(Date.now());
+      optimisticUpdate?.({ ...item, notes: value });
     } catch {
       toast({ title: "Could not save notes", variant: "destructive" });
     } finally {
@@ -81,21 +113,57 @@ function ChecklistItemRow({
     }
   };
 
+  const onNotesChange = (value: string) => {
+    setNotes(value);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      void saveNotesNow(value);
+    }, 800);
+  };
+
+  const onNotesBlur = () => {
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    void saveNotesNow(notes);
+  };
+
+  useEffect(() => () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+  }, []);
+
+  const checkboxId = `checklist-item-${item.id}`;
+  const notesId = `checklist-item-notes-${item.id}`;
+  const labelText = item.label;
+
   return (
     <div className="flex items-start gap-3 py-3 border-b last:border-b-0">
       <Checkbox
+        id={checkboxId}
         checked={item.completed}
         disabled={readOnly}
         onCheckedChange={(v) => !readOnly && toggle(Boolean(v))}
+        aria-label={`Mark "${labelText}" as ${item.completed ? "incomplete" : "complete"}`}
         className="mt-1"
       />
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className={`text-sm ${item.completed ? "line-through text-muted-foreground" : "text-foreground"}`}>
-            {item.label}
-          </span>
+          <label
+            htmlFor={checkboxId}
+            className={`text-sm cursor-pointer ${item.completed ? "line-through text-muted-foreground" : "text-foreground"}`}
+          >
+            {labelText}
+          </label>
           {!readOnly && (
-            <Button variant="ghost" size="sm" onClick={() => setShowNotes((s) => !s)} className="h-7 text-xs">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowNotes((s) => !s)}
+              className="h-7 text-xs"
+              aria-expanded={showNotes}
+              aria-controls={notesId}
+            >
               {showNotes ? "Hide notes" : item.notes ? "Edit notes" : "Add notes"}
             </Button>
           )}
@@ -104,19 +172,29 @@ function ChecklistItemRow({
           <div className="mt-1 text-xs text-muted-foreground whitespace-pre-wrap break-words">{item.notes}</div>
         )}
         {!readOnly && showNotes && (
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 space-y-1" id={notesId}>
+            <label htmlFor={`${notesId}-input`} className="sr-only">
+              Notes for {labelText}
+            </label>
             <Textarea
+              id={`${notesId}-input`}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Add a note about this item"
+              onChange={(e) => onNotesChange(e.target.value)}
+              onBlur={onNotesBlur}
+              placeholder="Add a note about this item (saves automatically)"
               rows={2}
               className="text-sm"
+              aria-label={`Notes for ${labelText}`}
             />
-            <div className="flex justify-end">
-              <Button size="sm" onClick={saveNotes} disabled={savingNotes}>
-                {savingNotes ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-                Save notes
-              </Button>
+            <div className="flex justify-end h-4 text-[11px] text-muted-foreground" aria-live="polite">
+              {savingNotes ? (
+                <span className="flex items-center gap-1">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Saving…
+                </span>
+              ) : savedAt ? (
+                <span>Saved</span>
+              ) : null}
             </div>
           </div>
         )}
@@ -126,13 +204,25 @@ function ChecklistItemRow({
 }
 
 function TodayPanel() {
-  const { data: checklist, isLoading, refetch } = useGetTodayChecklist();
+  const { data: serverChecklist, isLoading } = useGetTodayChecklist();
+  const queryClient = useQueryClient();
+  const queryKey = getGetTodayChecklistQueryKey();
 
-  if (isLoading) {
+  // Local optimistic copy so checkbox state updates immediately and the percent
+  // bar moves with the user before the server round-trip completes.
+  const [optimistic, setOptimistic] = useState<DailyChecklist | null>(null);
+
+  useEffect(() => {
+    if (serverChecklist) setOptimistic(serverChecklist);
+  }, [serverChecklist]);
+
+  const checklist = optimistic ?? serverChecklist;
+
+  if (isLoading && !checklist) {
     return (
       <Card>
         <CardContent className="p-8 flex justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading checklist" />
         </CardContent>
       </Card>
     );
@@ -150,7 +240,25 @@ function TodayPanel() {
 
   const done = checklist.items.filter((i) => i.completed).length;
   const total = checklist.items.length;
-  const allDone = done === total;
+  const percent = total ? Math.round((done / total) * 100) : 0;
+  const allDone = total > 0 && done === total;
+
+  const updateItemLocally = (next: ChecklistItem) => {
+    setOptimistic((prev) => {
+      if (!prev) return prev;
+      const items = prev.items.map((it) => (it.id === next.id ? next : it));
+      const localDone = items.filter((i) => i.completed).length;
+      const updated: DailyChecklist = {
+        ...prev,
+        items,
+        completionPercent: items.length ? Math.round((localDone / items.length) * 100) : 0,
+      };
+      // Mirror into the query cache so other widgets reading getTodayChecklist
+      // (e.g. the dashboard widget) stay consistent until the next refetch.
+      queryClient.setQueryData(queryKey, updated);
+      return updated;
+    });
+  };
 
   return (
     <Card>
@@ -170,23 +278,79 @@ function TodayPanel() {
             {done} / {total} complete
           </Badge>
         </div>
-        <div className="mt-3">
-          <Progress value={checklist.completionPercent} />
-          <div className="text-xs text-muted-foreground mt-1">{checklist.completionPercent}%</div>
+        <div className="mt-3" aria-live="polite">
+          <Progress value={percent} aria-label={`${percent}% complete`} />
+          <div className="text-xs text-muted-foreground mt-1">{percent}%</div>
         </div>
       </CardHeader>
       <CardContent>
+        {allDone && (
+          <div className="mb-4 flex items-center gap-3 rounded-md border border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/40 px-3 py-2 text-sm text-green-800 dark:text-green-200">
+            <PartyPopper className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>All done for today — nice work!</span>
+          </div>
+        )}
         <div className="divide-y">
           {checklist.items.map((item) => (
             <ChecklistItemRow
               key={item.id}
               checklistId={checklist.id}
               item={item}
-              onChanged={() => refetch()}
+              optimisticUpdate={updateItemLocally}
             />
           ))}
         </div>
       </CardContent>
+    </Card>
+  );
+}
+
+function HistoryRow({ cl }: { cl: DailyChecklist }) {
+  const [open, setOpen] = useState(false);
+  const done = cl.items.filter((i) => i.completed).length;
+  const total = cl.items.length;
+  const allDone = total > 0 && done === total;
+
+  return (
+    <Card>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="w-full text-left"
+            aria-expanded={open}
+            aria-controls={`checklist-history-${cl.id}`}
+          >
+            <CardHeader className="pb-3 hover:bg-muted/40 transition rounded-t-md">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2 min-w-0">
+                  {open ? (
+                    <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
+                  )}
+                  <CardTitle className="text-sm font-semibold">{formatDate(cl.date)}</CardTitle>
+                  <Badge variant="outline" className="ml-1">
+                    {ROLE_LABELS[cl.role] ?? cl.role}
+                  </Badge>
+                </div>
+                <Badge variant={allDone ? "default" : "secondary"}>
+                  {done} / {total} complete · {cl.completionPercent}%
+                </Badge>
+              </div>
+            </CardHeader>
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <CardContent className="pt-0" id={`checklist-history-${cl.id}`}>
+            <div className="divide-y">
+              {cl.items.map((item) => (
+                <ChecklistItemRow key={item.id} checklistId={cl.id} item={item} readOnly />
+              ))}
+            </div>
+          </CardContent>
+        </CollapsibleContent>
+      </Collapsible>
     </Card>
   );
 }
@@ -198,7 +362,7 @@ function HistoryPanel() {
     return (
       <Card>
         <CardContent className="p-8 flex justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading history" />
         </CardContent>
       </Card>
     );
@@ -216,29 +380,9 @@ function HistoryPanel() {
 
   return (
     <div className="space-y-3">
-      {history.map((cl) => {
-        const done = cl.items.filter((i) => i.completed).length;
-        const total = cl.items.length;
-        return (
-          <Card key={cl.id}>
-            <CardHeader className="pb-2">
-              <div className="flex items-center justify-between gap-3 flex-wrap">
-                <CardTitle className="text-sm font-semibold">{formatDate(cl.date)}</CardTitle>
-                <Badge variant={done === total && total > 0 ? "default" : "secondary"}>
-                  {done} / {total} complete · {cl.completionPercent}%
-                </Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="divide-y">
-                {cl.items.map((item) => (
-                  <ChecklistItemRow key={item.id} checklistId={cl.id} item={item} readOnly />
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        );
-      })}
+      {history.map((cl) => (
+        <HistoryRow key={cl.id} cl={cl} />
+      ))}
     </div>
   );
 }
@@ -248,7 +392,7 @@ export default function Checklists() {
     <div className="space-y-6">
       <div className="flex items-start gap-4 pb-2 border-b">
         <div className="mt-1 p-2 rounded-lg bg-muted text-primary">
-          <ListChecks className="h-5 w-5" />
+          <ListChecks className="h-5 w-5" aria-hidden="true" />
         </div>
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Daily Checklist</h1>
@@ -261,11 +405,11 @@ export default function Checklists() {
       <Tabs defaultValue="today">
         <TabsList>
           <TabsTrigger value="today">
-            <ListChecks className="h-4 w-4 mr-2" />
+            <ListChecks className="h-4 w-4 mr-2" aria-hidden="true" />
             Today
           </TabsTrigger>
           <TabsTrigger value="history">
-            <History className="h-4 w-4 mr-2" />
+            <History className="h-4 w-4 mr-2" aria-hidden="true" />
             History
           </TabsTrigger>
         </TabsList>
