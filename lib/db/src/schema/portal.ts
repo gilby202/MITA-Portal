@@ -248,7 +248,10 @@ export const notificationsTable = pgTable("notifications", {
   title: text("title").notNull(),
   body: text("body").notNull(),
   type: text("type").notNull(),
+  category: text("category").notNull().default("system"),
   link: text("link"),
+  entityType: text("entity_type"),
+  entityId: text("entity_id"),
   read: boolean("read").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -5,12 +5,15 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { NotificationCategory } from "./notificationCategory";
 
 export interface Notification {
   id: string;
   title: string;
   body: string;
   type: string;
+  category: NotificationCategory;
+  link?: string | null;
   read: boolean;
   createdAt: string;
   entityType?: string | null;

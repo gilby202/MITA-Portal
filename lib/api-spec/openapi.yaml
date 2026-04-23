@@ -2371,6 +2371,19 @@ components:
         location: { type: string }
         notes: { type: string }
       required: [assetTag, category, serialNumber, status, location]
+    NotificationCategory:
+      type: string
+      enum:
+        - ticket.assigned
+        - ticket.updated
+        - ticket.commented
+        - task.assigned
+        - task.due_soon
+        - announcement.new
+        - sop.updated
+        - pto.updated
+        - asset.assigned
+        - system
     Notification:
       type: object
       properties:
@@ -2378,11 +2391,13 @@ components:
         title: { type: string }
         body: { type: string }
         type: { type: string }
+        category: { $ref: "#/components/schemas/NotificationCategory" }
+        link: { type: string, nullable: true }
         read: { type: boolean }
         createdAt: { type: string }
         entityType: { type: string, nullable: true }
         entityId: { type: string, nullable: true }
-      required: [id, title, body, type, read, createdAt]
+      required: [id, title, body, type, category, read, createdAt]
     UnreadNotificationCount:
       type: object
       properties:

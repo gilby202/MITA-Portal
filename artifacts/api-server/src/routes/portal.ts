@@ -3,6 +3,14 @@ import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import * as api from "@workspace/api-zod";
 import { logger } from "../lib/logger";
+import {
+  NOTIFICATION_CATEGORIES,
+  publishNotificationCreated,
+  publishNotificationRead,
+  registerSseClient,
+  type NotificationCategory,
+  type NotificationPayload,
+} from "../lib/notificationsBus";
 
 const router: IRouter = Router();
 
@@ -268,14 +276,128 @@ async function audit(actorId: string, action: string, entityType: string, entity
   );
 }
 
-async function notify(opts: { userId?: string | null; role?: string | null; title: string; body: string; type: string; entityType?: string | null; entityId?: string | null }) {
-  const userId = opts.userId ?? null;
-  const role = opts.role ?? null;
-  if (!userId && !role) return;
-  await pool.query(
-    "insert into notifications (id, user_id, role, title, body, type, entity_type, entity_id, read) values ($1,$2,$3,$4,$5,$6,$7,$8,false)",
-    [id("notif"), userId, role, opts.title, opts.body, opts.type, opts.entityType ?? null, opts.entityId ?? null],
-  );
+function defaultLinkFor(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
+  if (!entityType || !entityId) return null;
+  switch (entityType) {
+    case "ticket": return `/tickets/${entityId}`;
+    case "client": return `/clients/${entityId}`;
+    case "task": return "/tasks";
+    case "announcement": return "/announcements";
+    case "asset": return "/assets";
+    case "pto": return "/pto";
+    case "sop": return "/sops";
+    default: return null;
+  }
+}
+
+function notificationFromRow(row: any): NotificationPayload {
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    type: row.type,
+    category: (row.category ?? "system") as NotificationCategory,
+    link: row.link ?? defaultLinkFor(row.entity_type, row.entity_id),
+    entityType: row.entity_type ?? null,
+    entityId: row.entity_id ?? null,
+    read: Boolean(row.read),
+    createdAt: iso(row.created_at) ?? today(),
+  };
+}
+
+export type CreateNotificationInput = {
+  recipients: {
+    userId?: string | null;
+    userIds?: string[] | null;
+    role?: Role | null;
+  };
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  type: string;
+  link?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+};
+
+/**
+ * Create one or more notifications and publish them to the real-time channel.
+ *
+ * Recipients can be addressed by explicit user id, a list of user ids, a role
+ * (which fans out to every active user with that role), or any combination.
+ * Each recipient receives their own row so per-user read state is independent.
+ */
+export async function createNotification(input: CreateNotificationInput): Promise<NotificationPayload[]> {
+  if (!NOTIFICATION_CATEGORIES.includes(input.category)) {
+    throw new Error(`Unknown notification category: ${input.category}`);
+  }
+  const recipientIds = new Set<string>();
+  if (input.recipients.userId) recipientIds.add(input.recipients.userId);
+  for (const uid of input.recipients.userIds ?? []) {
+    if (uid) recipientIds.add(uid);
+  }
+  if (input.recipients.role) {
+    const result = await pool.query<{ id: string }>(
+      "select id from portal_users where role = $1 and status = 'active'",
+      [input.recipients.role],
+    );
+    for (const row of result.rows) recipientIds.add(row.id);
+  }
+  if (recipientIds.size === 0) return [];
+
+  const link = input.link ?? defaultLinkFor(input.entityType, input.entityId);
+  const created: NotificationPayload[] = [];
+  for (const recipientId of recipientIds) {
+    const notifId = id("notif");
+    const result = await pool.query(
+      "insert into notifications (id, user_id, role, title, body, type, category, link, entity_type, entity_id, read) values ($1,$2,null,$3,$4,$5,$6,$7,$8,$9,false) returning *",
+      [notifId, recipientId, input.title, input.body, input.type, input.category, link, input.entityType ?? null, input.entityId ?? null],
+    );
+    const payload = notificationFromRow(result.rows[0]);
+    created.push(payload);
+    publishNotificationCreated(recipientId, payload);
+  }
+  return created;
+}
+
+/**
+ * Backwards-compatible shim around {@link createNotification}. Existing call
+ * sites can keep using `notify(...)` while we incrementally tag them with a
+ * proper {@link NotificationCategory}.
+ */
+async function notify(opts: {
+  userId?: string | null;
+  role?: Role | null;
+  title: string;
+  body: string;
+  type: string;
+  category?: NotificationCategory;
+  link?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+}) {
+  if (!opts.userId && !opts.role) return;
+  await createNotification({
+    recipients: { userId: opts.userId ?? null, role: opts.role ?? null },
+    category: opts.category ?? inferCategory(opts.type, opts.entityType),
+    title: opts.title,
+    body: opts.body,
+    type: opts.type,
+    link: opts.link ?? null,
+    entityType: opts.entityType ?? null,
+    entityId: opts.entityId ?? null,
+  });
+}
+
+function inferCategory(type: string, entityType: string | null | undefined): NotificationCategory {
+  if (entityType === "ticket") return "ticket.updated";
+  if (entityType === "task") return "task.assigned";
+  if (entityType === "announcement") return "announcement.new";
+  if (entityType === "sop") return "sop.updated";
+  if (entityType === "pto") return "pto.updated";
+  if (entityType === "asset") return "asset.assigned";
+  if (type === "announcement") return "announcement.new";
+  return "system";
 }
 
 async function seed() {
@@ -289,6 +411,23 @@ async function seed() {
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
   await pool.query("alter table notifications add column if not exists entity_type text");
   await pool.query("alter table notifications add column if not exists entity_id text");
+  await pool.query("alter table notifications add column if not exists category text not null default 'system'");
+  // Backfill category for older notification rows that were inserted before the
+  // closed taxonomy existed. Use the existing `type` and `entity_type` columns
+  // as best-effort hints; everything else falls through to `system`.
+  await pool.query(`
+    update notifications set category = case
+      when entity_type = 'ticket' then 'ticket.updated'
+      when entity_type = 'task' then 'task.assigned'
+      when entity_type = 'announcement' then 'announcement.new'
+      when entity_type = 'sop' then 'sop.updated'
+      when entity_type = 'pto' then 'pto.updated'
+      when entity_type = 'asset' then 'asset.assigned'
+      when type = 'announcement' then 'announcement.new'
+      else 'system'
+    end
+    where category = 'system'
+  `);
   await pool.query(`
     create table if not exists checklist_templates (
       id text primary key,
@@ -465,10 +604,10 @@ async function seed() {
   `);
 
   await pool.query(`
-    insert into notifications (id, user_id, role, title, body, type, read) values
-    ('notif-1','u-tech',null,'Critical ticket assigned','Email delivery failure ticket is assigned to you.','ticket',false),
-    ('notif-2',null,'manager','Overdue work needs review','One ticket and one recurring task are overdue.','overdue',false),
-    ('notif-3','u-billing',null,'PTO request needs payroll visibility','Approved PTO appears on next payroll review.','pto',true)
+    insert into notifications (id, user_id, role, title, body, type, category, read) values
+    ('notif-1','u-tech',null,'Critical ticket assigned','Email delivery failure ticket is assigned to you.','ticket','ticket.assigned',false),
+    ('notif-2',null,'manager','Overdue work needs review','One ticket and one recurring task are overdue.','overdue','system',false),
+    ('notif-3','u-billing',null,'PTO request needs payroll visibility','Approved PTO appears on next payroll review.','pto','pto.updated',true)
     on conflict (id) do nothing
   `);
 
@@ -1196,6 +1335,7 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
         snippet ? `Details: ${snippet}` : null,
       ].filter(Boolean).join("\n"),
       type: "ticket",
+      category: "ticket.assigned",
       entityType: "ticket",
       entityId: ticketId,
     });
@@ -1310,6 +1450,7 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
           snippet ? `Details: ${snippet}` : null,
         ].filter(Boolean).join("\n"),
         type: "ticket",
+        category: "ticket.assigned",
         entityType: "ticket",
         entityId: params.id,
       });
@@ -2041,6 +2182,7 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
       title: notifTitle,
       body: notifBody,
       type: "announcement",
+      category: "announcement.new",
       entityType: "announcement",
       entityId: announcementId,
     });
@@ -2338,7 +2480,7 @@ router.post("/assets", requirePermission("manage_operations"), async (req: Authe
 
 async function listNotifications(user: PortalUser) {
   const result = await pool.query("select * from notifications where user_id = $1 or role = $2 or (user_id is null and role is null) order by read asc, created_at desc", [user.id, user.role]);
-  return result.rows.map((row) => ({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today(), entityType: row.entity_type ?? null, entityId: row.entity_id ?? null }));
+  return result.rows.map(notificationFromRow);
 }
 
 router.get("/notifications", async (req: AuthedRequest, res) => {
@@ -2354,12 +2496,67 @@ router.get("/notifications/unread-count", async (req: AuthedRequest, res) => {
   res.json(api.GetUnreadNotificationCountResponse.parse({ count: Number(result.rows[0]?.count ?? 0) }));
 });
 
+// Real-time notification stream (Server-Sent Events). Authenticated via the
+// existing portal session cookie. Browsers can connect with EventSource.
+//
+// Optional `?since=<iso timestamp>` replays any notifications created after
+// that timestamp before the live stream starts, so reconnecting clients catch
+// up missed events. Heartbeats every 25s keep proxies from idling the
+// connection.
+router.get("/notifications/stream", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+
+  const sinceRaw = typeof req.query.since === "string" ? req.query.since : null;
+  const since = sinceRaw ? new Date(sinceRaw) : null;
+  if (since && !Number.isNaN(since.getTime())) {
+    try {
+      const missed = await pool.query(
+        "select * from notifications where created_at > $1 and (user_id = $2 or role = $3 or (user_id is null and role is null)) order by created_at asc",
+        [since, user.id, user.role],
+      );
+      for (const row of missed.rows) {
+        const payload = notificationFromRow(row);
+        res.write(`event: notification.created\n`);
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    } catch (err) {
+      logger.warn({ err, userId: user.id }, "Failed to replay missed notifications");
+    }
+  }
+
+  // Initial hello so the client knows the connection is established.
+  res.write(`event: hello\n`);
+  res.write(`data: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
+
+  const heartbeat: NodeJS.Timeout = setInterval(() => {
+    try { res.write(`: ping\n\n`); } catch { /* will be cleaned up below */ }
+  }, 25_000);
+  heartbeat.unref();
+
+  const unsubscribe = registerSseClient(user.id, res);
+
+  const cleanup = () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+    try { res.end(); } catch { /* ignore */ }
+  };
+  req.on("close", cleanup);
+  req.on("aborted", cleanup);
+});
+
 router.patch("/notifications/:id/read", async (req: AuthedRequest, res) => {
   const params = api.MarkNotificationReadParams.parse(req.params);
-  const result = await pool.query("update notifications set read = true where id = $1 and (user_id = $2 or (user_id is null and role = $3) or (user_id is null and role is null)) returning *", [params.id, req.portalUser!.id, req.portalUser!.role]);
+  const user = req.portalUser!;
+  const result = await pool.query("update notifications set read = true where id = $1 and (user_id = $2 or (user_id is null and role = $3) or (user_id is null and role is null)) returning *", [params.id, user.id, user.role]);
   if (!result.rows[0]) { res.status(404).json({ message: "Notification not found" }); return; }
-  const row = result.rows[0];
-  res.json(api.MarkNotificationReadResponse.parse({ id: row.id, title: row.title, body: row.body, type: row.type, read: Boolean(row.read), createdAt: iso(row.created_at) ?? today(), entityType: row.entity_type ?? null, entityId: row.entity_id ?? null }));
+  const payload = notificationFromRow(result.rows[0]);
+  publishNotificationRead(user.id, payload.id);
+  res.json(api.MarkNotificationReadResponse.parse(payload));
 });
 
 router.get("/pto-requests", async (req: AuthedRequest, res) => {

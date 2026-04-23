@@ -1,0 +1,150 @@
+import { useEffect, useRef } from "react";
+import { useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  getListNotificationsQueryKey,
+  getGetUnreadNotificationCountQueryKey,
+  getGetDashboardQueryKey,
+  useGetSession,
+  type Notification as ApiNotification,
+} from "@workspace/api-client-react";
+import { CheckCircle2, AlertCircle, Info, Megaphone } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+
+const apiBase = "/api";
+// Reconnect with capped exponential backoff so transient outages don't
+// stampede the server on resume.
+const BASE_RECONNECT_MS = 1_000;
+const MAX_RECONNECT_MS = 30_000;
+
+function iconFor(type: string) {
+  if (type === "alert") return <AlertCircle className="h-4 w-4 text-destructive" />;
+  if (type === "success") return <CheckCircle2 className="h-4 w-4 text-green-500" />;
+  if (type === "announcement") return <Megaphone className="h-4 w-4 text-primary" />;
+  return <Info className="h-4 w-4 text-primary" />;
+}
+
+/**
+ * Subscribes to the server-sent-events notification stream for the current
+ * portal user. On each `notification.created` event we:
+ *   - invalidate the notifications list, unread count, and dashboard queries
+ *     so every open surface (bell badge, list page, dashboard widget) reflects
+ *     the new state without polling, and
+ *   - surface a toast with title/body, a category icon, and a click-through
+ *     link if the notification carries one.
+ *
+ * On `notification.read` we invalidate the same queries so marking-as-read in
+ * one tab updates the badge in every other tab.
+ *
+ * Reconnects use capped exponential backoff. The `since` query param replays
+ * notifications that arrived while the connection was down so nothing is
+ * missed across reconnects.
+ */
+export function NotificationsRealtimeProvider() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const [, setLocation] = useLocation();
+  const { data: session } = useGetSession();
+  const userId = session?.user.id ?? null;
+
+  const lastEventAtRef = useRef<string | null>(null);
+  const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closedRef = useRef(false);
+  const sourceRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    if (typeof window === "undefined" || typeof EventSource === "undefined") return;
+
+    closedRef.current = false;
+
+    const invalidateAll = () => {
+      queryClient.invalidateQueries({ queryKey: getListNotificationsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetUnreadNotificationCountQueryKey() });
+      queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
+    };
+
+    const connect = () => {
+      const url = lastEventAtRef.current
+        ? `${apiBase}/notifications/stream?since=${encodeURIComponent(lastEventAtRef.current)}`
+        : `${apiBase}/notifications/stream`;
+
+      const source = new EventSource(url, { withCredentials: true });
+      sourceRef.current = source;
+
+      source.addEventListener("hello", () => {
+        reconnectAttemptsRef.current = 0;
+        // On every (re)connect, force an authoritative refetch of the
+        // notifications list, unread count, and dashboard. The `?since=`
+        // replay only covers `notification.created` rows; read-state
+        // changes that happened while we were disconnected would
+        // otherwise be missed until the next poll.
+        invalidateAll();
+      });
+
+      source.addEventListener("notification.created", (event) => {
+        try {
+          const notif = JSON.parse((event as MessageEvent).data) as ApiNotification;
+          if (notif.createdAt) lastEventAtRef.current = notif.createdAt;
+          invalidateAll();
+          const link = notif.link;
+          toast({
+            title: (
+              <span className="flex items-center gap-2">
+                {iconFor(notif.type)}
+                <span>{notif.title}</span>
+              </span>
+            ),
+            description: notif.body,
+            action: link ? (
+              <ToastAction
+                altText="View"
+                onClick={() => setLocation(link)}
+                data-testid="toast-notification-view"
+              >
+                View
+              </ToastAction>
+            ) : undefined,
+          });
+        } catch {
+          /* ignore malformed events */
+        }
+      });
+
+      source.addEventListener("notification.read", () => {
+        invalidateAll();
+      });
+
+      source.onerror = () => {
+        // EventSource will retry on its own, but Chrome's exponential backoff
+        // is fairly aggressive — close and schedule a manual reconnect with
+        // our own backoff so we can also include the `since` cursor.
+        try { source.close(); } catch { /* ignore */ }
+        if (sourceRef.current === source) sourceRef.current = null;
+        if (closedRef.current) return;
+
+        const attempt = reconnectAttemptsRef.current++;
+        const delay = Math.min(BASE_RECONNECT_MS * 2 ** attempt, MAX_RECONNECT_MS);
+        reconnectTimerRef.current = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
+
+    return () => {
+      closedRef.current = true;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      if (sourceRef.current) {
+        try { sourceRef.current.close(); } catch { /* ignore */ }
+        sourceRef.current = null;
+      }
+    };
+  }, [userId, queryClient, toast, setLocation]);
+
+  return null;
+}

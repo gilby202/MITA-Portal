@@ -282,11 +282,29 @@ export interface Announcement {
   canManage: boolean;
 }
 
+export type NotificationCategory =
+  (typeof NotificationCategory)[keyof typeof NotificationCategory];
+
+export const NotificationCategory = {
+  ticketassigned: "ticket.assigned",
+  ticketupdated: "ticket.updated",
+  ticketcommented: "ticket.commented",
+  taskassigned: "task.assigned",
+  taskdue_soon: "task.due_soon",
+  announcementnew: "announcement.new",
+  sopupdated: "sop.updated",
+  ptoupdated: "pto.updated",
+  assetassigned: "asset.assigned",
+  system: "system",
+} as const;
+
 export interface Notification {
   id: string;
   title: string;
   body: string;
   type: string;
+  category: NotificationCategory;
+  link?: string | null;
   read: boolean;
   createdAt: string;
   entityType?: string | null;

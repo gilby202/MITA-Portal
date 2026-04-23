@@ -57,6 +57,7 @@ export * from "./metricCard";
 export * from "./noteInput";
 export * from "./noteVisibility";
 export * from "./notification";
+export * from "./notificationCategory";
 export * from "./permissionEntry";
 export * from "./portalUser";
 export * from "./portalUserStatus";

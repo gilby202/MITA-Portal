@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
+import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
 import Home from "@/pages/home";
 import Portal from "@/pages/portal";
 import Tickets from "@/pages/tickets";
@@ -213,6 +214,7 @@ function ClerkProviderWithRoutes() {
     >
       <QueryClientProvider client={queryClient}>
         <ClerkQueryClientCacheInvalidator />
+        <NotificationsRealtimeProvider />
         <Switch>
           <Route path="/" component={HomeRedirect} />
           <Route path="/sign-in/*?" component={SignInPage} />
