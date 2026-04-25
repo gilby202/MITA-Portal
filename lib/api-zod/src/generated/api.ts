@@ -1830,11 +1830,13 @@ export const ListAssetsResponseItem = zod.object({
   id: zod.string(),
   assetTag: zod.string(),
   category: zod.string(),
+  assignedUserId: zod.string().nullish(),
+  assignedClientId: zod.string().nullish(),
   assignedUserName: zod.string().nullish(),
   assignedClientName: zod.string().nullish(),
   serialNumber: zod.string(),
-  purchaseDate: zod.string(),
-  warrantyDate: zod.string(),
+  purchaseDate: zod.string().nullish(),
+  warrantyDate: zod.string().nullish(),
   status: zod.string(),
   location: zod.string(),
   notes: zod.string(),
@@ -1850,11 +1852,77 @@ export const CreateAssetBody = zod.object({
   assignedUserId: zod.string().nullish(),
   assignedClientId: zod.string().nullish(),
   serialNumber: zod.string(),
-  purchaseDate: zod.string().optional(),
-  warrantyDate: zod.string().optional(),
+  purchaseDate: zod.string().nullish(),
+  warrantyDate: zod.string().nullish(),
   status: zod.string(),
   location: zod.string(),
   notes: zod.string().optional(),
+});
+
+/**
+ * @summary Get asset by id
+ */
+export const GetAssetParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetAssetResponse = zod.object({
+  id: zod.string(),
+  assetTag: zod.string(),
+  category: zod.string(),
+  assignedUserId: zod.string().nullish(),
+  assignedClientId: zod.string().nullish(),
+  assignedUserName: zod.string().nullish(),
+  assignedClientName: zod.string().nullish(),
+  serialNumber: zod.string(),
+  purchaseDate: zod.string().nullish(),
+  warrantyDate: zod.string().nullish(),
+  status: zod.string(),
+  location: zod.string(),
+  notes: zod.string(),
+});
+
+/**
+ * @summary Update asset
+ */
+export const UpdateAssetParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateAssetBody = zod.object({
+  assetTag: zod.string(),
+  category: zod.string(),
+  assignedUserId: zod.string().nullish(),
+  assignedClientId: zod.string().nullish(),
+  serialNumber: zod.string(),
+  purchaseDate: zod.string().nullish(),
+  warrantyDate: zod.string().nullish(),
+  status: zod.string(),
+  location: zod.string(),
+  notes: zod.string().optional(),
+});
+
+export const UpdateAssetResponse = zod.object({
+  id: zod.string(),
+  assetTag: zod.string(),
+  category: zod.string(),
+  assignedUserId: zod.string().nullish(),
+  assignedClientId: zod.string().nullish(),
+  assignedUserName: zod.string().nullish(),
+  assignedClientName: zod.string().nullish(),
+  serialNumber: zod.string(),
+  purchaseDate: zod.string().nullish(),
+  warrantyDate: zod.string().nullish(),
+  status: zod.string(),
+  location: zod.string(),
+  notes: zod.string(),
+});
+
+/**
+ * @summary Delete asset
+ */
+export const DeleteAssetParams = zod.object({
+  id: zod.coerce.string(),
 });
 
 /**

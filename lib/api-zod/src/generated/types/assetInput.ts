@@ -12,8 +12,8 @@ export interface AssetInput {
   assignedUserId?: string | null;
   assignedClientId?: string | null;
   serialNumber: string;
-  purchaseDate?: string;
-  warrantyDate?: string;
+  purchaseDate?: string | null;
+  warrantyDate?: string | null;
   status: string;
   location: string;
   notes?: string;

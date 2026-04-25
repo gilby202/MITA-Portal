@@ -813,6 +813,22 @@ function requirePermission(permission: string) {
   };
 }
 
+function requirePermissionDb(featureKey: string, action: string) {
+  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+    const user = req.portalUser;
+    if (!user) {
+      res.status(401).json({ message: "Unauthorized" });
+      return;
+    }
+    const allowed = await canDbWithOverride(user.id, user.role, featureKey, action);
+    if (!allowed) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    next();
+  };
+}
+
 function requireAnyPermission(...permissions: string[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
     const user = req.portalUser;
@@ -2838,17 +2854,68 @@ router.delete("/sops/:id", async (req: AuthedRequest, res) => {
   res.status(204).end();
 });
 
+function assetRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    assetTag: row.asset_tag,
+    category: row.category,
+    assignedUserId: (row.assigned_user_id as string | null) ?? null,
+    assignedClientId: (row.assigned_client_id as string | null) ?? null,
+    assignedUserName: (row.assigned_user_name as string | null) ?? null,
+    assignedClientName: (row.assigned_client_name as string | null) ?? null,
+    serialNumber: row.serial_number ?? "",
+    purchaseDate: iso(row.purchase_date as Date | string | null | undefined),
+    warrantyDate: iso(row.warranty_date as Date | string | null | undefined),
+    status: row.status,
+    location: row.location ?? "",
+    notes: row.notes ?? "",
+  };
+}
+
+const ASSET_SELECT = "select a.*, u.name as assigned_user_name, c.business_name as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id";
+
 router.get("/assets", async (_req, res) => {
-  const result = await pool.query("select a.*, u.name as assigned_user_name, c.business_name as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id order by a.asset_tag");
-  res.json(api.ListAssetsResponse.parse(result.rows.map((row) => ({ id: row.id, assetTag: row.asset_tag, category: row.category, assignedUserName: row.assigned_user_name ?? null, assignedClientName: row.assigned_client_name ?? null, serialNumber: row.serial_number, purchaseDate: iso(row.purchase_date) ?? today(), warrantyDate: iso(row.warranty_date) ?? today(), status: row.status, location: row.location, notes: row.notes }))));
+  const result = await pool.query(`${ASSET_SELECT} order by a.asset_tag`);
+  res.json(api.ListAssetsResponse.parse(result.rows.map(assetRow)));
 });
 
-router.post("/assets", requirePermission("manage_operations"), async (req: AuthedRequest, res) => {
+router.post("/assets", requirePermissionDb("assets", "add"), async (req: AuthedRequest, res) => {
   const body = api.CreateAssetBody.parse(req.body);
   const assetId = id("asset");
   await pool.query("insert into assets (id,asset_tag,category,assigned_user_id,assigned_client_id,serial_number,purchase_date,warranty_date,status,location,notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [assetId, body.assetTag, body.category, body.assignedUserId ?? null, body.assignedClientId ?? null, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? ""]);
   await audit(req.portalUser!.id, "asset_create", "asset", assetId, `${req.portalUser!.name} created asset ${body.assetTag}`);
-  res.status(201).json(api.ListAssetsResponseItem.parse({ id: assetId, assetTag: body.assetTag, category: body.category, assignedUserName: null, assignedClientName: null, serialNumber: body.serialNumber, purchaseDate: body.purchaseDate ?? today(), warrantyDate: body.warrantyDate ?? today(), status: body.status, location: body.location, notes: body.notes ?? "" }));
+  const fresh = await pool.query(`${ASSET_SELECT} where a.id = $1`, [assetId]);
+  res.status(201).json(api.ListAssetsResponseItem.parse(assetRow(fresh.rows[0])));
+});
+
+router.get("/assets/:id", async (req: AuthedRequest, res) => {
+  const params = api.GetAssetParams.parse(req.params);
+  const result = await pool.query(`${ASSET_SELECT} where a.id = $1`, [params.id]);
+  if (!result.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
+  res.json(api.GetAssetResponse.parse(assetRow(result.rows[0])));
+});
+
+router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: AuthedRequest, res) => {
+  const params = api.UpdateAssetParams.parse(req.params);
+  const body = api.UpdateAssetBody.parse(req.body);
+  const existing = await pool.query("select id, asset_tag from assets where id = $1", [params.id]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
+  await pool.query(
+    "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
+    [body.assetTag, body.category, body.assignedUserId ?? null, body.assignedClientId ?? null, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? "", params.id],
+  );
+  await audit(req.portalUser!.id, "asset_update", "asset", params.id, `${req.portalUser!.name} updated asset ${body.assetTag}`);
+  const fresh = await pool.query(`${ASSET_SELECT} where a.id = $1`, [params.id]);
+  res.json(api.UpdateAssetResponse.parse(assetRow(fresh.rows[0])));
+});
+
+router.delete("/assets/:id", requirePermissionDb("assets", "delete"), async (req: AuthedRequest, res) => {
+  const params = api.DeleteAssetParams.parse(req.params);
+  const existing = await pool.query("select id, asset_tag from assets where id = $1", [params.id]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
+  await pool.query("delete from assets where id = $1", [params.id]);
+  await audit(req.portalUser!.id, "asset_delete", "asset", params.id, `${req.portalUser!.name} deleted asset ${existing.rows[0].asset_tag}`);
+  res.status(204).end();
 });
 
 async function listNotifications(user: PortalUser) {

@@ -792,11 +792,13 @@ export interface Asset {
   id: string;
   assetTag: string;
   category: string;
+  assignedUserId?: string | null;
+  assignedClientId?: string | null;
   assignedUserName?: string | null;
   assignedClientName?: string | null;
   serialNumber: string;
-  purchaseDate: string;
-  warrantyDate: string;
+  purchaseDate?: string | null;
+  warrantyDate?: string | null;
   status: string;
   location: string;
   notes: string;
@@ -808,8 +810,8 @@ export interface AssetInput {
   assignedUserId?: string | null;
   assignedClientId?: string | null;
   serialNumber: string;
-  purchaseDate?: string;
-  warrantyDate?: string;
+  purchaseDate?: string | null;
+  warrantyDate?: string | null;
   status: string;
   location: string;
   notes?: string;

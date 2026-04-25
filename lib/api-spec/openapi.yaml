@@ -909,6 +909,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Asset"
+  /assets/{id}:
+    get:
+      operationId: getAsset
+      tags: [portal]
+      summary: Get asset by id
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Asset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+    patch:
+      operationId: updateAsset
+      tags: [portal]
+      summary: Update asset
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssetInput"
+      responses:
+        "200":
+          description: Updated asset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asset"
+    delete:
+      operationId: deleteAsset
+      tags: [portal]
+      summary: Delete asset
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Deleted
   /notifications:
     get:
       operationId: listNotifications
@@ -2348,15 +2390,17 @@ components:
         id: { type: string }
         assetTag: { type: string }
         category: { type: string }
+        assignedUserId: { type: string, nullable: true }
+        assignedClientId: { type: string, nullable: true }
         assignedUserName: { type: string, nullable: true }
         assignedClientName: { type: string, nullable: true }
         serialNumber: { type: string }
-        purchaseDate: { type: string }
-        warrantyDate: { type: string }
+        purchaseDate: { type: string, nullable: true }
+        warrantyDate: { type: string, nullable: true }
         status: { type: string }
         location: { type: string }
         notes: { type: string }
-      required: [id, assetTag, category, serialNumber, purchaseDate, warrantyDate, status, location, notes]
+      required: [id, assetTag, category, serialNumber, status, location, notes]
     AssetInput:
       type: object
       properties:
@@ -2365,8 +2409,8 @@ components:
         assignedUserId: { type: string, nullable: true }
         assignedClientId: { type: string, nullable: true }
         serialNumber: { type: string }
-        purchaseDate: { type: string }
-        warrantyDate: { type: string }
+        purchaseDate: { type: string, nullable: true }
+        warrantyDate: { type: string, nullable: true }
         status: { type: string }
         location: { type: string }
         notes: { type: string }
