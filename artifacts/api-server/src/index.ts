@@ -1,8 +1,9 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { runDueRecurringRules } from "./routes/portal";
+import { runDueRecurringRules, runNotificationSweeps } from "./routes/portal";
 
 const RECURRING_TICK_MS = 60_000;
+const NOTIFICATION_SWEEP_MS = 5 * 60_000;
 
 const rawPort = process.env["PORT"];
 
@@ -30,4 +31,9 @@ app.listen(port, (err) => {
   setInterval(() => {
     void runDueRecurringRules();
   }, RECURRING_TICK_MS).unref();
+
+  void runNotificationSweeps();
+  setInterval(() => {
+    void runNotificationSweeps();
+  }, NOTIFICATION_SWEEP_MS).unref();
 });

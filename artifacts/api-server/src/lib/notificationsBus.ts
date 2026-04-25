@@ -5,9 +5,13 @@ export type NotificationCategory =
   | "ticket.assigned"
   | "ticket.updated"
   | "ticket.commented"
+  | "ticket.resolved"
   | "task.assigned"
+  | "task.completed"
   | "task.due_soon"
+  | "task.overdue"
   | "announcement.new"
+  | "announcement.updated"
   | "sop.updated"
   | "pto.updated"
   | "asset.assigned"
@@ -17,9 +21,13 @@ export const NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
   "ticket.assigned",
   "ticket.updated",
   "ticket.commented",
+  "ticket.resolved",
   "task.assigned",
+  "task.completed",
   "task.due_soon",
+  "task.overdue",
   "announcement.new",
+  "announcement.updated",
   "sop.updated",
   "pto.updated",
   "asset.assigned",

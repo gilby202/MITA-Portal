@@ -400,6 +400,96 @@ function inferCategory(type: string, entityType: string | null | undefined): Not
   return "system";
 }
 
+/**
+ * Insert a notification only if no row exists with the same recipient,
+ * category, entity_type, and entity_id. Used by background sweeps and any
+ * event flow that should be idempotent within a logical scope (e.g. one
+ * "due soon" notification per task per user). Use a date suffix in entityId
+ * (`${id}:${YYYY-MM-DD}`) for daily idempotency.
+ */
+async function notifyOnce(opts: {
+  userId: string;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  type: string;
+  entityType: string;
+  entityId: string;
+  link?: string | null;
+}): Promise<boolean> {
+  const exists = await pool.query(
+    "select 1 from notifications where user_id=$1 and category=$2 and entity_type=$3 and entity_id=$4 limit 1",
+    [opts.userId, opts.category, opts.entityType, opts.entityId],
+  );
+  if (exists.rows[0]) return false;
+  await createNotification({
+    recipients: { userId: opts.userId },
+    category: opts.category,
+    title: opts.title,
+    body: opts.body,
+    type: opts.type,
+    entityType: opts.entityType,
+    entityId: opts.entityId,
+    link: opts.link ?? null,
+  });
+  return true;
+}
+
+/**
+ * Send the same notification to a set of users, automatically dropping the
+ * actor (if provided). Centralizes the "don't notify the actor about their
+ * own action" rule across portal events.
+ */
+async function notifyUsers(opts: {
+  userIds: Iterable<string | null | undefined>;
+  excludeUserId?: string | null;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  type: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  link?: string | null;
+}) {
+  const recipients = new Set<string>();
+  for (const uid of opts.userIds) {
+    if (!uid) continue;
+    if (opts.excludeUserId && uid === opts.excludeUserId) continue;
+    recipients.add(uid);
+  }
+  if (recipients.size === 0) return;
+  await createNotification({
+    recipients: { userIds: [...recipients] },
+    category: opts.category,
+    title: opts.title,
+    body: opts.body,
+    type: opts.type,
+    entityType: opts.entityType ?? null,
+    entityId: opts.entityId ?? null,
+    link: opts.link ?? null,
+  });
+}
+
+async function getActiveUserIdsByRole(role: string): Promise<string[]> {
+  const r = await pool.query<{ id: string }>(
+    "select id from portal_users where status = 'active' and role = $1",
+    [role],
+  );
+  return r.rows.map((row) => row.id);
+}
+
+async function getTicketStakeholderIds(ticketId: string): Promise<string[]> {
+  const r = await pool.query<{ user_id: string }>(
+    `select created_by_id as user_id from tickets where id = $1
+     union
+     select assigned_to_id as user_id from tickets where id = $1 and assigned_to_id is not null
+     union
+     select author_id as user_id from ticket_comments where ticket_id = $1`,
+    [ticketId],
+  );
+  return r.rows.map((row) => row.user_id).filter(Boolean);
+}
+
 async function seed() {
   if (seeded) return;
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
@@ -411,6 +501,7 @@ async function seed() {
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
   await pool.query("alter table notifications add column if not exists entity_type text");
   await pool.query("alter table notifications add column if not exists entity_id text");
+  await pool.query("alter table notifications add column if not exists link text");
   await pool.query("alter table notifications add column if not exists category text not null default 'system'");
   // Backfill category for older notification rows that were inserted before the
   // closed taxonomy existed. Use the existing `type` and `entity_type` columns
@@ -1424,6 +1515,38 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
     await audit(user.id, "ticket_visibility_change", "ticket", params.id, `${user.name} changed ticket visibility: [${oldRoles.join(", ")}] → [${newRoles.join(", ")}]`, { oldRoles, newRoles });
   }
   await audit(user.id, "ticket_update", "ticket", params.id, `${user.name} updated ticket ${params.id}`, body);
+  const ticketTitleForNotif: string = body.title ?? current.rows[0].title;
+  const ticketCreatorId: string | null = current.rows[0].created_by_id ?? null;
+  const ticketAssigneeId: string | null = current.rows[0].assigned_to_id ?? null;
+  const oldStatus: string = current.rows[0].status;
+  const newStatus: string | undefined = body.status;
+  if (newStatus && newStatus !== oldStatus) {
+    const stakeholders = new Set<string>();
+    if (ticketCreatorId) stakeholders.add(ticketCreatorId);
+    if (ticketAssigneeId) stakeholders.add(ticketAssigneeId);
+    if ("assignedToId" in body && body.assignedToId) stakeholders.add(body.assignedToId);
+    await notifyUsers({
+      userIds: stakeholders,
+      excludeUserId: user.id,
+      category: "ticket.updated",
+      title: `Ticket status changed: ${ticketTitleForNotif}`,
+      body: `${user.name} changed status from ${oldStatus} to ${newStatus}.`,
+      type: "ticket",
+      entityType: "ticket",
+      entityId: params.id,
+    });
+    if ((newStatus === "Resolved" || newStatus === "Closed") && ticketCreatorId && ticketCreatorId !== user.id) {
+      await notifyUsers({
+        userIds: [ticketCreatorId],
+        category: "ticket.resolved",
+        title: `Ticket ${newStatus.toLowerCase()}: ${ticketTitleForNotif}`,
+        body: `${user.name} marked your ticket as ${newStatus.toLowerCase()}.`,
+        type: "ticket",
+        entityType: "ticket",
+        entityId: params.id,
+      });
+    }
+  }
   if ("assignedToId" in body) {
     const oldAssignee: string | null = current.rows[0].assigned_to_id ?? null;
     const newAssignee: string | null = body.assignedToId ?? null;
@@ -1466,6 +1589,21 @@ router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
   const commentId = id("tc");
   await pool.query("insert into ticket_comments (id,ticket_id,author_id,body) values ($1,$2,$3,$4)", [commentId, params.id, req.portalUser!.id, body.body]);
   await audit(req.portalUser!.id, "ticket_comment", "ticket", params.id, `${req.portalUser!.name} commented on ticket ${params.id}`);
+  const ticketRow = await pool.query<{ title: string }>("select title from tickets where id = $1", [params.id]);
+  const ticketTitle = ticketRow.rows[0]?.title ?? "ticket";
+  const stakeholders = await getTicketStakeholderIds(params.id);
+  const snippet = body.body.trim().replace(/\s+/g, " ");
+  const summary = snippet.length > 140 ? `${snippet.slice(0, 140)}…` : snippet;
+  await notifyUsers({
+    userIds: stakeholders,
+    excludeUserId: req.portalUser!.id,
+    category: "ticket.commented",
+    title: `New comment on: ${ticketTitle}`,
+    body: `${req.portalUser!.name}: ${summary}`,
+    type: "ticket",
+    entityType: "ticket",
+    entityId: params.id,
+  });
   res.status(201).json(api.ListActivityResponseItem.parse({ id: commentId, actorId: req.portalUser!.id, actorName: req.portalUser!.name, action: "comment", entityType: "ticket", entityId: params.id, summary: body.body, createdAt: today() }));
 });
 
@@ -1816,6 +1954,18 @@ router.put("/permissions/users/:userId", requirePermission("manage_users"), asyn
     );
   }
   await audit(req.portalUser!.id, "permission_override", "user", userId, `${req.portalUser!.name} updated permission overrides for user ${userId}`);
+  if (userId !== req.portalUser!.id) {
+    await createNotification({
+      recipients: { userId },
+      category: "system",
+      title: "Your permissions were updated",
+      body: `${req.portalUser!.name} updated your individual permission overrides.`,
+      type: "user",
+      entityType: "user",
+      entityId: userId,
+      link: "/profile",
+    });
+  }
   const result = await pool.query(
     `select feature_key as "featureKey", action, allowed from user_permission_overrides where user_id = $1`,
     [userId]
@@ -1839,6 +1989,29 @@ router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedReque
   const taskId = id("task");
   await pool.query("insert into tasks (id,title,assigned_to_id,assigned_role,client_id,ticket_id,due_date,priority,status,notes,created_by_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [taskId, body.title, body.assignedToId ?? null, body.assignedRole ?? null, body.clientId ?? null, body.ticketId ?? null, body.dueDate, body.priority, body.status, body.notes ?? "", req.portalUser!.id]);
   await audit(req.portalUser!.id, "task_create", "task", taskId, `${req.portalUser!.name} created task ${body.title}`);
+  if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
+    await notify({
+      userId: body.assignedToId,
+      title: `Task assigned: ${body.title}`,
+      body: `${req.portalUser!.name} assigned a ${body.priority.toLowerCase()}-priority task to you, due ${new Date(body.dueDate).toLocaleString()}.`,
+      type: "task",
+      category: "task.assigned",
+      entityType: "task",
+      entityId: taskId,
+    });
+  } else if (body.assignedRole && !body.assignedToId) {
+    const roleUserIds = await getActiveUserIdsByRole(body.assignedRole);
+    await notifyUsers({
+      userIds: roleUserIds,
+      excludeUserId: req.portalUser!.id,
+      category: "task.assigned",
+      title: `Task assigned to ${body.assignedRole}: ${body.title}`,
+      body: `${req.portalUser!.name} assigned a ${body.priority.toLowerCase()}-priority task to your role.`,
+      type: "task",
+      entityType: "task",
+      entityId: taskId,
+    });
+  }
   const [created] = await tasks("where tasks.id = $1", [taskId]);
   res.status(201).json(api.ListTasksResponseItem.parse(created));
 });
@@ -1875,6 +2048,34 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
     ]
   );
   await audit(req.portalUser!.id, "task_update", "task", params.id, `${req.portalUser!.name} updated task ${params.id}`);
+  const cur = current.rows[0];
+  const taskTitle: string = body.title ?? cur.title;
+  const oldAssignee: string | null = cur.assigned_to_id ?? null;
+  if (setAssignedTo && body.assignedToId && body.assignedToId !== oldAssignee && body.assignedToId !== req.portalUser!.id) {
+    await notify({
+      userId: body.assignedToId,
+      title: `Task assigned: ${taskTitle}`,
+      body: `${req.portalUser!.name} assigned this task to you.`,
+      type: "task",
+      category: "task.assigned",
+      entityType: "task",
+      entityId: params.id,
+    });
+  }
+  if (body.status && body.status !== cur.status && body.status === "Completed") {
+    const creatorId: string | null = cur.created_by_id ?? null;
+    if (creatorId && creatorId !== req.portalUser!.id && creatorId !== "system") {
+      await notify({
+        userId: creatorId,
+        title: `Task completed: ${taskTitle}`,
+        body: `${req.portalUser!.name} completed a task you created.`,
+        type: "task",
+        category: "task.completed",
+        entityType: "task",
+        entityId: params.id,
+      });
+    }
+  }
   const [updated] = await tasks("where tasks.id = $1", [params.id]);
   res.json(api.UpdateTaskResponse.parse(updated));
 });
@@ -2011,6 +2212,31 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
            values ($1,$2,$3,$4,$5,$6,$7,$8,'Pending', true, $9, $10, $11)`,
           [taskId, title, assignedToId, assignedRole, rule.client_id, rule.ticket_id, dueDate, priority, rule.id, notes, createdById],
         );
+        try {
+          if (assignedToId) {
+            await createNotification({
+              recipients: { userId: assignedToId },
+              category: "task.assigned",
+              title: `Recurring task generated: ${title}`,
+              body: `A new task from "${rule.title}" was generated for you, due ${dueDate.toLocaleString()}.`,
+              type: "task",
+              entityType: "task",
+              entityId: taskId,
+            });
+          } else if (assignedRole) {
+            await createNotification({
+              recipients: { role: assignedRole as Role },
+              category: "task.assigned",
+              title: `Recurring task generated: ${title}`,
+              body: `A new task from "${rule.title}" was generated for the ${assignedRole} role, due ${dueDate.toLocaleString()}.`,
+              type: "task",
+              entityType: "task",
+              entityId: taskId,
+            });
+          }
+        } catch (notifyErr) {
+          logger.error({ err: notifyErr, taskId }, "Failed to send recurring-task notification");
+        }
         const next = computeNextRunAt(rule.cadence, rule.day_of_week, rule.day_of_month, rule.time_of_day);
         await pool.query(`update recurring_rules set next_run_at = $1 where id = $2`, [next, rule.id]);
         generated++;
@@ -2026,6 +2252,97 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
     return { generated };
   })();
   return runRecurringRulesPromise;
+}
+
+let runSweepsPromise: Promise<void> | null = null;
+
+/**
+ * Periodic sweep that emits time-based notifications:
+ *   - task.due_soon: tasks assigned to a user, not done, due within 24h
+ *   - task.overdue:  tasks past due_date, daily reminder
+ *   - system:        clocked-in for >12h with no clock_out (forgot-clock-out)
+ *
+ * Each emission uses {@link notifyOnce} keyed by entity_id (with date suffix
+ * where appropriate) so the same notification is not sent twice.
+ */
+export async function runNotificationSweeps(): Promise<void> {
+  if (runSweepsPromise) return runSweepsPromise;
+  runSweepsPromise = (async () => {
+    try {
+      // The sweep depends on the `category` / `entity_type` / `entity_id`
+      // columns that `seed()` adds during the boot migration. On a cold start
+      // the sweep runs before any HTTP request triggers `seed()`, so call it
+      // here too — it's idempotent and short-circuits after the first run.
+      await seed();
+      // Tasks due within the next 24 hours
+      const dueSoon = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date }>(
+        `select id, title, assigned_to_id, due_date
+           from tasks
+          where assigned_to_id is not null
+            and status not in ('Completed','Cancelled')
+            and due_date > now()
+            and due_date <= now() + interval '24 hours'`,
+      );
+      for (const t of dueSoon.rows) {
+        await notifyOnce({
+          userId: t.assigned_to_id,
+          category: "task.due_soon",
+          title: `Task due soon: ${t.title}`,
+          body: `Due ${new Date(t.due_date).toLocaleString()}.`,
+          type: "task",
+          entityType: "task",
+          entityId: t.id,
+        });
+      }
+
+      // Overdue tasks — daily reminder per (user, task, day)
+      const overdue = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date }>(
+        `select id, title, assigned_to_id, due_date
+           from tasks
+          where assigned_to_id is not null
+            and status not in ('Completed','Cancelled')
+            and due_date < now()`,
+      );
+      const dayKey = new Date().toISOString().slice(0, 10);
+      for (const t of overdue.rows) {
+        await notifyOnce({
+          userId: t.assigned_to_id,
+          category: "task.overdue",
+          title: `Task overdue: ${t.title}`,
+          body: `Was due ${new Date(t.due_date).toLocaleString()}.`,
+          type: "task",
+          entityType: "task",
+          entityId: `${t.id}:${dayKey}`,
+          link: "/tasks",
+        });
+      }
+
+      // Forgot to clock out — clocked in for over 12 hours
+      const stale = await pool.query<{ id: string; user_id: string; clock_in_at: Date }>(
+        `select id, user_id, clock_in_at
+           from time_entries
+          where clock_out_at is null
+            and clock_in_at < now() - interval '12 hours'`,
+      );
+      for (const e of stale.rows) {
+        await notifyOnce({
+          userId: e.user_id,
+          category: "system",
+          title: "Did you forget to clock out?",
+          body: `You've been clocked in since ${new Date(e.clock_in_at).toLocaleString()}.`,
+          type: "time_clock",
+          entityType: "time_entry",
+          entityId: `${e.id}:${dayKey}`,
+          link: "/time-clock",
+        });
+      }
+    } catch (err) {
+      logger.error({ err }, "Notification sweep failed");
+    } finally {
+      runSweepsPromise = null;
+    }
+  })();
+  return runSweepsPromise;
 }
 
 router.get("/recurring-rules", async (_req, res) => {
@@ -2269,6 +2586,21 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
     await pool.query(`update announcements set ${sets.join(", ")} where id = $${vals.length}`, vals);
   }
   await audit(user.id, "announcement_update", "announcement", params.id, `${user.name} updated announcement ${row.title}`);
+  // Notify the original author when someone else edits or unpins their announcement.
+  const originalAuthorId: string | null = row.published_by_id ?? null;
+  const wasUnpinned = body.pinned === false && row.pinned === true;
+  if (originalAuthorId && originalAuthorId !== user.id && (contentEdited || wasUnpinned)) {
+    const action = contentEdited ? "edited" : "unpinned";
+    await createNotification({
+      recipients: { userId: originalAuthorId },
+      category: "announcement.updated",
+      title: `Your announcement was ${action}: ${row.title}`,
+      body: `${user.name} ${action} your announcement.`,
+      type: "announcement",
+      entityType: "announcement",
+      entityId: params.id,
+    });
+  }
   const updated = await pool.query(
     `select a.*, u.name as published_by_name,
        exists(select 1 from announcement_reads r where r.announcement_id = a.id and r.user_id = $1) as read
@@ -2390,6 +2722,35 @@ router.post("/sops", requirePermission("publish"), async (req: AuthedRequest, re
   );
   await insertSopRevision({ sopId, body, changedFields: ["created"], editorId: user.id });
   await audit(user.id, "sop_create", "sop", sopId, `${user.name} created SOP ${body.title}`);
+  // Fan out to all active users (minus author) — no follow concept yet.
+  // If allowedRoles is non-empty, scope to those roles; otherwise everyone.
+  if (body.allowedRoles && body.allowedRoles.length > 0) {
+    const roleUserIds = new Set<string>();
+    for (const r of body.allowedRoles) {
+      for (const uid of await getActiveUserIdsByRole(r)) roleUserIds.add(uid);
+    }
+    await notifyUsers({
+      userIds: roleUserIds,
+      excludeUserId: user.id,
+      category: "sop.updated",
+      title: `New SOP published: ${body.title}`,
+      body: `${user.name} published a new SOP in ${body.category}.`,
+      type: "sop",
+      entityType: "sop",
+      entityId: sopId,
+    });
+  } else {
+    const all = await pool.query<{ id: string }>("select id from portal_users where status = 'active' and id <> $1", [user.id]);
+    await notifyUsers({
+      userIds: all.rows.map((r) => r.id),
+      category: "sop.updated",
+      title: `New SOP published: ${body.title}`,
+      body: `${user.name} published a new SOP in ${body.category}.`,
+      type: "sop",
+      entityType: "sop",
+      entityId: sopId,
+    });
+  }
   const row = await fetchSopWithOwner(sopId);
   res.status(201).json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
 });
@@ -2414,6 +2775,18 @@ router.patch("/sops/:id", async (req: AuthedRequest, res) => {
     await insertSopRevision({ sopId: params.id, body, changedFields: changed, editorId: user.id });
   }
   await audit(user.id, "sop_update", "sop", params.id, `${user.name} updated SOP ${body.title}`);
+  // Notify the SOP owner if someone else made meaningful edits.
+  if (changed.length > 0 && existing.owner_id && existing.owner_id !== user.id) {
+    await createNotification({
+      recipients: { userId: existing.owner_id },
+      category: "sop.updated",
+      title: `Your SOP was edited: ${body.title}`,
+      body: `${user.name} updated ${changed.join(", ")}.`,
+      type: "sop",
+      entityType: "sop",
+      entityId: params.id,
+    });
+  }
   const row = await fetchSopWithOwner(params.id);
   res.json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
 });
@@ -2959,6 +3332,25 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
   }
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
   await audit(req.portalUser!.id, "user_update", "user", params.id, `${req.portalUser!.name} updated user ${params.id}`, body);
+  // Notify the affected user when their role/status/department changes, unless they edited themselves.
+  if (params.id !== req.portalUser!.id) {
+    const changes: string[] = [];
+    if (body.role) changes.push(`role to ${body.role}`);
+    if (body.status) changes.push(`status to ${body.status}`);
+    if (body.department) changes.push(`department to ${body.department}`);
+    if (changes.length > 0) {
+      await createNotification({
+        recipients: { userId: params.id },
+        category: "system",
+        title: "Your account was updated",
+        body: `${req.portalUser!.name} changed your ${changes.join(", ")}.`,
+        type: "user",
+        entityType: "user",
+        entityId: params.id,
+        link: "/profile",
+      });
+    }
+  }
   res.json(api.UpdateUserResponse.parse(userRow(result.rows[0])));
 });
 
