@@ -4921,22 +4921,35 @@ router.get("/checklist-templates", requirePermission("manage_users"), async (_re
 router.put("/checklist-templates/:role/:cadence", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const params = api.UpdateChecklistTemplateParams.parse(req.params);
   const body = api.UpdateChecklistTemplateBody.parse(req.body);
-  await pool.query("delete from checklist_templates where role = $1 and cadence = $2", [params.role, params.cadence]);
-  for (let i = 0; i < body.items.length; i++) {
-    const label = body.items[i].trim();
-    if (!label) continue;
-    await pool.query("insert into checklist_templates (id, role, label, sort_order, cadence) values ($1,$2,$3,$4,$5)", [id("clt"), params.role, label, i, params.cadence]);
+  // Replace the role/cadence's items atomically so a mid-flight failure
+  // (dropped connection, failing insert) can't leave the role with an empty
+  // or partial checklist — the previous template is preserved on rollback.
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("delete from checklist_templates where role = $1 and cadence = $2", [params.role, params.cadence]);
+    for (let i = 0; i < body.items.length; i++) {
+      const label = body.items[i].trim();
+      if (!label) continue;
+      await client.query("insert into checklist_templates (id, role, label, sort_order, cadence) values ($1,$2,$3,$4,$5)", [id("clt"), params.role, label, i, params.cadence]);
+    }
+    // Record that an admin has explicitly configured this (role, cadence)
+    // template. Even when the saved list is empty, the marker tells
+    // currentChecklist not to fall back to placeholder defaults — the admin
+    // truly wants no checklist for this role at this cadence.
+    await client.query(
+      `insert into checklist_template_settings (role, cadence, configured_at, configured_by)
+       values ($1, $2, now(), $3)
+       on conflict (role, cadence) do update set configured_at = excluded.configured_at, configured_by = excluded.configured_by`,
+      [params.role, params.cadence, req.portalUser!.id],
+    );
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
   }
-  // Record that an admin has explicitly configured this (role, cadence)
-  // template. Even when the saved list is empty, the marker tells
-  // currentChecklist not to fall back to placeholder defaults — the admin
-  // truly wants no checklist for this role at this cadence.
-  await pool.query(
-    `insert into checklist_template_settings (role, cadence, configured_at, configured_by)
-     values ($1, $2, now(), $3)
-     on conflict (role, cadence) do update set configured_at = excluded.configured_at, configured_by = excluded.configured_by`,
-    [params.role, params.cadence, req.portalUser!.id],
-  );
   await audit(req.portalUser!.id, "checklist_template_update", "checklist_template", `${params.role}:${params.cadence}`, `${req.portalUser!.name} updated ${params.cadence} checklist template for ${params.role}`);
   const result = await pool.query("select * from checklist_templates where role = $1 and cadence = $2 order by sort_order, id", [params.role, params.cadence]);
   res.json(api.UpdateChecklistTemplateResponse.parse({
