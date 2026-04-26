@@ -59,7 +59,7 @@ type AuthedRequest = Request & { portalUser?: PortalUser; permissions?: string[]
 const rolePermissions: Record<Role, string[]> = {
   super_admin: ["*"] ,
   admin: ["manage_users", "manage_operations", "manage_clients", "view_sensitive", "edit_time", "approve_pto", "publish", "reporting", "export"],
-  manager: ["manage_team", "manage_tickets", "manage_tasks", "view_management", "edit_time", "approve_pto", "publish", "reporting"],
+  manager: ["manage_team", "manage_tickets", "manage_tasks", "view_management", "edit_time", "approve_pto", "publish", "reporting", "export"],
   technician: ["work_tickets", "work_tasks", "time_clock", "view_clients", "view_general_notes"],
   dispatcher: ["dispatch", "manage_tickets", "schedule", "view_clients", "publish_limited"],
   sales: ["view_clients", "view_sales_notes", "manage_sales_notes"],
@@ -2102,7 +2102,7 @@ router.get("/clients", async (_req, res) => {
 // Audit-only endpoints used by the client-side CSV exporters. The actual
 // CSV is built in the browser from already-loaded data, so these routes
 // just record who exported what (and how many rows) into the audit log.
-router.post("/clients/export-log", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+router.post("/clients/export-log", requirePermission("export"), async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   const count = Number((req.body as { count?: unknown })?.count ?? 0);
   const safeCount = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
@@ -2110,7 +2110,7 @@ router.post("/clients/export-log", requirePermission("manage_clients"), async (r
   res.status(204).send();
 });
 
-router.post("/contacts/export-log", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+router.post("/contacts/export-log", requirePermission("export"), async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   const count = Number((req.body as { count?: unknown })?.count ?? 0);
   const safeCount = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;

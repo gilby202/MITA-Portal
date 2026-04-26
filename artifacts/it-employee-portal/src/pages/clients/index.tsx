@@ -191,13 +191,6 @@ export default function Clients() {
   const { toast } = useToast();
   const role = session?.user.role ?? "";
   const canManage = ["super_admin", "admin", "manager"].includes(role);
-  // CSV exports + the audit-log endpoints are gated server-side by the
-  // `manage_clients` static permission, which only super_admin and admin
-  // hold (see rolePermissions in artifacts/api-server/src/routes/portal.ts).
-  // Mirror that here so the export buttons never appear for managers — they
-  // would otherwise download the local Clients CSV but get a silent 403 on
-  // the audit log POST and on /contacts.
-  const canExportClientData = ["super_admin", "admin"].includes(role);
   const canArchive = useCanPermission("clients", "delete");
 
   const filtered = useMemo(() => {
@@ -266,7 +259,6 @@ export default function Clients() {
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
-            {canExportClientData && (
             <Button
               variant="outline"
               onClick={async () => {
@@ -331,8 +323,6 @@ export default function Clients() {
             >
               <Download className="mr-2 h-4 w-4" /> Export Clients
             </Button>
-            )}
-            {canExportClientData && (
             <Button
               variant="outline"
               onClick={async () => {
@@ -385,7 +375,6 @@ export default function Clients() {
             >
               <User className="mr-2 h-4 w-4" /> Export Contacts
             </Button>
-            )}
             <Button onClick={() => setAddOpen(true)}>
               <Plus className="mr-2 h-4 w-4" /> Add Client
             </Button>
