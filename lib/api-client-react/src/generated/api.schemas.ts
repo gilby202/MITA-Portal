@@ -818,6 +818,22 @@ export interface AssetInput {
   notes?: string;
 }
 
+export interface AssetAssignmentHistory {
+  id: string;
+  assetId: string;
+  prevUserId?: string | null;
+  prevUserName?: string | null;
+  prevClientId?: string | null;
+  prevClientName?: string | null;
+  newUserId?: string | null;
+  newUserName?: string | null;
+  newClientId?: string | null;
+  newClientName?: string | null;
+  changedById: string;
+  changedByName?: string | null;
+  changedAt: string;
+}
+
 export interface UnreadNotificationCount {
   count: number;
 }

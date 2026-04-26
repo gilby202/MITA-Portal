@@ -22,6 +22,7 @@ import type {
   AnnouncementInput,
   AnnouncementUpdateInput,
   Asset,
+  AssetAssignmentHistory,
   AssetInput,
   AutoClockOutInput,
   Branding,
@@ -5088,6 +5089,98 @@ export const useDeleteAsset = <
 > => {
   return useMutation(getDeleteAssetMutationOptions(options));
 };
+
+/**
+ * @summary Asset assignment history (newest first)
+ */
+export const getListAssetAssignmentHistoryUrl = (id: string) => {
+  return `/api/assets/${id}/assignment-history`;
+};
+
+export const listAssetAssignmentHistory = async (
+  id: string,
+  options?: RequestInit,
+): Promise<AssetAssignmentHistory[]> => {
+  return customFetch<AssetAssignmentHistory[]>(
+    getListAssetAssignmentHistoryUrl(id),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListAssetAssignmentHistoryQueryKey = (id: string) => {
+  return [`/api/assets/${id}/assignment-history`] as const;
+};
+
+export const getListAssetAssignmentHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAssetAssignmentHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAssetAssignmentHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAssetAssignmentHistoryQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAssetAssignmentHistory>>
+  > = ({ signal }) =>
+    listAssetAssignmentHistory(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAssetAssignmentHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAssetAssignmentHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAssetAssignmentHistory>>
+>;
+export type ListAssetAssignmentHistoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Asset assignment history (newest first)
+ */
+
+export function useListAssetAssignmentHistory<
+  TData = Awaited<ReturnType<typeof listAssetAssignmentHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAssetAssignmentHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAssetAssignmentHistoryQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Notification center

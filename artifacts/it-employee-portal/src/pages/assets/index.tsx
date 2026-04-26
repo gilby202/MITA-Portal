@@ -6,8 +6,10 @@ import {
   useDeleteAsset,
   useListUsers,
   useListClients,
+  useListAssetAssignmentHistory,
   type Asset,
   type AssetInput,
+  type AssetAssignmentHistory,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCanPermission } from "@/hooks/use-can-permission";
@@ -519,6 +521,7 @@ function AssetDetailSheet({
               <p className="text-sm whitespace-pre-wrap">{asset.notes}</p>
             </div>
           )}
+          <AssignmentHistorySection assetId={asset.id} open={open} />
         </div>
         {(canEdit || canDelete) && (
           <div className="mt-8 flex gap-2">
@@ -541,6 +544,89 @@ function AssetDetailSheet({
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+function describeParty(name: string | null | undefined, kind: "user" | "client"): string {
+  if (!name) return "Unassigned";
+  return kind === "user" ? name : `${name} (client)`;
+}
+
+function describePrev(entry: AssetAssignmentHistory): string {
+  if (entry.prevUserName) return describeParty(entry.prevUserName, "user");
+  if (entry.prevClientName) return describeParty(entry.prevClientName, "client");
+  if (entry.prevUserId) return "a former teammate";
+  if (entry.prevClientId) return "a former client";
+  return "Unassigned";
+}
+
+function describeNext(entry: AssetAssignmentHistory): string {
+  if (entry.newUserName) return describeParty(entry.newUserName, "user");
+  if (entry.newClientName) return describeParty(entry.newClientName, "client");
+  if (entry.newUserId) return "a former teammate";
+  if (entry.newClientId) return "a former client";
+  return "Unassigned";
+}
+
+function summarizeAssignmentChange(entry: AssetAssignmentHistory): string {
+  const hadPrev = !!(entry.prevUserId || entry.prevClientId);
+  const hasNext = !!(entry.newUserId || entry.newClientId);
+  if (!hadPrev && hasNext) return `Assigned to ${describeNext(entry)}`;
+  if (hadPrev && !hasNext) return `Unassigned from ${describePrev(entry)}`;
+  return `Reassigned from ${describePrev(entry)} to ${describeNext(entry)}`;
+}
+
+function formatHistoryDate(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function AssignmentHistorySection({ assetId, open }: { assetId: string; open: boolean }) {
+  // Only fetch while the sheet is actually open so we don't hammer the API
+  // when the user just hovers over the assets list.
+  const { data, isLoading, isError } = useListAssetAssignmentHistory(assetId, {
+    query: { enabled: open && !!assetId },
+  });
+  return (
+    <div data-testid="asset-assignment-history">
+      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">
+        Assignment history
+      </div>
+      {isLoading && (
+        <p className="text-sm text-muted-foreground">Loading history…</p>
+      )}
+      {isError && (
+        <p className="text-sm text-red-600">Couldn't load assignment history.</p>
+      )}
+      {!isLoading && !isError && (data?.length ?? 0) === 0 && (
+        <p className="text-sm text-muted-foreground">No assignment changes yet.</p>
+      )}
+      {!isLoading && !isError && (data?.length ?? 0) > 0 && (
+        <ul className="space-y-2">
+          {data!.map((entry) => (
+            <li
+              key={entry.id}
+              className="rounded-md border bg-muted/30 px-3 py-2 text-sm"
+              data-testid={`asset-assignment-history-row-${entry.id}`}
+            >
+              <div className="text-xs text-muted-foreground">
+                {formatHistoryDate(entry.changedAt)}
+                {entry.changedByName ? ` • by ${entry.changedByName}` : ""}
+              </div>
+              <div>{summarizeAssignmentChange(entry)}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

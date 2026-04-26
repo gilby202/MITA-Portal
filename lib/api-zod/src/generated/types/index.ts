@@ -11,6 +11,7 @@ export * from "./announcement";
 export * from "./announcementInput";
 export * from "./announcementUpdateInput";
 export * from "./asset";
+export * from "./assetAssignmentHistory";
 export * from "./assetInput";
 export * from "./autoClockOutInput";
 export * from "./billingStatus";

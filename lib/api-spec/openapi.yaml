@@ -951,6 +951,22 @@ paths:
       responses:
         "204":
           description: Deleted
+  /assets/{id}/assignment-history:
+    get:
+      operationId: listAssetAssignmentHistory
+      tags: [portal]
+      summary: Asset assignment history (newest first)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Assignment changes for the asset
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssetAssignmentHistory"
   /notifications:
     get:
       operationId: listNotifications
@@ -2444,6 +2460,23 @@ components:
         location: { type: string }
         notes: { type: string }
       required: [assetTag, category, serialNumber, status, location]
+    AssetAssignmentHistory:
+      type: object
+      properties:
+        id: { type: string }
+        assetId: { type: string }
+        prevUserId: { type: string, nullable: true }
+        prevUserName: { type: string, nullable: true }
+        prevClientId: { type: string, nullable: true }
+        prevClientName: { type: string, nullable: true }
+        newUserId: { type: string, nullable: true }
+        newUserName: { type: string, nullable: true }
+        newClientId: { type: string, nullable: true }
+        newClientName: { type: string, nullable: true }
+        changedById: { type: string }
+        changedByName: { type: string, nullable: true }
+        changedAt: { type: string }
+      required: [id, assetId, changedById, changedAt]
     NotificationCategory:
       type: string
       enum:

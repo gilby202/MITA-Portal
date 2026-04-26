@@ -1927,6 +1927,32 @@ export const DeleteAssetParams = zod.object({
 });
 
 /**
+ * @summary Asset assignment history (newest first)
+ */
+export const ListAssetAssignmentHistoryParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListAssetAssignmentHistoryResponseItem = zod.object({
+  id: zod.string(),
+  assetId: zod.string(),
+  prevUserId: zod.string().nullish(),
+  prevUserName: zod.string().nullish(),
+  prevClientId: zod.string().nullish(),
+  prevClientName: zod.string().nullish(),
+  newUserId: zod.string().nullish(),
+  newUserName: zod.string().nullish(),
+  newClientId: zod.string().nullish(),
+  newClientName: zod.string().nullish(),
+  changedById: zod.string(),
+  changedByName: zod.string().nullish(),
+  changedAt: zod.string(),
+});
+export const ListAssetAssignmentHistoryResponse = zod.array(
+  ListAssetAssignmentHistoryResponseItem,
+);
+
+/**
  * @summary Notification center
  */
 export const ListNotificationsResponseItem = zod.object({

@@ -741,6 +741,19 @@ async function seed() {
     )
   `);
   await pool.query("create index if not exists sop_revisions_sop_idx on sop_revisions (sop_id, edited_at desc)");
+  await pool.query(`
+    create table if not exists asset_assignment_history (
+      id text primary key,
+      asset_id text not null,
+      prev_user_id text,
+      prev_client_id text,
+      new_user_id text,
+      new_client_id text,
+      changed_by text not null,
+      changed_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists asset_assignment_history_asset_idx on asset_assignment_history (asset_id, changed_at desc)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
   // Seed default checklist templates idempotently so this works even when portal_users already exists.
@@ -3152,7 +3165,51 @@ function assetRow(row: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+function assetAssignmentHistoryRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    assetId: row.asset_id,
+    prevUserId: (row.prev_user_id as string | null) ?? null,
+    prevUserName: (row.prev_user_name as string | null) ?? null,
+    prevClientId: (row.prev_client_id as string | null) ?? null,
+    prevClientName: (row.prev_client_name as string | null) ?? null,
+    newUserId: (row.new_user_id as string | null) ?? null,
+    newUserName: (row.new_user_name as string | null) ?? null,
+    newClientId: (row.new_client_id as string | null) ?? null,
+    newClientName: (row.new_client_name as string | null) ?? null,
+    changedById: row.changed_by,
+    changedByName: (row.changed_by_name as string | null) ?? null,
+    changedAt: iso(row.changed_at as Date | string | null | undefined),
+  };
+}
+
 const ASSET_SELECT = "select a.*, u.name as assigned_user_name, c.business_name as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id";
+
+/**
+ * Notify a teammate that an asset was just assigned to them. Skips when the
+ * actor assigned an asset to themselves (no value in pinging your own action)
+ * and when there's no new assignee. Reuses the existing notifications
+ * pipeline so per-user `asset.assigned` preferences and quiet hours are
+ * respected automatically.
+ */
+async function notifyAssetAssignment(opts: {
+  assetId: string;
+  assetTag: string;
+  newUserId: string | null;
+  actorId: string;
+  actorName: string;
+}): Promise<void> {
+  if (!opts.newUserId || opts.newUserId === opts.actorId) return;
+  await createNotification({
+    recipients: { userId: opts.newUserId },
+    category: "asset.assigned",
+    title: `${opts.actorName} assigned ${opts.assetTag} to you`,
+    body: `Asset ${opts.assetTag} is now assigned to you.`,
+    type: "asset",
+    entityType: "asset",
+    entityId: opts.assetId,
+  });
+}
 
 router.get("/assets", async (_req, res) => {
   const result = await pool.query(`${ASSET_SELECT} order by a.asset_tag`);
@@ -3162,8 +3219,31 @@ router.get("/assets", async (_req, res) => {
 router.post("/assets", requirePermissionDb("assets", "add"), async (req: AuthedRequest, res) => {
   const body = api.CreateAssetBody.parse(req.body);
   const assetId = id("asset");
-  await pool.query("insert into assets (id,asset_tag,category,assigned_user_id,assigned_client_id,serial_number,purchase_date,warranty_date,status,location,notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [assetId, body.assetTag, body.category, body.assignedUserId ?? null, body.assignedClientId ?? null, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? ""]);
-  await audit(req.portalUser!.id, "asset_create", "asset", assetId, `${req.portalUser!.name} created asset ${body.assetTag}`);
+  const actor = req.portalUser!;
+  const newUserId = body.assignedUserId ?? null;
+  const newClientId = body.assignedClientId ?? null;
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      "insert into assets (id,asset_tag,category,assigned_user_id,assigned_client_id,serial_number,purchase_date,warranty_date,status,location,notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [assetId, body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? ""],
+    );
+    if (newUserId !== null || newClientId !== null) {
+      await client.query(
+        "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,null,null,$3,$4,$5)",
+        [id("aah"), assetId, newUserId, newClientId, actor.id],
+      );
+    }
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
+  await audit(actor.id, "asset_create", "asset", assetId, `${actor.name} created asset ${body.assetTag}`);
+  await notifyAssetAssignment({ assetId, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
   const fresh = await pool.query(`${ASSET_SELECT} where a.id = $1`, [assetId]);
   res.status(201).json(api.ListAssetsResponseItem.parse(assetRow(fresh.rows[0])));
 });
@@ -3175,16 +3255,71 @@ router.get("/assets/:id", async (req: AuthedRequest, res) => {
   res.json(api.GetAssetResponse.parse(assetRow(result.rows[0])));
 });
 
+router.get("/assets/:id/assignment-history", async (req: AuthedRequest, res) => {
+  const params = api.ListAssetAssignmentHistoryParams.parse(req.params);
+  const exists = await pool.query("select 1 from assets where id = $1", [params.id]);
+  if (!exists.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
+  const result = await pool.query(
+    `select h.*,
+       pu.name as prev_user_name,
+       nu.name as new_user_name,
+       pc.business_name as prev_client_name,
+       nc.business_name as new_client_name,
+       cb.name as changed_by_name
+     from asset_assignment_history h
+     left join portal_users pu on pu.id = h.prev_user_id
+     left join portal_users nu on nu.id = h.new_user_id
+     left join clients pc on pc.id = h.prev_client_id
+     left join clients nc on nc.id = h.new_client_id
+     left join portal_users cb on cb.id = h.changed_by
+     where h.asset_id = $1
+     order by h.changed_at desc, h.id desc`,
+    [params.id],
+  );
+  res.json(api.ListAssetAssignmentHistoryResponse.parse(result.rows.map(assetAssignmentHistoryRow)));
+});
+
 router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: AuthedRequest, res) => {
   const params = api.UpdateAssetParams.parse(req.params);
   const body = api.UpdateAssetBody.parse(req.body);
-  const existing = await pool.query("select id, asset_tag from assets where id = $1", [params.id]);
-  if (!existing.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
-  await pool.query(
-    "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
-    [body.assetTag, body.category, body.assignedUserId ?? null, body.assignedClientId ?? null, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? "", params.id],
+  const existing = await pool.query(
+    "select id, asset_tag, assigned_user_id, assigned_client_id from assets where id = $1",
+    [params.id],
   );
-  await audit(req.portalUser!.id, "asset_update", "asset", params.id, `${req.portalUser!.name} updated asset ${body.assetTag}`);
+  if (!existing.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
+  const actor = req.portalUser!;
+  const prevUserId: string | null = existing.rows[0].assigned_user_id ?? null;
+  const prevClientId: string | null = existing.rows[0].assigned_client_id ?? null;
+  const newUserId = body.assignedUserId ?? null;
+  const newClientId = body.assignedClientId ?? null;
+  const assignmentChanged = prevUserId !== newUserId || prevClientId !== newClientId;
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
+      [body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? "", params.id],
+    );
+    if (assignmentChanged) {
+      await client.query(
+        "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,$3,$4,$5,$6,$7)",
+        [id("aah"), params.id, prevUserId, prevClientId, newUserId, newClientId, actor.id],
+      );
+    }
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
+  await audit(actor.id, "asset_update", "asset", params.id, `${actor.name} updated asset ${body.assetTag}`);
+  // Only ping the assignee when the user actually changed to a non-null id —
+  // a no-op patch (same user) shouldn't re-spam them, and reassignments
+  // away from a user shouldn't ping anyone.
+  if (assignmentChanged && newUserId !== null && newUserId !== prevUserId) {
+    await notifyAssetAssignment({ assetId: params.id, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
+  }
   const fresh = await pool.query(`${ASSET_SELECT} where a.id = $1`, [params.id]);
   res.json(api.UpdateAssetResponse.parse(assetRow(fresh.rows[0])));
 });
