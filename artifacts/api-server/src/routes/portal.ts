@@ -851,10 +851,6 @@ async function seed() {
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
   await pool.query("alter table checklist_items add column if not exists task_id text");
   await pool.query("create index if not exists checklist_items_task_idx on checklist_items (task_id)");
-  // Partial unique index makes the (checklist, task) dedupe race-safe so two
-  // concurrent "add to checklist" requests can't double-insert the same task.
-  // Partial (where task_id is not null) so the templated checklist items
-  // (which always have task_id = null) remain unaffected.
   await pool.query("create unique index if not exists checklist_items_checklist_task_uniq on checklist_items (checklist_id, task_id) where task_id is not null");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
   await pool.query(`
@@ -1359,9 +1355,6 @@ async function addTaskToTodayChecklist(
     [checklistId],
   );
   const itemId = id("cli");
-  // ON CONFLICT covers the race where two concurrent requests both pass the
-  // pre-check above and try to insert the same (checklist, task). The partial
-  // unique index `checklist_items_checklist_task_uniq` is the conflict target.
   const inserted = await pool.query<{ id: string }>(
     "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order, task_id) values ($1,$2,$3,false,'',$4,$5) on conflict (checklist_id, task_id) where task_id is not null do nothing returning id",
     [itemId, checklistId, label, nextSort.rows[0].next as number, taskId],
@@ -1369,8 +1362,6 @@ async function addTaskToTodayChecklist(
   if (inserted.rows[0]) {
     return { checklistId, itemId: inserted.rows[0].id, created: true };
   }
-  // Lost the race — another request inserted it first. Fetch and report
-  // back as already-present so the caller still treats it as success.
   const winner = await pool.query<{ id: string }>(
     "select id from checklist_items where checklist_id = $1 and task_id = $2",
     [checklistId, taskId],
@@ -3029,11 +3020,6 @@ router.post("/tasks/:id/checklist", async (req: AuthedRequest, res) => {
   if (added.created) {
     await audit(req.portalUser!.id, "checklist_task_add", "checklist", added.checklistId, `${req.portalUser!.name} added task "${cur.title}" to today's checklist`);
   }
-  // 204 keeps the response shape simple and avoids the orval naming collision
-  // between the auto-generated zod schema and the auto-generated TS interface
-  // when both end in `Response`. The frontend only needs success vs failure
-  // here; if we ever want to surface "alreadyOnChecklist" in the UI we can
-  // promote this back to a JSON response with a non-conflicting schema name.
   res.status(204).end();
 });
 

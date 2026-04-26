@@ -231,9 +231,6 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
           priority: form.priority,
           status: form.status,
           notes: form.notes,
-          // Only forward the flag when it actually means something. Sending
-          // `false` is harmless but leaving it out keeps payloads tidy and
-          // matches the rest of the form's optional fields.
           ...(form.addToDailyChecklist && assignedToId
             ? { addToDailyChecklist: true }
             : {}),
@@ -378,13 +375,6 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             <Textarea value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Any context for this task..." rows={3} disabled={disabled} />
           </div>
 
-          {/*
-            Daily checklist option. Only meaningful for tasks assigned to a
-            specific user — role/unassigned tasks have no single inbox to drop
-            the item into. In edit mode this becomes a one-shot button so a
-            manager can push an existing task to the assignee's checklist
-            without re-saving the whole task.
-          */}
           {canEdit && form.assignType === "employee" && form.assignedToId && (
             isEdit && task ? (
               <div className="rounded-md border border-dashed border-gray-300 dark:border-gray-700 p-3 flex items-center justify-between gap-3">
