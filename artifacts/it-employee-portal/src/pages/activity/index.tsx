@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useListActivity, useGetSession } from "@workspace/api-client-react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { listActivity, useGetSession } from "@workspace/api-client-react";
 import type { ActivityItem } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -176,7 +177,26 @@ export default function Activity() {
   const role = session?.user.role ?? "";
   const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
 
-  const { data: activity, isLoading, isError, error, refetch } = useListActivity();
+  const PAGE_SIZE = 120;
+  const {
+    data: activity,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    queryKey: ["/api/activity", { limit: PAGE_SIZE }],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      listActivity({ limit: PAGE_SIZE, ...(pageParam ? { before: pageParam } : {}) }, { signal }),
+    // We're at the end when the API returns fewer rows than we asked for. The
+    // cursor is the createdAt of the oldest event in the page we just received.
+    getNextPageParam: (lastPage) =>
+      lastPage.length < PAGE_SIZE ? undefined : lastPage[lastPage.length - 1]?.createdAt,
+  });
 
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState<string[]>([]);
@@ -186,7 +206,10 @@ export default function Activity() {
   const [customFrom, setCustomFrom] = useState<string>("");
   const [customTo, setCustomTo] = useState<string>("");
 
-  const items: ActivityItem[] = activity ?? [];
+  const items: ActivityItem[] = useMemo(
+    () => activity?.pages.flat() ?? [],
+    [activity],
+  );
 
   const actionOptions = useMemo(() => Array.from(new Set(items.map(i => i.action))).sort(), [items]);
   const entityOptions = useMemo(() => Array.from(new Set(items.map(i => i.entityType).filter(Boolean))).sort(), [items]);
@@ -516,6 +539,24 @@ export default function Activity() {
                 </Card>
               </div>
             ))}
+            <div className="flex flex-col items-center gap-2 pt-2">
+              {hasNextPage ? (
+                <Button
+                  variant="outline"
+                  onClick={() => fetchNextPage()}
+                  disabled={isFetchingNextPage}
+                  data-testid="activity-load-more"
+                >
+                  {isFetchingNextPage ? "Loading…" : "Load older events"}
+                </Button>
+              ) : (
+                items.length > 0 && (
+                  <p className="text-xs text-gray-400" data-testid="activity-end-of-history">
+                    You've reached the end of the activity log.
+                  </p>
+                )
+              )}
+            </div>
           </div>
         </TooltipProvider>
       )}

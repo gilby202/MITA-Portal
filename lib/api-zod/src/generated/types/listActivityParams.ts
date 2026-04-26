@@ -10,4 +10,14 @@ export type ListActivityParams = {
   employeeId?: string;
   from?: string;
   to?: string;
+  /**
+   * ISO timestamp cursor; only events strictly older than this are returned. Pass the createdAt of the oldest item from the previous page.
+   */
+  before?: string;
+  /**
+   * Maximum number of events to return in this batch. Defaults to 120, max 500.
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
 };

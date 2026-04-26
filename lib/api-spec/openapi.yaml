@@ -1204,6 +1204,18 @@ paths:
           in: query
           schema:
             type: string
+        - name: before
+          in: query
+          description: ISO timestamp cursor; only events strictly older than this are returned. Pass the createdAt of the oldest item from the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Maximum number of events to return in this batch. Defaults to 120, max 500.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
       responses:
         "200":
           description: Activity log

@@ -2380,10 +2380,26 @@ export const UpdateChecklistItemResponse = zod.object({
 /**
  * @summary Employee activity log
  */
+export const listActivityQueryLimitMax = 500;
+
 export const ListActivityQueryParams = zod.object({
   employeeId: zod.coerce.string().optional(),
   from: zod.coerce.string().optional(),
   to: zod.coerce.string().optional(),
+  before: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      "ISO timestamp cursor; only events strictly older than this are returned. Pass the createdAt of the oldest item from the previous page.",
+    ),
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listActivityQueryLimitMax)
+    .optional()
+    .describe(
+      "Maximum number of events to return in this batch. Defaults to 120, max 500.",
+    ),
 });
 
 export const ListActivityResponseItem = zod.object({
