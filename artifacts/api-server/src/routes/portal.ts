@@ -3764,6 +3764,23 @@ router.get("/users/:userId/preview", async (req: AuthedRequest, res) => {
   });
 });
 
+router.get("/profile/audit/global", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+  if (!isAdminish) { res.status(403).json({ message: "Audit log requires admin or manager role" }); return; }
+  const r = await pool.query(
+    `select pal.id, pal.actor_id as "actorId", pu.name as "actorName", pal.actor_role as "actorRole",
+            pal.target_user_id as "targetUserId", pal.scope, pal.field, pal.old_value as "oldValue",
+            pal.new_value as "newValue", pal.summary, pal.created_at as "createdAt"
+     from profile_audit_log pal
+     left join portal_users pu on pu.id = pal.actor_id
+     where pal.scope = 'global'
+     order by pal.created_at desc
+     limit 200`,
+  );
+  res.json(r.rows.map((row) => ({ ...row, createdAt: iso(row.createdAt) })));
+});
+
 router.get("/users/:userId/profile/audit", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
   const userId = String(req.params.userId);

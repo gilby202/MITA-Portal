@@ -334,10 +334,10 @@ function PerUserOverrideCard() {
 
 function GlobalAuditCard() {
   const { data: globalAudit } = useQuery<ProfileAuditEntry[]>({
-    queryKey: ["/api/profile-audit/global"],
+    queryKey: ["/api/profile/audit/global"],
     queryFn: async () => {
       try {
-        return await customFetch<ProfileAuditEntry[]>("/api/users/__global__/profile/audit");
+        return await customFetch<ProfileAuditEntry[]>("/api/profile/audit/global");
       } catch {
         return [];
       }

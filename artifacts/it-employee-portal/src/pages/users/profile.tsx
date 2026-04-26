@@ -680,7 +680,7 @@ export default function PublicProfilePage() {
           {mode === "internal" && canSeeInternal && (
             <InternalWorkloadCard profile={profile} />
           )}
-          {isAdminish && <AuditCard userId={userId} />}
+          {mode === "internal" && canSeeInternal && <AuditCard userId={userId} />}
         </div>
         <div className="space-y-4">
           <ContactCard profile={profile} />
