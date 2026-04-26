@@ -2120,9 +2120,10 @@ router.post("/contacts/export-log", requirePermission("export"), async (req: Aut
 
 // Combined contacts listing: every client's primary contact (synthesised
 // from the client row itself) plus every entry in `client_contacts`.
-// Gated behind `manage_clients` so non-managers cannot harvest the entire
-// contact book.
-router.get("/contacts", requirePermission("manage_clients"), async (_req, res) => {
+// Gated behind `export` so the same roles that can run the Contacts CSV
+// export (super_admin, admin, manager) can pull the listing — and no
+// other roles can harvest the full contact book.
+router.get("/contacts", requirePermission("export"), async (_req, res) => {
   // Spec requires ALL contacts across ALL clients (including archived) — do
   // not filter by client status here.
   const clientsResult = await pool.query(
