@@ -31,13 +31,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Clock, Pencil, Search, Trash2, Users } from "lucide-react";
+import { AlertCircle, ChevronDown, Clock, Filter, Pencil, Search, Trash2, Users } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function ymd(d: Date): string {
   const y = d.getFullYear();
@@ -72,14 +68,11 @@ function formatDayHeader(ymdStr: string): string {
   let prefix = "";
   if (ymdStr === today) prefix = "Today · ";
   else if (ymdStr === yesterday) prefix = "Yesterday · ";
-  return (
-    prefix +
-    date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })
-  );
+  return prefix + date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
 }
 
-function durationSince(d: Date, now: number): string {
-  const ms = Math.max(0, now - d.getTime());
+function durationSince(d: Date, nowMs: number): string {
+  const ms = Math.max(0, nowMs - d.getTime());
   const totalMin = Math.floor(ms / 60_000);
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
@@ -109,7 +102,6 @@ function presetRange(p: Preset, current: { from: string; to: string }): { from: 
     case "today":
       return { from: ymd(today), to: ymd(today) };
     case "this_week": {
-      // Week starts Monday.
       const day = today.getDay();
       const diff = day === 0 ? 6 : day - 1;
       const monday = new Date(today);
@@ -139,7 +131,7 @@ function presetRange(p: Preset, current: { from: string; to: string }): { from: 
   }
 }
 
-type StatusChip = "all" | "edited" | "auto_clock_out" | "missed" | "in_progress";
+type StatusChip = "all" | "in_progress" | "edited" | "auto_clock_out" | "missed";
 
 const STATUS_CHIPS: { value: StatusChip; label: string }[] = [
   { value: "all", label: "All" },
@@ -149,8 +141,8 @@ const STATUS_CHIPS: { value: StatusChip; label: string }[] = [
   { value: "missed", label: "Missed clock-out" },
 ];
 
-// "Missed clock-out" matches the backend definition: an entry that is still
-// open (no clockOutAt) AND was clocked in more than 24h ago.
+// Missed = open (no clock-out) AND clocked in over 24h ago. Matches backend
+// `status=missed` semantics so the chip count and any server-side filter agree.
 function isMissed(e: TimeEntry, nowMs: number): boolean {
   if (e.clockOutAt) return false;
   return nowMs - new Date(e.clockInAt).getTime() > 86_400_000;
@@ -172,16 +164,8 @@ function entryMatchesStatus(e: TimeEntry, chip: StatusChip, nowMs: number): bool
 }
 
 function isFlagged(e: TimeEntry, nowMs: number): boolean {
-  return (
-    e.edited === true ||
-    e.entryType === "auto_clock_out" ||
-    isMissed(e, nowMs)
-  );
+  return e.edited === true || e.entryType === "auto_clock_out" || isMissed(e, nowMs);
 }
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 export function AdminTimesheetsCard() {
   const { data: users } = useListUsers();
@@ -192,19 +176,17 @@ export function AdminTimesheetsCard() {
   const [from, setFrom] = useState<string>(initialRange.from);
   const [to, setTo] = useState<string>(initialRange.to);
   const [statusChip, setStatusChip] = useState<StatusChip>("all");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  // Tick once a minute so "clocked in for X" stays fresh.
+  // Tick once a minute so elapsed durations and the live-window day key stay fresh.
   const [now, setNow] = useState<number>(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, []);
 
-  // Translate the chip selection into a backend `status` filter. "All" and
-  // "In progress" don't have a backend equivalent, so they pass through as
-  // undefined and are applied client-side instead.
   const backendStatus = useMemo<"edited" | "auto_clock_out" | "missed" | undefined>(() => {
     if (statusChip === "edited") return "edited";
     if (statusChip === "auto_clock_out") return "auto_clock_out";
@@ -212,9 +194,6 @@ export function AdminTimesheetsCard() {
     return undefined;
   }, [statusChip]);
 
-  // Main (list) query: scoped to the manager's filters AND the chip's
-  // backend-supported status, so the server does the heavy filtering for
-  // edited/auto/missed.
   const {
     data: rows,
     isLoading,
@@ -227,19 +206,16 @@ export function AdminTimesheetsCard() {
     status: backendStatus,
   });
 
-  // Period query (no status filter) — feeds the summary tiles AND the chip
-  // counts, so toggling chips never moves the count badges or tile values.
+  // Same period scope as the list, but no status filter — feeds the summary
+  // tiles and chip counts so they don't change when the chip toggles.
   const { data: periodRows } = useListAdminTimesheets({
     userId: userId === "all" ? undefined : userId,
     from: from || undefined,
     to: to || undefined,
   });
 
-  // Live-clocked-in query: a wider window (last 7 days through today) so
-  // overnight shifts and any unusually long open entries are still visible.
-  // No userId/status filters — the manager always sees the whole team's live
-  // status. `now` recomputes the window key at midnight; refetchInterval
-  // keeps membership fresh.
+  // Live panel: rolling 7-day window so overnight/multi-day open entries are
+  // visible. No userId filter — managers always see the whole team's status.
   const liveWindow = useMemo(() => {
     const today = startOfDay(new Date(now));
     const start = new Date(today);
@@ -253,7 +229,6 @@ export function AdminTimesheetsCard() {
 
   const liveClockedIn = useMemo(() => {
     if (!liveRows) return [];
-    // Pick most recent open entry per user.
     const byUser = new Map<string, TimeEntry>();
     for (const e of liveRows) {
       if (e.clockOutAt) continue;
@@ -265,9 +240,8 @@ export function AdminTimesheetsCard() {
     return Array.from(byUser.values()).sort((a, b) => a.userName.localeCompare(b.userName));
   }, [liveRows]);
 
-  // Apply employee-name search client-side, plus the "In progress" chip
-  // (which has no backend equivalent). Other chip values are already filtered
-  // server-side via `backendStatus`.
+  // Apply name search and the in-progress chip client-side. Other chip values
+  // are already filtered server-side via backendStatus.
   const filtered = useMemo(() => {
     if (!rows) return [];
     const search = nameSearch.trim().toLowerCase();
@@ -278,9 +252,6 @@ export function AdminTimesheetsCard() {
     });
   }, [rows, nameSearch, statusChip]);
 
-  // The period query (no status filter) is the single source of truth for
-  // everything that should describe "what's in this period" — summary tiles
-  // and chip counts. The visible LIST uses the status-filtered query above.
   const periodScoped = useMemo(() => {
     if (!periodRows) return [];
     const search = nameSearch.trim().toLowerCase();
@@ -290,33 +261,25 @@ export function AdminTimesheetsCard() {
   const summary = useMemo(() => {
     const total = periodScoped.reduce((acc, e) => acc + (e.totalHours ?? 0), 0);
     const empSet = new Set(periodScoped.map((e) => e.userId));
-    // Count UNIQUE flagged entries so edited+auto+missed overlap doesn't
-    // double-count the total.
-    const flagged = periodScoped.filter((e) => isFlagged(e, now)).length;
     return {
       totalHours: total,
       employees: empSet.size,
       avgPerEmployee: empSet.size ? total / empSet.size : 0,
-      flagged,
+      flagged: periodScoped.filter((e) => isFlagged(e, now)).length,
       flaggedEdited: periodScoped.filter((e) => e.edited === true).length,
       flaggedAuto: periodScoped.filter((e) => e.entryType === "auto_clock_out").length,
       flaggedMissed: periodScoped.filter((e) => isMissed(e, now)).length,
     };
   }, [periodScoped, now]);
 
-  // Counts shown next to each chip; computed from the same period source so
-  // they don't change when the user toggles a chip.
-  const chipCounts = useMemo<Record<StatusChip, number>>(() => {
-    return {
-      all: periodScoped.length,
-      in_progress: periodScoped.filter((e) => entryMatchesStatus(e, "in_progress", now)).length,
-      edited: periodScoped.filter((e) => entryMatchesStatus(e, "edited", now)).length,
-      auto_clock_out: periodScoped.filter((e) => entryMatchesStatus(e, "auto_clock_out", now)).length,
-      missed: periodScoped.filter((e) => entryMatchesStatus(e, "missed", now)).length,
-    };
-  }, [periodScoped, now]);
+  const chipCounts = useMemo<Record<StatusChip, number>>(() => ({
+    all: periodScoped.length,
+    in_progress: periodScoped.filter((e) => entryMatchesStatus(e, "in_progress", now)).length,
+    edited: periodScoped.filter((e) => entryMatchesStatus(e, "edited", now)).length,
+    auto_clock_out: periodScoped.filter((e) => entryMatchesStatus(e, "auto_clock_out", now)).length,
+    missed: periodScoped.filter((e) => entryMatchesStatus(e, "missed", now)).length,
+  }), [periodScoped, now]);
 
-  // Group filtered rows by day (newest first), employee within day.
   const grouped = useMemo(() => {
     const map = new Map<string, TimeEntry[]>();
     for (const e of filtered) {
@@ -341,10 +304,6 @@ export function AdminTimesheetsCard() {
     () => filtered.reduce((acc, e) => acc + (e.totalHours ?? 0), 0),
     [filtered],
   );
-
-  // ---------------------------------------------------------------------------
-  // Mutations
-  // ---------------------------------------------------------------------------
 
   const editEntry = useEditTimeEntry();
   const deleteEntry = useDeleteTimeEntry();
@@ -392,12 +351,7 @@ export function AdminTimesheetsCard() {
   const handleDelete = async (e: TimeEntry) => {
     const inProgress = !e.clockOutAt;
     const range = `${fmtDateTime(e.clockInAt)} → ${e.clockOutAt ? fmtDateTime(e.clockOutAt) : "in progress"}`;
-    if (
-      !confirm(
-        `Delete this time entry for ${e.userName}?\n\n${range}${inProgress ? "\n\n⚠ This entry is still in progress and the user is currently clocked in." : ""}\n\nThis cannot be undone.`,
-      )
-    )
-      return;
+    if (!confirm(`Delete this time entry for ${e.userName}?\n\n${range}${inProgress ? "\n\n⚠ This entry is still in progress and the user is currently clocked in." : ""}\n\nThis cannot be undone.`)) return;
     const why = prompt("Reason for deleting (required, will be logged):");
     if (!why || !why.trim()) {
       if (why !== null) toast({ title: "Reason required", variant: "destructive" });
@@ -411,10 +365,6 @@ export function AdminTimesheetsCard() {
       toast({ title: "Could not delete entry", variant: "destructive" });
     }
   };
-
-  // ---------------------------------------------------------------------------
-  // Filter handlers
-  // ---------------------------------------------------------------------------
 
   const applyPreset = (p: Preset) => {
     setPreset(p);
@@ -438,30 +388,25 @@ export function AdminTimesheetsCard() {
     statusChip !== "all" ||
     preset !== "this_week";
 
-  // ---------------------------------------------------------------------------
-  // Render
-  // ---------------------------------------------------------------------------
+  // Count of non-default filters, surfaced as a badge on the mobile toggle.
+  const activeFilterCount =
+    (userId !== "all" ? 1 : 0) +
+    (nameSearch.trim() !== "" ? 1 : 0) +
+    (statusChip !== "all" ? 1 : 0) +
+    (preset !== "this_week" ? 1 : 0);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Time & Attendance</CardTitle>
         <CardDescription>
-          See who's on the clock right now, scan the period at a glance, and edit or delete
-          entries — every change is logged.
+          See who's on the clock right now, scan the period at a glance, and edit or delete entries — every change is logged.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
-        {/* --- Currently clocked in --------------------------------------- */}
-        <section
-          aria-labelledby="live-clocked-in-heading"
-          data-testid="section-currently-clocked-in"
-        >
+        <section aria-labelledby="live-clocked-in-heading" data-testid="section-currently-clocked-in">
           <div className="flex items-center justify-between mb-2">
-            <h3
-              id="live-clocked-in-heading"
-              className="text-sm font-semibold flex items-center gap-2"
-            >
+            <h3 id="live-clocked-in-heading" className="text-sm font-semibold flex items-center gap-2">
               <span className="inline-flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               Currently clocked in
             </h3>
@@ -494,11 +439,7 @@ export function AdminTimesheetsCard() {
           )}
         </section>
 
-        {/* --- Summary tiles ---------------------------------------------- */}
-        <section aria-labelledby="summary-heading" data-testid="section-summary">
-          <h3 id="summary-heading" className="sr-only">
-            Period summary
-          </h3>
+        <section data-testid="section-summary">
           <div className="grid gap-2 grid-cols-2 lg:grid-cols-4">
             <SummaryTile
               icon={<Clock className="h-4 w-4" />}
@@ -532,123 +473,152 @@ export function AdminTimesheetsCard() {
           </div>
         </section>
 
-        {/* --- Date presets ----------------------------------------------- */}
-        <section aria-labelledby="period-heading" className="space-y-2">
-          <h3 id="period-heading" className="text-sm font-semibold">
-            Period
-          </h3>
-          <div className="flex flex-wrap gap-1.5" data-testid="preset-row">
-            {PRESET_OPTIONS.map((opt) => (
-              <Button
-                key={opt.value}
-                size="sm"
-                variant={preset === opt.value ? "default" : "outline"}
-                onClick={() => applyPreset(opt.value)}
-                data-testid={`preset-${opt.value}`}
-              >
-                {opt.label}
-              </Button>
-            ))}
-          </div>
-          {preset === "custom" && (
+        {/* Mobile-only: collapse the filter sections behind a single toggle. */}
+        <div className="md:hidden">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+            className="w-full justify-between"
+            data-testid="button-toggle-mobile-filters"
+            aria-expanded={mobileFiltersOpen}
+          >
+            <span className="flex items-center gap-2">
+              <Filter className="h-4 w-4" />
+              Filters
+              {activeFilterCount > 0 && (
+                <Badge variant="secondary" className="ml-1 tabular-nums">
+                  {activeFilterCount}
+                </Badge>
+              )}
+            </span>
+            <ChevronDown
+              className={cn("h-4 w-4 transition-transform", mobileFiltersOpen && "rotate-180")}
+            />
+          </Button>
+        </div>
+
+        <div
+          className={cn("space-y-4", mobileFiltersOpen ? "block" : "hidden", "md:block")}
+          data-testid="filters-panel"
+        >
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">Period</h3>
+            <div className="flex flex-wrap gap-1.5" data-testid="preset-row">
+              {PRESET_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  size="sm"
+                  variant={preset === opt.value ? "default" : "outline"}
+                  onClick={() => applyPreset(opt.value)}
+                  data-testid={`preset-${opt.value}`}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
+            {/* Always rendered so legacy data-testids stay reachable. Editing
+                either input switches the active preset to Custom. */}
             <div className="grid gap-3 sm:grid-cols-2 max-w-md">
               <div>
-                <Label>From</Label>
+                <Label className="text-xs text-muted-foreground">From</Label>
                 <Input
                   type="date"
                   value={from}
-                  onChange={(e) => setFrom(e.target.value)}
+                  onChange={(e) => {
+                    setFrom(e.target.value);
+                    setPreset("custom");
+                  }}
                   data-testid="input-from"
                 />
               </div>
               <div>
-                <Label>To</Label>
+                <Label className="text-xs text-muted-foreground">To</Label>
                 <Input
                   type="date"
                   value={to}
-                  onChange={(e) => setTo(e.target.value)}
+                  onChange={(e) => {
+                    setTo(e.target.value);
+                    setPreset("custom");
+                  }}
                   data-testid="input-to"
                 />
               </div>
             </div>
-          )}
-        </section>
+          </section>
 
-        {/* --- Employee filter + name search ------------------------------ */}
-        <section className="grid gap-3 md:grid-cols-2">
-          <div>
-            <Label>Employee</Label>
-            <Select value={userId} onValueChange={setUserId}>
-              <SelectTrigger data-testid="select-user">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All employees</SelectItem>
-                {users?.map((u) => (
-                  <SelectItem key={u.id} value={u.id}>
-                    {u.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <Label>Search by name</Label>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
-              <Input
-                value={nameSearch}
-                onChange={(e) => setNameSearch(e.target.value)}
-                placeholder="Filter by employee name…"
-                className="pl-8"
-                data-testid="input-name-search"
-              />
+          <section className="grid gap-3 md:grid-cols-2">
+            <div>
+              <Label>Employee</Label>
+              <Select value={userId} onValueChange={setUserId}>
+                <SelectTrigger data-testid="select-user">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All employees</SelectItem>
+                  {users?.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
-          </div>
-        </section>
+            <div>
+              <Label>Search by name</Label>
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground pointer-events-none" />
+                <Input
+                  value={nameSearch}
+                  onChange={(e) => setNameSearch(e.target.value)}
+                  placeholder="Filter by employee name…"
+                  className="pl-8"
+                  data-testid="input-name-search"
+                />
+              </div>
+            </div>
+          </section>
 
-        {/* --- Status chips ----------------------------------------------- */}
-        <section aria-label="Status filter">
-          {/* The wrapper carries the legacy `select-status` test ID so test
-              suites can still target the status filter group, even though the
-              dropdown was replaced by chips. */}
-          <div
-            role="group"
-            aria-label="Filter entries by status"
-            className="flex flex-wrap gap-1.5"
-            data-testid="select-status"
-          >
-            {STATUS_CHIPS.map((chip) => {
-              const active = statusChip === chip.value;
-              const count = chipCounts[chip.value];
-              return (
-                <Button
-                  key={chip.value}
-                  size="sm"
-                  variant={active ? "default" : "outline"}
-                  onClick={() => setStatusChip(chip.value)}
-                  data-testid={`chip-status-${chip.value}`}
-                  className="gap-2"
-                >
-                  <span>{chip.label}</span>
-                  <span
-                    className={cn(
-                      "tabular-nums text-[11px] rounded px-1 min-w-[1.25rem] text-center",
-                      active
-                        ? "bg-primary-foreground/20 text-primary-foreground"
-                        : "bg-muted text-muted-foreground",
-                    )}
-                    data-testid={`chip-status-${chip.value}-count`}
+          <section aria-label="Status filter">
+            {/* Wrapper retains the legacy `select-status` test id even though
+                the dropdown is now a chip group. */}
+            <div
+              role="group"
+              aria-label="Filter entries by status"
+              className="flex flex-wrap gap-1.5"
+              data-testid="select-status"
+            >
+              {STATUS_CHIPS.map((chip) => {
+                const active = statusChip === chip.value;
+                const count = chipCounts[chip.value];
+                return (
+                  <Button
+                    key={chip.value}
+                    size="sm"
+                    variant={active ? "default" : "outline"}
+                    onClick={() => setStatusChip(chip.value)}
+                    data-testid={`chip-status-${chip.value}`}
+                    className="gap-2"
                   >
-                    {count}
-                  </span>
-                </Button>
-              );
-            })}
-          </div>
-        </section>
+                    <span>{chip.label}</span>
+                    <span
+                      className={cn(
+                        "tabular-nums text-[11px] rounded px-1 min-w-[1.25rem] text-center",
+                        active
+                          ? "bg-primary-foreground/20 text-primary-foreground"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                      data-testid={`chip-status-${chip.value}-count`}
+                    >
+                      {count}
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
 
-        {/* --- Entry list ------------------------------------------------- */}
         <section aria-label="Entries">
           {isLoading && (
             <div className="border rounded-md p-6 text-sm text-muted-foreground text-center">
@@ -657,9 +627,7 @@ export function AdminTimesheetsCard() {
           )}
           {!isLoading && isError && (
             <div className="border rounded-md p-6 text-sm text-center bg-destructive/5 border-destructive/30">
-              <div className="font-medium text-destructive mb-2">
-                Couldn't load timesheet entries.
-              </div>
+              <div className="font-medium text-destructive mb-2">Couldn't load timesheet entries.</div>
               <Button size="sm" variant="outline" onClick={() => refetch()}>
                 Try again
               </Button>
@@ -682,11 +650,7 @@ export function AdminTimesheetsCard() {
           {!isLoading && !isError && grouped.length > 0 && (
             <div className="space-y-4">
               {grouped.map((g) => (
-                <div
-                  key={g.day}
-                  className="border rounded-md overflow-hidden"
-                  data-testid={`day-group-${g.day}`}
-                >
+                <div key={g.day} className="border rounded-md overflow-hidden" data-testid={`day-group-${g.day}`}>
                   <div className="flex items-center justify-between px-3 py-2 bg-muted/50 border-b">
                     <div className="text-sm font-semibold">{formatDayHeader(g.day)}</div>
                     <div className="text-xs text-muted-foreground tabular-nums">
@@ -696,12 +660,7 @@ export function AdminTimesheetsCard() {
                   </div>
                   <div className="divide-y">
                     {g.rows.map((e) => (
-                      <EntryRow
-                        key={e.id}
-                        entry={e}
-                        onEdit={openEdit}
-                        onDelete={handleDelete}
-                      />
+                      <EntryRow key={e.id} entry={e} onEdit={openEdit} onDelete={handleDelete} />
                     ))}
                   </div>
                 </div>
@@ -731,8 +690,7 @@ export function AdminTimesheetsCard() {
             <DialogDescription>
               {editing && (
                 <>
-                  For <strong>{editing.userName}</strong>. A reason is required and the change
-                  will be logged.
+                  For <strong>{editing.userName}</strong>. A reason is required and the change will be logged.
                 </>
               )}
             </DialogDescription>
@@ -770,11 +728,7 @@ export function AdminTimesheetsCard() {
             <Button variant="outline" onClick={() => setEditing(null)}>
               Cancel
             </Button>
-            <Button
-              onClick={submitEdit}
-              disabled={editEntry.isPending}
-              data-testid="button-admin-save-edit"
-            >
+            <Button onClick={submitEdit} disabled={editEntry.isPending} data-testid="button-admin-save-edit">
               Save with reason
             </Button>
           </DialogFooter>
@@ -783,10 +737,6 @@ export function AdminTimesheetsCard() {
     </Card>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
 
 function SummaryTile({
   icon,
@@ -826,7 +776,6 @@ function EntryRow({
   return (
     <div
       className={cn(
-        // Mobile: stacked card. Desktop: grid columns aligned for scanning.
         "p-3 text-sm",
         "md:grid md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_auto_minmax(0,1.5fr)_auto] md:gap-3 md:items-center",
       )}
@@ -846,20 +795,12 @@ function EntryRow({
       </div>
       <div className="flex flex-wrap gap-1.5 mt-1 md:mt-0">
         {inProgress && (
-          <Badge className="text-xs bg-emerald-600 hover:bg-emerald-600 text-white">
-            In progress
-          </Badge>
+          <Badge className="text-xs bg-emerald-600 hover:bg-emerald-600 text-white">In progress</Badge>
         )}
         {entry.entryType === "auto_clock_out" && (
-          <Badge variant="destructive" className="text-xs">
-            Auto
-          </Badge>
+          <Badge variant="destructive" className="text-xs">Auto</Badge>
         )}
-        {entry.edited && (
-          <Badge variant="secondary" className="text-xs">
-            Edited
-          </Badge>
-        )}
+        {entry.edited && <Badge variant="secondary" className="text-xs">Edited</Badge>}
         {entry.editReason && (
           <span className="text-xs text-muted-foreground italic truncate max-w-[16rem]">
             "{entry.editReason}"
