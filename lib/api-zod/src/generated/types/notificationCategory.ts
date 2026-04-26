@@ -23,5 +23,6 @@ export const NotificationCategory = {
   sopupdated: "sop.updated",
   ptoupdated: "pto.updated",
   assetassigned: "asset.assigned",
+  mention: "mention",
   system: "system",
 } as const;

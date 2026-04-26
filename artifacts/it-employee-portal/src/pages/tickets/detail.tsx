@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
+import { MentionText } from "@/components/mention-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -228,8 +230,7 @@ export default function TicketDetail() {
     }
   }
 
-  async function handleComment(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitComment() {
     if (!comment.trim()) return;
     setSubmittingComment(true);
     try {
@@ -239,6 +240,11 @@ export default function TicketDetail() {
     } finally {
       setSubmittingComment(false);
     }
+  }
+
+  async function handleComment(e: React.FormEvent) {
+    e.preventDefault();
+    await submitComment();
   }
 
   async function handlePatch(updates: Record<string, unknown>) {
@@ -427,21 +433,24 @@ export default function TicketDetail() {
                             {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
                           </span>
                         </div>
-                        <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
-                          {c.summary}
+                        <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-300 break-words">
+                          <MentionText body={c.summary} />
                         </div>
                       </div>
                     </div>
                   ))}
                 </div>
-                <form onSubmit={handleComment} className="flex gap-2">
-                  <Textarea
-                    placeholder="Add a comment..."
-                    value={comment}
-                    onChange={e => setComment(e.target.value)}
-                    className="resize-none text-sm"
-                    rows={2}
-                  />
+                <form onSubmit={handleComment} className="flex gap-2 items-start">
+                  <div className="flex-1 min-w-0">
+                    <MentionInput
+                      placeholder="Add a comment… type @ to mention"
+                      value={comment}
+                      onChange={setComment}
+                      rows={2}
+                      data-testid="ticket-comment-input"
+                      onSubmit={() => { void submitComment(); }}
+                    />
+                  </div>
                   <Button type="submit" size="sm" disabled={submittingComment || !comment.trim()}>
                     {submittingComment ? "..." : "Post"}
                   </Button>

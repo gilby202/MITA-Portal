@@ -11,13 +11,14 @@ export const NOTIFICATION_CHANNELS: readonly NotificationChannel[] = [
   "push",
 ];
 
-export type NotificationGroup = "tickets" | "tasks" | "announcements" | "sops" | "system";
+export type NotificationGroup = "tickets" | "tasks" | "announcements" | "sops" | "mentions" | "system";
 
 export const NOTIFICATION_GROUPS: { key: NotificationGroup; label: string }[] = [
   { key: "tickets", label: "Tickets" },
   { key: "tasks", label: "Tasks" },
   { key: "announcements", label: "Announcements" },
   { key: "sops", label: "SOPs" },
+  { key: "mentions", label: "Mentions" },
   { key: "system", label: "System" },
 ];
 
@@ -141,6 +142,14 @@ const META_LIST: CategoryMeta[] = [
     description: "A device or asset was assigned to you.",
     critical: false,
     defaults: { in_app: true, email: true, push: false },
+  },
+  {
+    key: "mention",
+    group: "mentions",
+    label: "I'm @mentioned",
+    description: "Someone @mentioned you in a ticket comment or announcement.",
+    critical: false,
+    defaults: { in_app: true, email: true, push: true },
   },
   {
     key: "system",

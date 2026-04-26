@@ -15,6 +15,7 @@ export type NotificationCategory =
   | "sop.updated"
   | "pto.updated"
   | "asset.assigned"
+  | "mention"
   | "system";
 
 export const NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
@@ -31,6 +32,7 @@ export const NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
   "sop.updated",
   "pto.updated",
   "asset.assigned",
+  "mention",
   "system",
 ];
 

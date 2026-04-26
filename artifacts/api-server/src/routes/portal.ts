@@ -3,6 +3,7 @@ import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import * as api from "@workspace/api-zod";
 import { logger } from "../lib/logger";
+import { extractMentions } from "../lib/mentions";
 import {
   NOTIFICATION_CATEGORIES,
   publishNotificationCreated,
@@ -173,6 +174,20 @@ function ticketRow(row: any) {
     allowedRoles: Array.isArray(row.allowed_roles) ? row.allowed_roles : [],
   };
 }
+
+// Mirrors the postgres `portal_role` enum. Used when we need to enumerate
+// every possible role (e.g. computing which roles are allowed to see a
+// specific ticket given its allowed_roles + visibility settings).
+const PORTAL_ROLES = [
+  "super_admin",
+  "admin",
+  "manager",
+  "technician",
+  "dispatcher",
+  "sales",
+  "billing",
+  "read_only",
+] as const;
 
 const DEFAULT_TICKET_VISIBILITY = { defaultVisibility: "all", adminCanOverride: true, managerCanSeeAll: false };
 async function getTicketVisibilitySettings() {
@@ -578,6 +593,64 @@ async function notifyUsers(opts: {
     entityId: opts.entityId ?? null,
     link: opts.link ?? null,
   });
+}
+
+/**
+ * Resolve the @[Name](id) tokens in `body` against the active portal users
+ * table, drop the actor, and send each surviving recipient one `mention`
+ * notification. Returns the set of recipient ids that actually received a
+ * mention notification, so the caller can suppress the generic "new
+ * comment" / "new announcement" notification for the same people and avoid
+ * double-pinging.
+ */
+async function notifyMentions(opts: {
+  body: string;
+  actorId: string;
+  actorName: string;
+  /** Short context string used in the notification title (e.g. "ticket: Printer offline"). */
+  contextLabel: string;
+  entityType: "ticket" | "announcement";
+  entityId: string;
+  /**
+   * Authz gate. We don't want a sender to leak the existence/title of a
+   * restricted entity to someone who isn't authorized to see it just by
+   * mentioning them. Recipients whose role is NOT in this set are silently
+   * dropped from the fan-out. Pass `null` to skip the check (e.g. for
+   * announcements with no targetRoles, which are visible to everyone).
+   */
+  allowedRoles: Set<string> | null;
+}): Promise<Set<string>> {
+  const tokens = extractMentions(opts.body);
+  if (tokens.length === 0) return new Set();
+  // Drop the actor before the DB round-trip so we never query for them.
+  const candidateIds = tokens
+    .map((t) => t.userId)
+    .filter((uid) => uid !== opts.actorId);
+  if (candidateIds.length === 0) return new Set();
+  // Only notify active portal users; silently drop archived / unknown ids.
+  // Pull the role too so we can apply the authz filter below.
+  const valid = await pool.query<{ id: string; role: string }>(
+    "select id, role from portal_users where status = 'active' and id = any($1::text[])",
+    [candidateIds],
+  );
+  const recipients = opts.allowedRoles
+    ? valid.rows.filter((r) => opts.allowedRoles!.has(r.role)).map((r) => r.id)
+    : valid.rows.map((r) => r.id);
+  if (recipients.length === 0) return new Set();
+  const surface = opts.entityType === "ticket" ? "on" : "in";
+  const noun = opts.entityType === "ticket" ? "ticket" : "announcement";
+  const link = opts.entityType === "ticket" ? `/tickets/${opts.entityId}` : `/announcements`;
+  await createNotification({
+    recipients: { userIds: recipients },
+    category: "mention",
+    title: `${opts.actorName} mentioned you ${surface} ${noun}: ${opts.contextLabel.replace(/^(ticket|announcement):\s*/, "")}`,
+    body: `${opts.actorName} @mentioned you in a ${noun}.`,
+    type: opts.entityType,
+    entityType: opts.entityType,
+    entityId: opts.entityId,
+    link,
+  });
+  return new Set(recipients);
 }
 
 async function getActiveUserIdsByRole(role: string): Promise<string[]> {
@@ -1729,13 +1802,42 @@ router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
   const commentId = id("tc");
   await pool.query("insert into ticket_comments (id,ticket_id,author_id,body) values ($1,$2,$3,$4)", [commentId, params.id, req.portalUser!.id, body.body]);
   await audit(req.portalUser!.id, "ticket_comment", "ticket", params.id, `${req.portalUser!.name} commented on ticket ${params.id}`);
-  const ticketRow = await pool.query<{ title: string }>("select title from tickets where id = $1", [params.id]);
+  const ticketRow = await pool.query<{ title: string; allowed_roles: string[] | null }>(
+    "select title, allowed_roles from tickets where id = $1",
+    [params.id],
+  );
   const ticketTitle = ticketRow.rows[0]?.title ?? "ticket";
+  const ticketAllowedRoles: string[] = Array.isArray(ticketRow.rows[0]?.allowed_roles)
+    ? ticketRow.rows[0]!.allowed_roles!
+    : [];
   const stakeholders = await getTicketStakeholderIds(params.id);
   const snippet = body.body.trim().replace(/\s+/g, " ");
   const summary = snippet.length > 140 ? `${snippet.slice(0, 140)}…` : snippet;
+  // Mention fan-out: every @[Name](id) token in the body becomes a direct
+  // mention notification, even if the recipient wasn't otherwise a
+  // stakeholder. Mentioned recipients are removed from the generic
+  // "ticket.commented" set so they don't get two notifications for the
+  // same comment.
+  //
+  // Authz gate: only mention users whose role can actually see this ticket
+  // (canSeeTicket). Otherwise a sender could leak the ticket title /
+  // existence to anyone in the directory just by mentioning them.
+  const vis = await getTicketVisibilitySettings();
+  const ticketAllowedRolesSet = new Set(
+    PORTAL_ROLES.filter((r) => canSeeTicket(r, ticketAllowedRoles, vis)),
+  );
+  const mentionedIds = await notifyMentions({
+    body: body.body,
+    actorId: req.portalUser!.id,
+    actorName: req.portalUser!.name,
+    contextLabel: `ticket: ${ticketTitle}`,
+    entityType: "ticket",
+    entityId: params.id,
+    allowedRoles: ticketAllowedRolesSet,
+  });
+  const stakeholdersToNotify = stakeholders.filter((uid) => !mentionedIds.has(uid));
   await notifyUsers({
-    userIds: stakeholders,
+    userIds: stakeholdersToNotify,
     excludeUserId: req.portalUser!.id,
     category: "ticket.commented",
     title: `New comment on: ${ticketTitle}`,
@@ -2628,12 +2730,35 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
   );
   await pool.query("insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing", [announcementId, req.portalUser!.id]);
   await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
+  // Mention fan-out — parse from title + body so a mention anywhere in the
+  // post triggers a direct notification. The actor is dropped, recipients
+  // are deduped, and the cap (25) lives in the shared parser. Mentioned
+  // users are then excluded from the broader "new announcement" fan-out
+  // below so they don't receive two notifications for the same post.
+  //
+  // Authz gate: an announcement with non-empty `targetRoles` is restricted
+  // to those roles, so a mention to someone outside that audience must be
+  // dropped — otherwise the mention would leak the title/existence of a
+  // restricted post. Empty targetRoles means everyone, so we pass null.
+  const announcementAllowedRoles = body.targetRoles.length
+    ? new Set<string>(body.targetRoles)
+    : null;
+  const mentionedIds = await notifyMentions({
+    body: `${body.title}\n${body.body}`,
+    actorId: req.portalUser!.id,
+    actorName: req.portalUser!.name,
+    contextLabel: body.title,
+    entityType: "announcement",
+    entityId: announcementId,
+    allowedRoles: announcementAllowedRoles,
+  });
   const recipientQuery = body.targetRoles.length
     ? await pool.query("select id from portal_users where role = any($1::portal_role[]) and id <> $2", [body.targetRoles, req.portalUser!.id])
     : await pool.query("select id from portal_users where id <> $1", [req.portalUser!.id]);
   const notifTitle = body.pinned ? `Pinned announcement: ${body.title}` : `New announcement: ${body.title}`;
   const notifBody = `${req.portalUser!.name} posted an announcement.`;
   for (const recipient of recipientQuery.rows) {
+    if (mentionedIds.has(recipient.id)) continue;
     await notify({
       userId: recipient.id,
       title: notifTitle,

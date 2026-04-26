@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
-import { Bell, CheckCircle2, AlertCircle, Info } from "lucide-react";
+import { Bell, CheckCircle2, AlertCircle, Info, AtSign } from "lucide-react";
+import { MentionText } from "@/components/mention-text";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,7 +29,8 @@ function hrefForNotification(entityType?: string | null, entityId?: string | nul
   }
 }
 
-function iconFor(type: string) {
+function iconFor(type: string, category?: string) {
+  if (category === "mention") return <AtSign className="h-4 w-4 text-primary" />;
   if (type === "alert") return <AlertCircle className="h-4 w-4 text-destructive" />;
   if (type === "success") return <CheckCircle2 className="h-4 w-4 text-green-500" />;
   return <Info className="h-4 w-4 text-primary" />;
@@ -152,12 +154,17 @@ export function NotificationsBell() {
                   className={`px-4 py-3 flex items-start gap-3 transition-colors ${!notif.read ? 'bg-primary/5 dark:bg-primary/10' : ''} ${linkable ? 'hover:bg-gray-50 dark:hover:bg-gray-900/50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset' : ''}`}
                   data-testid="header-bell-row"
                 >
-                  <div className="mt-0.5 shrink-0">{iconFor(notif.type)}</div>
+                  <div className="mt-0.5 shrink-0">{iconFor(notif.type, notif.category ?? undefined)}</div>
                   <div className="flex-1 min-w-0">
-                    <p className={`text-sm truncate ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
-                      {notif.title}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-0.5 whitespace-pre-line line-clamp-2">{notif.body}</p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className={`text-sm truncate ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
+                        {notif.title}
+                      </p>
+                      {notif.category === "mention" && (
+                        <span className="text-[9px] font-semibold uppercase tracking-wide rounded px-1.5 py-0.5 bg-primary/10 text-primary shrink-0">Mention</span>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5 whitespace-pre-line line-clamp-2"><MentionText body={notif.body} /></p>
                     <p className="text-[11px] text-gray-400 mt-1">
                       {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
                     </p>

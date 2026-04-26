@@ -14,5 +14,6 @@ export const NotificationCategoryPreferenceGroup = {
   tasks: "tasks",
   announcements: "announcements",
   sops: "sops",
+  mentions: "mentions",
   system: "system",
 } as const;

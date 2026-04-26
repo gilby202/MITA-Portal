@@ -2460,6 +2460,7 @@ components:
         - sop.updated
         - pto.updated
         - asset.assigned
+        - mention
         - system
     Notification:
       type: object
@@ -2496,7 +2497,7 @@ components:
         key: { $ref: "#/components/schemas/NotificationCategory" }
         group:
           type: string
-          enum: [tickets, tasks, announcements, sops, system]
+          enum: [tickets, tasks, announcements, sops, mentions, system]
         label: { type: string }
         description: { type: string }
         critical: { type: boolean }

@@ -26,6 +26,7 @@ const GROUP_LABELS: Record<string, string> = {
   tasks: "Tasks",
   announcements: "Announcements",
   sops: "SOPs",
+  mentions: "Mentions",
   system: "System",
 };
 
@@ -103,7 +104,7 @@ export default function NotificationPreferencesPage() {
       arr.push(cat);
       map.set(cat.group, arr);
     }
-    const order = ["tickets", "tasks", "announcements", "sops", "system"];
+    const order = ["tickets", "tasks", "announcements", "sops", "mentions", "system"];
     return order
       .filter((g) => map.has(g))
       .map((g) => ({ group: g, label: GROUP_LABELS[g] ?? g, items: map.get(g)! }));

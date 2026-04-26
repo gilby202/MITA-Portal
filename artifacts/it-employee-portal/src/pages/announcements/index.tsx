@@ -18,6 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
+import { MentionText } from "@/components/mention-text";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
@@ -185,8 +187,8 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
           )}
         </div>
 
-        <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
-          {a.body}
+        <p className="text-sm text-gray-700 dark:text-gray-300">
+          <MentionText body={a.body} />
         </p>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
@@ -308,13 +310,13 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ann-body">Body *</Label>
-            <Textarea
+            <MentionInput
               id="ann-body"
               rows={5}
               value={form.body}
-              onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
-              placeholder="What do you need the team to know?"
-              required
+              onChange={(next) => setForm((f) => ({ ...f, body: next }))}
+              placeholder="What do you need the team to know? Type @ to mention a teammate."
+              data-testid="ann-create-body"
             />
           </div>
           <div className="flex items-center justify-between rounded-md border p-3">
@@ -450,12 +452,12 @@ function EditAnnouncementDialog({ announcement, onClose, onSaved }: EditAnnounce
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ann-edit-body">Body *</Label>
-            <Textarea
+            <MentionInput
               id="ann-edit-body"
               rows={5}
               value={body}
-              onChange={(e) => setBody(e.target.value)}
-              required
+              onChange={setBody}
+              data-testid="ann-edit-body"
             />
           </div>
           <div className="space-y-2">

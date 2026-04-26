@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Bell, AlertCircle, Info, Megaphone, Settings } from "lucide-react";
+import { CheckCircle2, Bell, AlertCircle, Info, Megaphone, Settings, AtSign } from "lucide-react";
+import { MentionText } from "@/components/mention-text";
+import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
 
 function hrefForNotification(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
@@ -66,26 +68,42 @@ export default function Notifications() {
               {notifications?.map(notif => {
                 const href = hrefForNotification(notif.entityType, notif.entityId);
                 const linkable = Boolean(href);
-                const RowTag = linkable ? "button" : "div";
+                // Render the row as a div with role="button" rather than a real
+                // <button>, so the inner "Mark read" <button> is valid HTML
+                // (buttons can't nest). Keyboard accessibility is preserved
+                // via tabIndex + onKeyDown.
                 return (
-                  <RowTag
+                  <div
                     key={notif.id}
-                    type={linkable ? "button" : undefined}
+                    role={linkable ? "button" : undefined}
+                    tabIndex={linkable ? 0 : undefined}
                     onClick={linkable ? () => void handleClick(notif) : undefined}
+                    onKeyDown={linkable ? (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        void handleClick(notif);
+                      }
+                    } : undefined}
                     aria-label={linkable ? `Open ${notif.title}` : undefined}
                     className={`w-full text-left p-4 flex items-start gap-4 transition-colors ${!notif.read ? 'bg-primary/5 dark:bg-primary/10' : ''} ${linkable ? 'hover:bg-gray-50 dark:hover:bg-gray-900/50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary focus:ring-inset' : ''}`}
                   >
                     <div className="mt-1 shrink-0">
-                      {notif.type === 'alert' ? <AlertCircle className="h-5 w-5 text-destructive" /> :
+                      {notif.category === 'mention' ? <AtSign className="h-5 w-5 text-primary" data-testid="notif-icon-mention" /> :
+                       notif.type === 'alert' ? <AlertCircle className="h-5 w-5 text-destructive" /> :
                        notif.type === 'success' ? <CheckCircle2 className="h-5 w-5 text-green-500" /> :
                        notif.type === 'announcement' ? <Megaphone className="h-5 w-5 text-primary" /> :
                        <Info className="h-5 w-5 text-primary" />}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
-                        {notif.title}
-                      </p>
-                      <p className="text-sm text-gray-500 mt-1">{notif.body}</p>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className={`text-sm ${!notif.read ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-700 dark:text-gray-300'}`}>
+                          {notif.title}
+                        </p>
+                        {notif.category === 'mention' && (
+                          <Badge variant="secondary" className="text-[10px] uppercase tracking-wide" data-testid="notif-badge-mention">Mention</Badge>
+                        )}
+                      </div>
+                      <p className="text-sm text-gray-500 mt-1"><MentionText body={notif.body} /></p>
                       <p className="text-xs text-gray-400 mt-2">
                         {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
                       </p>
@@ -101,7 +119,7 @@ export default function Notifications() {
                         Mark read
                       </Button>
                     )}
-                  </RowTag>
+                  </div>
                 );
               })}
             </div>

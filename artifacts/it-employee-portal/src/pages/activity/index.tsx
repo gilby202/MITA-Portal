@@ -488,7 +488,7 @@ export default function Activity() {
                                   <Badge variant="outline" className="text-[10px] uppercase tracking-wide">{entityLabel(item.entityType)}</Badge>
                                 )}
                               </div>
-                              <p className="text-sm text-gray-600 dark:text-gray-300 mt-1 break-words">{item.summary}</p>
+                              <p className="text-sm text-gray-600 dark:text-gray-300 mt-1 break-words"><MentionText body={item.summary} /></p>
                             </div>
                             <Tooltip>
                               <TooltipTrigger asChild>
