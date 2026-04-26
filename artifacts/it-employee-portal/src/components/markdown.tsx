@@ -3,16 +3,27 @@ import { useTheme } from "./theme-provider";
 import "@uiw/react-md-editor/markdown-editor.css";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useUpload } from "@workspace/object-storage-web";
 import { useToast } from "@/hooks/use-toast";
-import { ImageIcon, Loader2 } from "lucide-react";
+import { Columns, Eye, ImageIcon, Loader2, Pencil } from "lucide-react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+export type MarkdownPreviewMode = "edit" | "live" | "preview";
 
 interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
   height?: number;
   id?: string;
+  /**
+   * Initial preview layout:
+   * - "edit": editor only (default; backwards-compatible)
+   * - "live": split view — editor on the left, live MarkdownView on the right
+   * - "preview": preview only
+   * Authors can switch modes from the toggle in the editor header at any time.
+   */
+  preview?: MarkdownPreviewMode;
 }
 
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -29,11 +40,26 @@ function altFromFile(file: File): string {
   return base.replace(/[\[\]\(\)]/g, " ").trim() || "image";
 }
 
-export function MarkdownEditor({ value, onChange, height = 360, id }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, height = 360, id, preview = "edit" }: MarkdownEditorProps) {
   const { theme } = useTheme();
   const { toast } = useToast();
   const { uploadFile } = useUpload();
   const [pendingUploads, setPendingUploads] = useState(0);
+  // `preview` is treated as the default layout: callers pick where the
+  // author starts (e.g. SOPs default to "live"), and the author can freely
+  // switch via the toggle in the header. If the parent later changes the
+  // `preview` prop (e.g. opens the dialog for a different SOP), we reset
+  // the local mode back to that new default — author-initiated switches
+  // within a single edit session are preserved because the prop itself is
+  // stable for the lifetime of one dialog instance.
+  const [mode, setMode] = useState<MarkdownPreviewMode>(preview);
+  const lastPreviewPropRef = useRef(preview);
+  useEffect(() => {
+    if (lastPreviewPropRef.current !== preview) {
+      lastPreviewPropRef.current = preview;
+      setMode(preview);
+    }
+  }, [preview]);
 
   // Mirror the latest value/onChange in refs so paste/drop callbacks (which
   // are stable for the lifetime of the editor) always see the current text.
@@ -150,37 +176,92 @@ export function MarkdownEditor({ value, onChange, height = 360, id }: MarkdownEd
     if (hasImage) e.preventDefault();
   }, []);
 
+  const showEditor = mode === "edit" || mode === "live";
+  const showPreview = mode === "preview" || mode === "live";
+
   return (
-    <div data-color-mode={theme} className="space-y-1">
-      <MDEditor
-        value={value}
-        onChange={(v) => onChange(v ?? "")}
-        height={height}
-        preview="edit"
-        textareaProps={{
-          id,
-          placeholder:
-            "## Purpose\n\n## Steps\n1. ...\n\n## Notes\n\nSupports **bold**, _italics_, `code`, links, tables, and lists.",
-          onPaste,
-          onDrop,
-          onDragOver,
-        }}
-      />
-      <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
-        <span className="flex items-center gap-1">
-          <ImageIcon className="h-3.5 w-3.5" />
-          Drop or paste an image to embed it inline.
-        </span>
-        {pendingUploads > 0 && (
-          <span
-            className="flex items-center gap-1 text-blue-600 dark:text-blue-400"
-            data-testid="markdown-image-uploading"
+    <div data-color-mode={theme} className="space-y-2">
+      <div className="flex justify-end">
+        <ToggleGroup
+          type="single"
+          value={mode}
+          onValueChange={(v) => {
+            // Radix emits "" when the user clicks the active item — ignore so
+            // there's always exactly one mode selected.
+            if (v === "edit" || v === "live" || v === "preview") setMode(v);
+          }}
+          size="sm"
+          variant="outline"
+          aria-label="Editor view"
+        >
+          <ToggleGroupItem value="edit" aria-label="Write only" data-testid="markdown-mode-edit">
+            <Pencil className="h-3.5 w-3.5 mr-1" /> Write
+          </ToggleGroupItem>
+          <ToggleGroupItem value="live" aria-label="Split view" data-testid="markdown-mode-live">
+            <Columns className="h-3.5 w-3.5 mr-1" /> Split
+          </ToggleGroupItem>
+          <ToggleGroupItem value="preview" aria-label="Preview only" data-testid="markdown-mode-preview">
+            <Eye className="h-3.5 w-3.5 mr-1" /> Preview
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <div
+        className={
+          mode === "live"
+            ? "grid grid-cols-1 md:grid-cols-2 gap-3 items-start"
+            : ""
+        }
+      >
+        {showEditor && (
+          <MDEditor
+            value={value}
+            onChange={(v) => onChange(v ?? "")}
+            height={height}
+            preview="edit"
+            textareaProps={{
+              id,
+              placeholder:
+                "## Purpose\n\n## Steps\n1. ...\n\n## Notes\n\nSupports **bold**, _italics_, `code`, links, tables, and lists.",
+              onPaste,
+              onDrop,
+              onDragOver,
+            }}
+          />
+        )}
+        {showPreview && (
+          <div
+            className="rounded-md border bg-background overflow-y-auto p-4"
+            style={{ height }}
+            data-testid="markdown-preview"
+            aria-label="Live preview"
           >
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Uploading {pendingUploads} image{pendingUploads === 1 ? "" : "s"}…
-          </span>
+            {value.trim() ? (
+              <MarkdownView text={value} />
+            ) : (
+              <p className="text-xs text-muted-foreground italic">
+                Live preview will appear here as you write.
+              </p>
+            )}
+          </div>
         )}
       </div>
+      {showEditor && (
+        <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
+          <span className="flex items-center gap-1">
+            <ImageIcon className="h-3.5 w-3.5" />
+            Drop or paste an image to embed it inline.
+          </span>
+          {pendingUploads > 0 && (
+            <span
+              className="flex items-center gap-1 text-blue-600 dark:text-blue-400"
+              data-testid="markdown-image-uploading"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Uploading {pendingUploads} image{pendingUploads === 1 ? "" : "s"}…
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

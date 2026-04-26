@@ -249,7 +249,7 @@ function SopFormDialog({ open, onClose, initial, categories }: SopFormDialogProp
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit SOP" : "New SOP"}</DialogTitle>
           <DialogDescription>
@@ -309,10 +309,11 @@ function SopFormDialog({ open, onClose, initial, categories }: SopFormDialogProp
               id="sop-content"
               value={form.content}
               onChange={(v) => setForm((f) => ({ ...f, content: v }))}
-              height={380}
+              height={420}
+              preview="live"
             />
             <p className="text-xs text-gray-500">
-              Markdown supported: headings, lists, tables, code blocks, links, and inline formatting. Toggle the preview tab to see it rendered.
+              Markdown supported: headings, lists, tables, code blocks, links, and inline formatting. Use the toggle above the editor to switch between Write, Split (live preview), and Preview-only views.
             </p>
           </div>
           <div className="space-y-2">
