@@ -44,6 +44,7 @@ import {
   KeyRound,
   Users as UsersIcon,
   X,
+  Copy,
 } from "lucide-react";
 
 const BADGE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -208,11 +209,8 @@ export function BadgesAdminCard() {
         enabled: state.enabled,
         defaultPublic: state.defaultPublic,
       };
-      // Only send rule fields when editing a non-built-in or creating new.
-      if (!state.builtIn || state.isNew) {
-        payload["ruleType"] = state.ruleType;
-        payload["ruleConfig"] = parsedConfig;
-      }
+      payload["ruleType"] = state.ruleType;
+      payload["ruleConfig"] = parsedConfig;
       if (state.isNew) {
         payload["key"] = state.key.trim();
         return customFetch<BadgeDef>("/badges/definitions", {
@@ -352,6 +350,23 @@ export function BadgesAdminCard() {
     });
   };
 
+  const openCopy = (def: BadgeDef) => {
+    setEdit({
+      open: true,
+      isNew: true,
+      key: "",
+      name: `${def.name} (copy)`,
+      description: def.description,
+      icon: def.icon || "award",
+      category: def.category || "general",
+      ruleType: def.ruleType,
+      ruleConfigText: JSON.stringify(def.ruleConfig ?? {}, null, 2),
+      enabled: def.enabled,
+      defaultPublic: def.defaultPublic,
+      builtIn: false,
+    });
+  };
+
   return (
     <div className="space-y-6">
       <Card>
@@ -413,8 +428,18 @@ export function BadgesAdminCard() {
                       size="sm"
                       onClick={() => openEdit(def)}
                       data-testid={`button-edit-badge-${def.key}`}
+                      title="Edit"
                     >
                       <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => openCopy(def)}
+                      data-testid={`button-copy-badge-${def.key}`}
+                      title="Copy as new badge"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
                     </Button>
                     {!def.builtIn && (
                       <Button
@@ -430,6 +455,7 @@ export function BadgesAdminCard() {
                           }
                         }}
                         data-testid={`button-delete-badge-${def.key}`}
+                        title="Delete"
                       >
                         <Trash2 className="h-3.5 w-3.5 text-destructive" />
                       </Button>
@@ -686,7 +712,7 @@ export function BadgesAdminCard() {
             <DialogTitle>{edit.isNew ? "New badge" : `Edit ${edit.name}`}</DialogTitle>
             <DialogDescription>
               {edit.builtIn && !edit.isNew
-                ? "This is a built-in badge. You can update labels and toggle it on or off, but the rule is fixed."
+                ? "This is a built-in badge — you can rename it, retheme it, retune the rule, toggle it on or off, or copy it into a new badge."
                 : "Define when this badge should be auto-granted, or leave the rule type as 'manual' for awards-only badges."}
             </DialogDescription>
           </DialogHeader>
@@ -754,7 +780,6 @@ export function BadgesAdminCard() {
               <Select
                 value={edit.ruleType}
                 onValueChange={(v) => setEdit((s) => ({ ...s, ruleType: v as RuleType }))}
-                disabled={edit.builtIn && !edit.isNew}
               >
                 <SelectTrigger id="badge-rule-type" data-testid="select-badge-rule-type">
                   <SelectValue />
@@ -776,7 +801,6 @@ export function BadgesAdminCard() {
                 className="font-mono text-xs"
                 value={edit.ruleConfigText}
                 onChange={(e) => setEdit((s) => ({ ...s, ruleConfigText: e.target.value }))}
-                disabled={edit.builtIn && !edit.isNew}
                 data-testid="input-badge-rule-config"
               />
               <p className="text-[11px] text-muted-foreground mt-1">
