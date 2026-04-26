@@ -287,6 +287,13 @@ function AssetFormDialog({
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const isEdit = !!asset;
 
+  // Sync the form whenever the dialog opens or the target asset changes.
+  // Without this, programmatically opening the dialog (which doesn't fire
+  // Radix's onOpenChange) leaves the form blank instead of pre-filled.
+  useEffect(() => {
+    if (open) setForm(asset ? assetToForm(asset) : EMPTY_FORM);
+  }, [open, asset]);
+
   function reset(a?: Asset | null) {
     setForm(a ? assetToForm(a) : EMPTY_FORM);
   }
