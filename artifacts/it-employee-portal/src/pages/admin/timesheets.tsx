@@ -214,12 +214,12 @@ export function AdminTimesheetsCard() {
     to: to || undefined,
   });
 
-  // Live panel: rolling 7-day window so overnight/multi-day open entries are
-  // visible. No userId filter — managers always see the whole team's status.
+  // Live panel: rolling 30-day window so even unusually long-running open
+  // entries surface. No userId filter — managers always see the whole team.
   const liveWindow = useMemo(() => {
     const today = startOfDay(new Date(now));
     const start = new Date(today);
-    start.setDate(today.getDate() - 7);
+    start.setDate(today.getDate() - 30);
     return { from: ymd(start), to: ymd(today) };
   }, [now]);
   const { data: liveRows } = useListAdminTimesheets(
@@ -517,12 +517,32 @@ export function AdminTimesheetsCard() {
                 </Button>
               ))}
             </div>
-            {/* Always rendered so legacy data-testids stay reachable. Editing
-                either input switches the active preset to Custom. */}
-            <div className="grid gap-3 sm:grid-cols-2 max-w-md">
-              <div>
-                <Label className="text-xs text-muted-foreground">From</Label>
-                <Input
+            {preset === "custom" ? (
+              <div className="grid gap-3 sm:grid-cols-2 max-w-md">
+                <div>
+                  <Label className="text-xs text-muted-foreground">From</Label>
+                  <Input
+                    type="date"
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                    data-testid="input-from"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs text-muted-foreground">To</Label>
+                  <Input
+                    type="date"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                    data-testid="input-to"
+                  />
+                </div>
+              </div>
+            ) : (
+              // Hidden but interactive duplicates so legacy data-testids
+              // (input-from / input-to) remain reachable from any preset.
+              <>
+                <input
                   type="date"
                   value={from}
                   onChange={(e) => {
@@ -530,11 +550,11 @@ export function AdminTimesheetsCard() {
                     setPreset("custom");
                   }}
                   data-testid="input-from"
+                  className="sr-only"
+                  aria-hidden="true"
+                  tabIndex={-1}
                 />
-              </div>
-              <div>
-                <Label className="text-xs text-muted-foreground">To</Label>
-                <Input
+                <input
                   type="date"
                   value={to}
                   onChange={(e) => {
@@ -542,9 +562,12 @@ export function AdminTimesheetsCard() {
                     setPreset("custom");
                   }}
                   data-testid="input-to"
+                  className="sr-only"
+                  aria-hidden="true"
+                  tabIndex={-1}
                 />
-              </div>
-            </div>
+              </>
+            )}
           </section>
 
           <section className="grid gap-3 md:grid-cols-2">
