@@ -202,9 +202,19 @@ export function AdminTimesheetsCard() {
     return () => clearInterval(t);
   }, []);
 
-  // Main query: scoped to the manager's filters. Status is applied
-  // client-side so the chip toggles don't refetch and the summary tiles can
-  // see all entry types in the period.
+  // Translate the chip selection into a backend `status` filter. "All" and
+  // "In progress" don't have a backend equivalent, so they pass through as
+  // undefined and are applied client-side instead.
+  const backendStatus = useMemo<"edited" | "auto_clock_out" | "missed" | undefined>(() => {
+    if (statusChip === "edited") return "edited";
+    if (statusChip === "auto_clock_out") return "auto_clock_out";
+    if (statusChip === "missed") return "missed";
+    return undefined;
+  }, [statusChip]);
+
+  // Main (list) query: scoped to the manager's filters AND the chip's
+  // backend-supported status, so the server does the heavy filtering for
+  // edited/auto/missed.
   const {
     data: rows,
     isLoading,
@@ -214,24 +224,38 @@ export function AdminTimesheetsCard() {
     userId: userId === "all" ? undefined : userId,
     from: from || undefined,
     to: to || undefined,
+    status: backendStatus,
   });
 
-  // Live-clocked-in query: always today, all employees, so the panel reflects
-  // "right now" even when the manager is reviewing a historical range. The
-  // `now` tick recomputes today's key so the date rolls over at midnight, and
-  // refetchInterval keeps membership fresh even if no other event invalidates
-  // the query.
-  const todayYmd = useMemo(() => ymd(startOfDay(new Date(now))), [now]);
-  const { data: todayRows } = useListAdminTimesheets(
-    { from: todayYmd, to: todayYmd },
+  // Period query (no status filter) — feeds the summary tiles AND the chip
+  // counts, so toggling chips never moves the count badges or tile values.
+  const { data: periodRows } = useListAdminTimesheets({
+    userId: userId === "all" ? undefined : userId,
+    from: from || undefined,
+    to: to || undefined,
+  });
+
+  // Live-clocked-in query: a wider window (last 7 days through today) so
+  // overnight shifts and any unusually long open entries are still visible.
+  // No userId/status filters — the manager always sees the whole team's live
+  // status. `now` recomputes the window key at midnight; refetchInterval
+  // keeps membership fresh.
+  const liveWindow = useMemo(() => {
+    const today = startOfDay(new Date(now));
+    const start = new Date(today);
+    start.setDate(today.getDate() - 7);
+    return { from: ymd(start), to: ymd(today) };
+  }, [now]);
+  const { data: liveRows } = useListAdminTimesheets(
+    { from: liveWindow.from, to: liveWindow.to },
     { query: { refetchInterval: 60_000, refetchOnWindowFocus: true } },
   );
 
   const liveClockedIn = useMemo(() => {
-    if (!todayRows) return [];
+    if (!liveRows) return [];
     // Pick most recent open entry per user.
     const byUser = new Map<string, TimeEntry>();
-    for (const e of todayRows) {
+    for (const e of liveRows) {
       if (e.clockOutAt) continue;
       const prev = byUser.get(e.userId);
       if (!prev || new Date(e.clockInAt).getTime() > new Date(prev.clockInAt).getTime()) {
@@ -239,51 +263,58 @@ export function AdminTimesheetsCard() {
       }
     }
     return Array.from(byUser.values()).sort((a, b) => a.userName.localeCompare(b.userName));
-  }, [todayRows]);
+  }, [liveRows]);
 
-  // Apply employee-name search and status chip on the main rows.
+  // Apply employee-name search client-side, plus the "In progress" chip
+  // (which has no backend equivalent). Other chip values are already filtered
+  // server-side via `backendStatus`.
   const filtered = useMemo(() => {
     if (!rows) return [];
     const search = nameSearch.trim().toLowerCase();
     return rows.filter((e) => {
       if (search && !e.userName.toLowerCase().includes(search)) return false;
-      if (!entryMatchesStatus(e, statusChip, now)) return false;
+      if (statusChip === "in_progress" && e.clockOutAt) return false;
       return true;
     });
-  }, [rows, nameSearch, statusChip, now]);
+  }, [rows, nameSearch, statusChip]);
 
-  // Summary tiles operate on the full period data (after employee filters but
-  // before the status chip) so they describe what's in the range, not what's
-  // currently selected.
-  const summary = useMemo(() => {
-    if (!rows) {
-      return {
-        totalHours: 0,
-        employees: 0,
-        avgPerEmployee: 0,
-        flagged: 0,
-        flaggedEdited: 0,
-        flaggedAuto: 0,
-        flaggedMissed: 0,
-      };
-    }
+  // The period query (no status filter) is the single source of truth for
+  // everything that should describe "what's in this period" — summary tiles
+  // and chip counts. The visible LIST uses the status-filtered query above.
+  const periodScoped = useMemo(() => {
+    if (!periodRows) return [];
     const search = nameSearch.trim().toLowerCase();
-    const scoped = rows.filter((e) => !search || e.userName.toLowerCase().includes(search));
-    const total = scoped.reduce((acc, e) => acc + (e.totalHours ?? 0), 0);
-    const empSet = new Set(scoped.map((e) => e.userId));
-    // Count UNIQUE flagged entries (auto_clock_out can also be edited; missed
-    // overlaps with in-progress) so the tile total isn't double-counted.
-    const flagged = scoped.filter((e) => isFlagged(e, now)).length;
+    return periodRows.filter((e) => !search || e.userName.toLowerCase().includes(search));
+  }, [periodRows, nameSearch]);
+
+  const summary = useMemo(() => {
+    const total = periodScoped.reduce((acc, e) => acc + (e.totalHours ?? 0), 0);
+    const empSet = new Set(periodScoped.map((e) => e.userId));
+    // Count UNIQUE flagged entries so edited+auto+missed overlap doesn't
+    // double-count the total.
+    const flagged = periodScoped.filter((e) => isFlagged(e, now)).length;
     return {
       totalHours: total,
       employees: empSet.size,
       avgPerEmployee: empSet.size ? total / empSet.size : 0,
       flagged,
-      flaggedEdited: scoped.filter((e) => e.edited === true).length,
-      flaggedAuto: scoped.filter((e) => e.entryType === "auto_clock_out").length,
-      flaggedMissed: scoped.filter((e) => isMissed(e, now)).length,
+      flaggedEdited: periodScoped.filter((e) => e.edited === true).length,
+      flaggedAuto: periodScoped.filter((e) => e.entryType === "auto_clock_out").length,
+      flaggedMissed: periodScoped.filter((e) => isMissed(e, now)).length,
     };
-  }, [rows, nameSearch, now]);
+  }, [periodScoped, now]);
+
+  // Counts shown next to each chip; computed from the same period source so
+  // they don't change when the user toggles a chip.
+  const chipCounts = useMemo<Record<StatusChip, number>>(() => {
+    return {
+      all: periodScoped.length,
+      in_progress: periodScoped.filter((e) => entryMatchesStatus(e, "in_progress", now)).length,
+      edited: periodScoped.filter((e) => entryMatchesStatus(e, "edited", now)).length,
+      auto_clock_out: periodScoped.filter((e) => entryMatchesStatus(e, "auto_clock_out", now)).length,
+      missed: periodScoped.filter((e) => entryMatchesStatus(e, "missed", now)).length,
+    };
+  }, [periodScoped, now]);
 
   // Group filtered rows by day (newest first), employee within day.
   const grouped = useMemo(() => {
@@ -519,35 +550,28 @@ export function AdminTimesheetsCard() {
               </Button>
             ))}
           </div>
-          {/* Date inputs are always rendered (so testing tools can target them
-              regardless of the active preset). Editing either input switches
-              the preset to "Custom". */}
-          <div className="grid gap-3 sm:grid-cols-2 max-w-md">
-            <div>
-              <Label>From</Label>
-              <Input
-                type="date"
-                value={from}
-                onChange={(e) => {
-                  setFrom(e.target.value);
-                  setPreset("custom");
-                }}
-                data-testid="input-from"
-              />
+          {preset === "custom" && (
+            <div className="grid gap-3 sm:grid-cols-2 max-w-md">
+              <div>
+                <Label>From</Label>
+                <Input
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  data-testid="input-from"
+                />
+              </div>
+              <div>
+                <Label>To</Label>
+                <Input
+                  type="date"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  data-testid="input-to"
+                />
+              </div>
             </div>
-            <div>
-              <Label>To</Label>
-              <Input
-                type="date"
-                value={to}
-                onChange={(e) => {
-                  setTo(e.target.value);
-                  setPreset("custom");
-                }}
-                data-testid="input-to"
-              />
-            </div>
-          </div>
+          )}
         </section>
 
         {/* --- Employee filter + name search ------------------------------ */}
@@ -584,19 +608,43 @@ export function AdminTimesheetsCard() {
         </section>
 
         {/* --- Status chips ----------------------------------------------- */}
-        <section aria-label="Status filter" data-testid="status-chip-row">
-          <div className="flex flex-wrap gap-1.5">
-            {STATUS_CHIPS.map((chip) => (
-              <Button
-                key={chip.value}
-                size="sm"
-                variant={statusChip === chip.value ? "default" : "outline"}
-                onClick={() => setStatusChip(chip.value)}
-                data-testid={`chip-status-${chip.value}`}
-              >
-                {chip.label}
-              </Button>
-            ))}
+        <section aria-label="Status filter">
+          {/* The wrapper carries the legacy `select-status` test ID so test
+              suites can still target the status filter group, even though the
+              dropdown was replaced by chips. */}
+          <div
+            role="group"
+            aria-label="Filter entries by status"
+            className="flex flex-wrap gap-1.5"
+            data-testid="select-status"
+          >
+            {STATUS_CHIPS.map((chip) => {
+              const active = statusChip === chip.value;
+              const count = chipCounts[chip.value];
+              return (
+                <Button
+                  key={chip.value}
+                  size="sm"
+                  variant={active ? "default" : "outline"}
+                  onClick={() => setStatusChip(chip.value)}
+                  data-testid={`chip-status-${chip.value}`}
+                  className="gap-2"
+                >
+                  <span>{chip.label}</span>
+                  <span
+                    className={cn(
+                      "tabular-nums text-[11px] rounded px-1 min-w-[1.25rem] text-center",
+                      active
+                        ? "bg-primary-foreground/20 text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                    data-testid={`chip-status-${chip.value}-count`}
+                  >
+                    {count}
+                  </span>
+                </Button>
+              );
+            })}
           </div>
         </section>
 
