@@ -36,6 +36,15 @@ import {
   type WebPushPayload,
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
+import {
+  defaultLinkFor,
+  notificationFromRow,
+  resolveRecipientIds,
+  type CreateNotificationInput,
+} from "../lib/notificationHelpers";
+
+export type { CreateNotificationInput } from "../lib/notificationHelpers";
+export { defaultLinkFor } from "../lib/notificationHelpers";
 
 const router: IRouter = Router();
 
@@ -356,52 +365,6 @@ async function audit(actorId: string, action: string, entityType: string, entity
   );
 }
 
-function defaultLinkFor(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
-  if (!entityType || !entityId) return null;
-  switch (entityType) {
-    case "ticket": return `/tickets/${entityId}`;
-    case "client": return `/clients/${entityId}`;
-    case "task": return "/tasks";
-    case "announcement": return "/announcements";
-    // Asset notifications today are all "this was assigned to you", so deep
-    // link to the recipient's own filtered list rather than the whole inventory.
-    case "asset": return "/assets?mine=1";
-    case "pto": return "/pto";
-    case "sop": return "/sops";
-    default: return null;
-  }
-}
-
-function notificationFromRow(row: any): NotificationPayload {
-  return {
-    id: row.id,
-    title: row.title,
-    body: row.body,
-    type: row.type,
-    category: (row.category ?? "system") as NotificationCategory,
-    link: row.link ?? defaultLinkFor(row.entity_type, row.entity_id),
-    entityType: row.entity_type ?? null,
-    entityId: row.entity_id ?? null,
-    read: Boolean(row.read),
-    createdAt: iso(row.created_at) ?? today(),
-  };
-}
-
-export type CreateNotificationInput = {
-  recipients: {
-    userId?: string | null;
-    userIds?: string[] | null;
-    role?: Role | null;
-  };
-  category: NotificationCategory;
-  title: string;
-  body: string;
-  type: string;
-  link?: string | null;
-  entityType?: string | null;
-  entityId?: string | null;
-};
-
 /**
  * Load the merged preference matrix and quiet hours for one or more users.
  * The result always contains an entry per user id passed in, even when the
@@ -504,18 +467,13 @@ export async function createNotification(input: CreateNotificationInput): Promis
   if (!NOTIFICATION_CATEGORIES.includes(input.category)) {
     throw new Error(`Unknown notification category: ${input.category}`);
   }
-  const recipientIds = new Set<string>();
-  if (input.recipients.userId) recipientIds.add(input.recipients.userId);
-  for (const uid of input.recipients.userIds ?? []) {
-    if (uid) recipientIds.add(uid);
-  }
-  if (input.recipients.role) {
+  const recipientIds = await resolveRecipientIds(input.recipients, async (role) => {
     const result = await pool.query<{ id: string }>(
       "select id from portal_users where role = $1 and status = 'active'",
-      [input.recipients.role],
+      [role],
     );
-    for (const row of result.rows) recipientIds.add(row.id);
-  }
+    return result.rows.map((r) => r.id);
+  });
   if (recipientIds.size === 0) return [];
 
   const link = input.link ?? defaultLinkFor(input.entityType, input.entityId);

@@ -1,0 +1,198 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  defaultLinkFor,
+  notificationFromRow,
+  resolveRecipientIds,
+  type Role,
+} from "../src/lib/notificationHelpers";
+
+describe("defaultLinkFor", () => {
+  it("returns null when entity type or id is missing", () => {
+    assert.equal(defaultLinkFor(null, "abc"), null);
+    assert.equal(defaultLinkFor("ticket", null), null);
+    assert.equal(defaultLinkFor(undefined, undefined), null);
+    assert.equal(defaultLinkFor("ticket", ""), null);
+    assert.equal(defaultLinkFor("", "abc"), null);
+  });
+
+  it("links tickets to their detail page", () => {
+    assert.equal(defaultLinkFor("ticket", "tk_123"), "/tickets/tk_123");
+  });
+
+  it("links clients to their detail page", () => {
+    assert.equal(defaultLinkFor("client", "cl_42"), "/clients/cl_42");
+  });
+
+  it("links tasks to the tasks list (no per-task page yet)", () => {
+    assert.equal(defaultLinkFor("task", "task_1"), "/tasks");
+  });
+
+  it("links announcements to the announcements page", () => {
+    assert.equal(defaultLinkFor("announcement", "ann_1"), "/announcements");
+  });
+
+  it("links assets to the recipient's own filtered list", () => {
+    assert.equal(defaultLinkFor("asset", "asset_99"), "/assets?mine=1");
+  });
+
+  it("links pto to the pto page", () => {
+    assert.equal(defaultLinkFor("pto", "pto_1"), "/pto");
+  });
+
+  it("links sops to the sops page", () => {
+    assert.equal(defaultLinkFor("sop", "sop_1"), "/sops");
+  });
+
+  it("returns null for unknown entity types", () => {
+    assert.equal(defaultLinkFor("widget", "w_1"), null);
+    assert.equal(defaultLinkFor("invoice", "inv_1"), null);
+  });
+});
+
+describe("resolveRecipientIds", () => {
+  const failingResolver = async (_role: Role): Promise<string[]> => {
+    throw new Error("role resolver should not be called");
+  };
+
+  it("returns an empty set when no recipients are provided", async () => {
+    const ids = await resolveRecipientIds({}, failingResolver);
+    assert.deepEqual([...ids], []);
+  });
+
+  it("resolves a single userId", async () => {
+    const ids = await resolveRecipientIds({ userId: "u_1" }, failingResolver);
+    assert.deepEqual([...ids], ["u_1"]);
+  });
+
+  it("resolves a list of userIds", async () => {
+    const ids = await resolveRecipientIds(
+      { userIds: ["u_1", "u_2", "u_3"] },
+      failingResolver,
+    );
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2", "u_3"]);
+  });
+
+  it("dedupes duplicates within the userIds list", async () => {
+    const ids = await resolveRecipientIds(
+      { userIds: ["u_1", "u_1", "u_2"] },
+      failingResolver,
+    );
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2"]);
+  });
+
+  it("dedupes between userId and userIds", async () => {
+    const ids = await resolveRecipientIds(
+      { userId: "u_1", userIds: ["u_1", "u_2"] },
+      failingResolver,
+    );
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2"]);
+  });
+
+  it("ignores empty/null entries in userIds", async () => {
+    const ids = await resolveRecipientIds(
+      { userIds: ["u_1", "", null as unknown as string, "u_2"] },
+      failingResolver,
+    );
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2"]);
+  });
+
+  it("resolves recipients by role through the supplied resolver", async () => {
+    let receivedRole: Role | null = null;
+    const ids = await resolveRecipientIds({ role: "manager" }, async (role) => {
+      receivedRole = role;
+      return ["mgr_1", "mgr_2"];
+    });
+    assert.equal(receivedRole, "manager");
+    assert.deepEqual([...ids].sort(), ["mgr_1", "mgr_2"]);
+  });
+
+  it("does not invoke the role resolver when no role is requested", async () => {
+    let called = false;
+    const ids = await resolveRecipientIds(
+      { userId: "u_1" },
+      async (_role) => {
+        called = true;
+        return [];
+      },
+    );
+    assert.equal(called, false);
+    assert.deepEqual([...ids], ["u_1"]);
+  });
+
+  it("dedupes a user that matches both userIds and the role lookup", async () => {
+    const ids = await resolveRecipientIds(
+      { userIds: ["u_1", "u_2"], role: "admin" },
+      async (_role) => ["u_2", "u_3"],
+    );
+    // u_2 appears via both sources but shows up only once.
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2", "u_3"]);
+  });
+
+  it("dedupes when userId, userIds, and role all overlap", async () => {
+    const ids = await resolveRecipientIds(
+      { userId: "u_1", userIds: ["u_1", "u_2"], role: "manager" },
+      async (_role) => ["u_2", "u_4"],
+    );
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2", "u_4"]);
+  });
+
+  it("filters out empty entries returned by the role resolver", async () => {
+    const ids = await resolveRecipientIds(
+      { role: "technician" },
+      async (_role) => ["u_1", "", "u_2"],
+    );
+    assert.deepEqual([...ids].sort(), ["u_1", "u_2"]);
+  });
+});
+
+describe("notificationFromRow", () => {
+  it("uses an explicit link when present", () => {
+    const out = notificationFromRow({
+      id: "n_1",
+      title: "T",
+      body: "B",
+      type: "system",
+      category: "system",
+      link: "/somewhere",
+      entity_type: "ticket",
+      entity_id: "tk_1",
+      read: false,
+      created_at: "2026-04-26T10:00:00.000Z",
+    });
+    assert.equal(out.link, "/somewhere");
+    assert.equal(out.entityType, "ticket");
+    assert.equal(out.entityId, "tk_1");
+    assert.equal(out.read, false);
+    assert.equal(out.createdAt, "2026-04-26T10:00:00.000Z");
+  });
+
+  it("falls back to defaultLinkFor when link is missing", () => {
+    const out = notificationFromRow({
+      id: "n_2",
+      title: "T",
+      body: "B",
+      type: "ticket.assigned",
+      category: "ticket.assigned",
+      entity_type: "ticket",
+      entity_id: "tk_42",
+    });
+    assert.equal(out.link, "/tickets/tk_42");
+  });
+
+  it("defaults missing category to 'system'", () => {
+    const out = notificationFromRow({
+      id: "n_3",
+      title: "T",
+      body: "B",
+      type: "system",
+    });
+    assert.equal(out.category, "system");
+    assert.equal(out.entityType, null);
+    assert.equal(out.entityId, null);
+    assert.equal(out.link, null);
+    assert.equal(out.read, false);
+    // createdAt should be a valid ISO string when no created_at supplied.
+    assert.ok(!Number.isNaN(Date.parse(out.createdAt)));
+  });
+});
