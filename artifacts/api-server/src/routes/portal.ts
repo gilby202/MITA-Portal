@@ -9,6 +9,7 @@ import {
   publishNotificationCreated,
   publishNotificationRead,
   registerSseClient,
+  sseClientCount,
   type NotificationCategory,
   type NotificationPayload,
 } from "../lib/notificationsBus";
@@ -3369,8 +3370,27 @@ router.get("/notifications/unread-count", async (req: AuthedRequest, res) => {
 //
 // Optional `?since=<iso timestamp>` replays any notifications created after
 // that timestamp before the live stream starts, so reconnecting clients catch
-// up missed events. Heartbeats every 25s keep proxies from idling the
-// connection.
+// up missed events.
+//
+// Lifecycle hardening (see notificationsBus for the registry side):
+//   * Per-user cap is enforced inside registerSseClient — the oldest tab is
+//     evicted when a user opens an Nth connection (default N=5).
+//   * Heartbeats every 25s keep proxies from idling the connection AND act
+//     as a reaper: a failed write means the socket is dead, so we tear down
+//     immediately rather than waiting for TCP to time out.
+//   * Hard max lifetime (default 30 minutes) forces clients to reconnect
+//     periodically. EventSource transparently reconnects with the same
+//     `?since=<lastTimestamp>`, so this is invisible to users but guarantees
+//     no stuck-open connection lingers indefinitely.
+const SSE_HEARTBEAT_MS = (() => {
+  const v = Number(process.env.SSE_HEARTBEAT_MS ?? 25_000);
+  return Number.isFinite(v) && v >= 1_000 ? Math.trunc(v) : 25_000;
+})();
+const SSE_MAX_LIFETIME_MS = (() => {
+  const v = Number(process.env.SSE_MAX_LIFETIME_MS ?? 30 * 60_000);
+  return Number.isFinite(v) && v >= 60_000 ? Math.trunc(v) : 30 * 60_000;
+})();
+
 router.get("/notifications/stream", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   res.setHeader("Content-Type", "text/event-stream");
@@ -3379,42 +3399,98 @@ router.get("/notifications/stream", async (req: AuthedRequest, res) => {
   res.setHeader("X-Accel-Buffering", "no");
   res.flushHeaders?.();
 
+  let cleanedUp = false;
+  let heartbeat: NodeJS.Timeout | null = null;
+  let lifetimeTimer: NodeJS.Timeout | null = null;
+  let unsubscribe: () => void = () => {};
+
+  const cleanup = (reason: string) => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (heartbeat) clearInterval(heartbeat);
+    if (lifetimeTimer) clearTimeout(lifetimeTimer);
+    try { unsubscribe(); } catch { /* ignore */ }
+    try { res.end(); } catch { /* ignore */ }
+    logger.debug(
+      { userId: user.id, reason, total: sseClientCount(), perUser: sseClientCount(user.id) },
+      "sse.disconnect",
+    );
+  };
+
+  // Make sure cleanup runs as soon as the client goes away, even mid-replay.
+  req.on("close", () => cleanup("client_closed"));
+  req.on("aborted", () => cleanup("client_aborted"));
+
+  // Register the connection FIRST so the per-user cap covers this socket
+  // throughout the (potentially long) replay query — otherwise a user could
+  // open many tabs that all sit in `await pool.query(...)` and exceed the cap.
+  const reg = registerSseClient(user.id, res, () => cleanup("evicted_by_newer_tab"));
+  unsubscribe = reg.unsubscribe;
+
+  logger.info(
+    {
+      userId: user.id,
+      perUser: reg.totalForUser,
+      total: reg.totalClients,
+      evicted: reg.evictedOldestForUser,
+    },
+    reg.evictedOldestForUser ? "sse.connect.evicted_oldest" : "sse.connect",
+  );
+
+  // Replay missed notifications (best-effort). Bail out at every step if the
+  // socket has already been cleaned up — by client close, eviction, or the
+  // lifetime timer — so we don't write to a torn-down response.
   const sinceRaw = typeof req.query.since === "string" ? req.query.since : null;
   const since = sinceRaw ? new Date(sinceRaw) : null;
-  if (since && !Number.isNaN(since.getTime())) {
+  if (since && !Number.isNaN(since.getTime()) && !cleanedUp) {
     try {
       const missed = await pool.query(
         "select * from notifications where created_at > $1 and (user_id = $2 or role = $3 or (user_id is null and role is null)) order by created_at asc",
         [since, user.id, user.role],
       );
       for (const row of missed.rows) {
+        if (cleanedUp) break;
         const payload = notificationFromRow(row);
-        res.write(`event: notification.created\n`);
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        try {
+          res.write(`event: notification.created\n`);
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        } catch {
+          cleanup("replay_write_failed");
+          break;
+        }
       }
     } catch (err) {
       logger.warn({ err, userId: user.id }, "Failed to replay missed notifications");
     }
   }
 
-  // Initial hello so the client knows the connection is established.
-  res.write(`event: hello\n`);
-  res.write(`data: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
+  if (cleanedUp) return;
 
-  const heartbeat: NodeJS.Timeout = setInterval(() => {
-    try { res.write(`: ping\n\n`); } catch { /* will be cleaned up below */ }
-  }, 25_000);
+  // Initial hello so the client knows the connection is established.
+  try {
+    res.write(`event: hello\n`);
+    res.write(`data: ${JSON.stringify({ at: new Date().toISOString() })}\n\n`);
+  } catch {
+    cleanup("hello_write_failed");
+    return;
+  }
+
+  heartbeat = setInterval(() => {
+    if (cleanedUp) return;
+    try {
+      res.write(`: ping\n\n`);
+    } catch {
+      // Socket is dead; reap immediately instead of waiting for TCP to notice.
+      cleanup("heartbeat_failed");
+    }
+  }, SSE_HEARTBEAT_MS);
   heartbeat.unref();
 
-  const unsubscribe = registerSseClient(user.id, res);
-
-  const cleanup = () => {
-    clearInterval(heartbeat);
-    unsubscribe();
-    try { res.end(); } catch { /* ignore */ }
-  };
-  req.on("close", cleanup);
-  req.on("aborted", cleanup);
+  // Force a graceful disconnect after the max lifetime so even a perfectly
+  // idle browser eventually rotates and we never accumulate ancient sockets.
+  // The client will reconnect automatically.
+  lifetimeTimer = setTimeout(() => cleanup("max_lifetime"), SSE_MAX_LIFETIME_MS);
+  lifetimeTimer.unref();
 });
 
 router.patch("/notifications/:id/read", async (req: AuthedRequest, res) => {
