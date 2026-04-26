@@ -729,7 +729,7 @@ export default function Assets() {
       );
     }
     return result;
-  }, [assets, search, categoryFilter, statusFilter, showRetired]);
+  }, [assets, search, categoryFilter, statusFilter, showRetired, mineOnly, currentUserId]);
 
   const userOptions = useMemo(
     () => (users ?? []).filter((u) => u.status !== "inactive").map((u) => ({ id: u.id, name: u.name })),
