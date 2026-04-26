@@ -56,7 +56,9 @@ import {
   CheckCircle2,
   Clock,
   Archive,
+  Lock,
 } from "lucide-react";
+import { VaultTab } from "./vault-tab";
 import { useQueryClient } from "@tanstack/react-query";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -403,6 +405,10 @@ export default function ClientDetail() {
               </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="vault">
+            <Lock className="mr-1 h-3.5 w-3.5" />
+            Vault
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
@@ -658,6 +664,10 @@ export default function ClientDetail() {
               ))}
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="vault" className="space-y-4">
+          <VaultTab clientId={id!} />
         </TabsContent>
       </Tabs>
 

@@ -610,8 +610,71 @@ export interface VaultItem {
   title: string;
   type: VaultItemType;
   visibility: NoteVisibility;
+  username?: string | null;
+  url?: string | null;
+  hasPassword: boolean;
+  hasNotes: boolean;
   lastAccessedBy?: string | null;
+  lastAccessedAt?: string | null;
   updatedAt: string;
+}
+
+export type VaultItemInputType =
+  (typeof VaultItemInputType)[keyof typeof VaultItemInputType];
+
+export const VaultItemInputType = {
+  password: "password",
+  network_note: "network_note",
+  configuration: "configuration",
+  file: "file",
+  site_doc: "site_doc",
+  equipment: "equipment",
+  vendor_account: "vendor_account",
+} as const;
+
+export interface VaultItemInput {
+  title: string;
+  type: VaultItemInputType;
+  visibility: NoteVisibility;
+  username?: string | null;
+  url?: string | null;
+  password?: string | null;
+  notes?: string | null;
+}
+
+export type VaultItemUpdateInputType =
+  (typeof VaultItemUpdateInputType)[keyof typeof VaultItemUpdateInputType];
+
+export const VaultItemUpdateInputType = {
+  password: "password",
+  network_note: "network_note",
+  configuration: "configuration",
+  file: "file",
+  site_doc: "site_doc",
+  equipment: "equipment",
+  vendor_account: "vendor_account",
+} as const;
+
+export interface VaultItemUpdateInput {
+  title?: string;
+  type?: VaultItemUpdateInputType;
+  visibility?: NoteVisibility;
+  username?: string | null;
+  url?: string | null;
+  password?: string | null;
+  notes?: string | null;
+}
+
+export interface VaultRevealInput {
+  reason?: string | null;
+}
+
+export interface VaultSecret {
+  id: string;
+  password?: string | null;
+  username?: string | null;
+  url?: string | null;
+  notes?: string | null;
 }
 
 export interface TaskInput {

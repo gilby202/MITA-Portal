@@ -1292,12 +1292,141 @@ export const ListClientVaultItemsResponseItem = zod.object({
     "admin_only",
     "billing_only",
   ]),
+  username: zod.string().nullish(),
+  url: zod.string().nullish(),
+  hasPassword: zod.boolean(),
+  hasNotes: zod.boolean(),
   lastAccessedBy: zod.string().nullish(),
+  lastAccessedAt: zod.string().nullish(),
   updatedAt: zod.string(),
 });
 export const ListClientVaultItemsResponse = zod.array(
   ListClientVaultItemsResponseItem,
 );
+
+/**
+ * @summary Add a new entry to a client vault
+ */
+export const CreateClientVaultItemParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const CreateClientVaultItemBody = zod.object({
+  title: zod.string(),
+  type: zod.enum([
+    "password",
+    "network_note",
+    "configuration",
+    "file",
+    "site_doc",
+    "equipment",
+    "vendor_account",
+  ]),
+  visibility: zod.enum([
+    "general_internal",
+    "sales_only",
+    "management_only",
+    "admin_only",
+    "billing_only",
+  ]),
+  username: zod.string().nullish(),
+  url: zod.string().nullish(),
+  password: zod.string().nullish(),
+  notes: zod.string().nullish(),
+});
+
+/**
+ * @summary Update a vault entry
+ */
+export const UpdateClientVaultItemParams = zod.object({
+  id: zod.coerce.string(),
+  itemId: zod.coerce.string(),
+});
+
+export const UpdateClientVaultItemBody = zod.object({
+  title: zod.string().optional(),
+  type: zod
+    .enum([
+      "password",
+      "network_note",
+      "configuration",
+      "file",
+      "site_doc",
+      "equipment",
+      "vendor_account",
+    ])
+    .optional(),
+  visibility: zod
+    .enum([
+      "general_internal",
+      "sales_only",
+      "management_only",
+      "admin_only",
+      "billing_only",
+    ])
+    .optional(),
+  username: zod.string().nullish(),
+  url: zod.string().nullish(),
+  password: zod.string().nullish(),
+  notes: zod.string().nullish(),
+});
+
+export const UpdateClientVaultItemResponse = zod.object({
+  id: zod.string(),
+  clientId: zod.string(),
+  title: zod.string(),
+  type: zod.enum([
+    "password",
+    "network_note",
+    "configuration",
+    "file",
+    "site_doc",
+    "equipment",
+    "vendor_account",
+  ]),
+  visibility: zod.enum([
+    "general_internal",
+    "sales_only",
+    "management_only",
+    "admin_only",
+    "billing_only",
+  ]),
+  username: zod.string().nullish(),
+  url: zod.string().nullish(),
+  hasPassword: zod.boolean(),
+  hasNotes: zod.boolean(),
+  lastAccessedBy: zod.string().nullish(),
+  lastAccessedAt: zod.string().nullish(),
+  updatedAt: zod.string(),
+});
+
+/**
+ * @summary Permanently delete a vault entry
+ */
+export const DeleteClientVaultItemParams = zod.object({
+  id: zod.coerce.string(),
+  itemId: zod.coerce.string(),
+});
+
+/**
+ * @summary Reveal a vault entry's secret values (audit-logged)
+ */
+export const RevealClientVaultItemParams = zod.object({
+  id: zod.coerce.string(),
+  itemId: zod.coerce.string(),
+});
+
+export const RevealClientVaultItemBody = zod.object({
+  reason: zod.string().nullish(),
+});
+
+export const RevealClientVaultItemResponse = zod.object({
+  id: zod.string(),
+  password: zod.string().nullish(),
+  username: zod.string().nullish(),
+  url: zod.string().nullish(),
+  notes: zod.string().nullish(),
+});
 
 /**
  * @summary Tasks list

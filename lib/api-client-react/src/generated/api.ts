@@ -113,6 +113,10 @@ import type {
   UserScheduleInput,
   UserUpdateInput,
   VaultItem,
+  VaultItemInput,
+  VaultItemUpdateInput,
+  VaultRevealInput,
+  VaultSecret,
   WorkSessionNoteInput,
 } from "./api.schemas";
 
@@ -3503,6 +3507,354 @@ export function useListClientVaultItems<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Add a new entry to a client vault
+ */
+export const getCreateClientVaultItemUrl = (id: string) => {
+  return `/api/clients/${id}/vault`;
+};
+
+export const createClientVaultItem = async (
+  id: string,
+  vaultItemInput: VaultItemInput,
+  options?: RequestInit,
+): Promise<VaultItem> => {
+  return customFetch<VaultItem>(getCreateClientVaultItemUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(vaultItemInput),
+  });
+};
+
+export const getCreateClientVaultItemMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createClientVaultItem>>,
+    TError,
+    { id: string; data: BodyType<VaultItemInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createClientVaultItem>>,
+  TError,
+  { id: string; data: BodyType<VaultItemInput> },
+  TContext
+> => {
+  const mutationKey = ["createClientVaultItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createClientVaultItem>>,
+    { id: string; data: BodyType<VaultItemInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createClientVaultItem(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateClientVaultItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createClientVaultItem>>
+>;
+export type CreateClientVaultItemMutationBody = BodyType<VaultItemInput>;
+export type CreateClientVaultItemMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Add a new entry to a client vault
+ */
+export const useCreateClientVaultItem = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createClientVaultItem>>,
+    TError,
+    { id: string; data: BodyType<VaultItemInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createClientVaultItem>>,
+  TError,
+  { id: string; data: BodyType<VaultItemInput> },
+  TContext
+> => {
+  return useMutation(getCreateClientVaultItemMutationOptions(options));
+};
+
+/**
+ * @summary Update a vault entry
+ */
+export const getUpdateClientVaultItemUrl = (id: string, itemId: string) => {
+  return `/api/clients/${id}/vault/${itemId}`;
+};
+
+export const updateClientVaultItem = async (
+  id: string,
+  itemId: string,
+  vaultItemUpdateInput: VaultItemUpdateInput,
+  options?: RequestInit,
+): Promise<VaultItem> => {
+  return customFetch<VaultItem>(getUpdateClientVaultItemUrl(id, itemId), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(vaultItemUpdateInput),
+  });
+};
+
+export const getUpdateClientVaultItemMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateClientVaultItem>>,
+    TError,
+    { id: string; itemId: string; data: BodyType<VaultItemUpdateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateClientVaultItem>>,
+  TError,
+  { id: string; itemId: string; data: BodyType<VaultItemUpdateInput> },
+  TContext
+> => {
+  const mutationKey = ["updateClientVaultItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateClientVaultItem>>,
+    { id: string; itemId: string; data: BodyType<VaultItemUpdateInput> }
+  > = (props) => {
+    const { id, itemId, data } = props ?? {};
+
+    return updateClientVaultItem(id, itemId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateClientVaultItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateClientVaultItem>>
+>;
+export type UpdateClientVaultItemMutationBody = BodyType<VaultItemUpdateInput>;
+export type UpdateClientVaultItemMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update a vault entry
+ */
+export const useUpdateClientVaultItem = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateClientVaultItem>>,
+    TError,
+    { id: string; itemId: string; data: BodyType<VaultItemUpdateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateClientVaultItem>>,
+  TError,
+  { id: string; itemId: string; data: BodyType<VaultItemUpdateInput> },
+  TContext
+> => {
+  return useMutation(getUpdateClientVaultItemMutationOptions(options));
+};
+
+/**
+ * @summary Permanently delete a vault entry
+ */
+export const getDeleteClientVaultItemUrl = (id: string, itemId: string) => {
+  return `/api/clients/${id}/vault/${itemId}`;
+};
+
+export const deleteClientVaultItem = async (
+  id: string,
+  itemId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteClientVaultItemUrl(id, itemId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteClientVaultItemMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteClientVaultItem>>,
+    TError,
+    { id: string; itemId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteClientVaultItem>>,
+  TError,
+  { id: string; itemId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteClientVaultItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteClientVaultItem>>,
+    { id: string; itemId: string }
+  > = (props) => {
+    const { id, itemId } = props ?? {};
+
+    return deleteClientVaultItem(id, itemId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteClientVaultItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteClientVaultItem>>
+>;
+
+export type DeleteClientVaultItemMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Permanently delete a vault entry
+ */
+export const useDeleteClientVaultItem = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteClientVaultItem>>,
+    TError,
+    { id: string; itemId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteClientVaultItem>>,
+  TError,
+  { id: string; itemId: string },
+  TContext
+> => {
+  return useMutation(getDeleteClientVaultItemMutationOptions(options));
+};
+
+/**
+ * @summary Reveal a vault entry's secret values (audit-logged)
+ */
+export const getRevealClientVaultItemUrl = (id: string, itemId: string) => {
+  return `/api/clients/${id}/vault/${itemId}/reveal`;
+};
+
+export const revealClientVaultItem = async (
+  id: string,
+  itemId: string,
+  vaultRevealInput?: VaultRevealInput,
+  options?: RequestInit,
+): Promise<VaultSecret> => {
+  return customFetch<VaultSecret>(getRevealClientVaultItemUrl(id, itemId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(vaultRevealInput),
+  });
+};
+
+export const getRevealClientVaultItemMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revealClientVaultItem>>,
+    TError,
+    { id: string; itemId: string; data: BodyType<VaultRevealInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof revealClientVaultItem>>,
+  TError,
+  { id: string; itemId: string; data: BodyType<VaultRevealInput> },
+  TContext
+> => {
+  const mutationKey = ["revealClientVaultItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof revealClientVaultItem>>,
+    { id: string; itemId: string; data: BodyType<VaultRevealInput> }
+  > = (props) => {
+    const { id, itemId, data } = props ?? {};
+
+    return revealClientVaultItem(id, itemId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RevealClientVaultItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof revealClientVaultItem>>
+>;
+export type RevealClientVaultItemMutationBody = BodyType<VaultRevealInput>;
+export type RevealClientVaultItemMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Reveal a vault entry's secret values (audit-logged)
+ */
+export const useRevealClientVaultItem = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revealClientVaultItem>>,
+    TError,
+    { id: string; itemId: string; data: BodyType<VaultRevealInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof revealClientVaultItem>>,
+  TError,
+  { id: string; itemId: string; data: BodyType<VaultRevealInput> },
+  TContext
+> => {
+  return useMutation(getRevealClientVaultItemMutationOptions(options));
+};
 
 /**
  * @summary Tasks list

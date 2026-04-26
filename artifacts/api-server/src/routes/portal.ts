@@ -35,6 +35,7 @@ import {
   validatePushEndpoint,
   type WebPushPayload,
 } from "../lib/webPush";
+import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
 
 const router: IRouter = Router();
 
@@ -2491,15 +2492,232 @@ router.post("/clients/:id/notes", async (req: AuthedRequest, res) => {
   res.status(201).json(noteRow({ id: noteId, client_id: params.id, body: body.body, visibility: body.visibility, created_by_name: req.portalUser!.name, updated_at: new Date() }));
 });
 
+// Vault items hold credentials and other sensitive client data. Access is
+// gated by both:
+//   * the per-action vault permission (view / add / edit / delete) so admins
+//     can grant just-enough access per role through the Permissions page, and
+//   * the per-item visibility (admin_only / manager_only / all_staff) so that
+//     individual entries can be locked down even when a role has vault.view.
+//
+// Listing returns only metadata + non-secret fields (username, url). The
+// actual password and notes are only returned via the dedicated /reveal
+// endpoint, which writes a row into document_access_logs and emits a
+// vault_view audit event so privileged access is always traceable.
+
+function vaultMetaRow(row: any) {
+  let username: string | null = null;
+  let url: string | null = null;
+  let hasPassword = false;
+  let hasNotes = false;
+  if (typeof row.encrypted_body === "string" && row.encrypted_body.length > 0) {
+    try {
+      const body = decryptVaultBody(row.encrypted_body);
+      username = body.username?.trim() || null;
+      url = body.url?.trim() || null;
+      hasPassword = !!body.password && body.password.length > 0;
+      hasNotes = !!body.notes && body.notes.trim().length > 0;
+    } catch (err) {
+      logger.error({ err, vaultItemId: row.id }, "Failed to decrypt vault metadata");
+    }
+  }
+  return {
+    id: row.id,
+    clientId: row.client_id,
+    title: row.title,
+    type: row.type,
+    visibility: row.visibility,
+    username,
+    url,
+    hasPassword,
+    hasNotes,
+    lastAccessedBy: row.last_accessed_by ?? null,
+    lastAccessedAt: iso(row.last_accessed_at) ?? null,
+    updatedAt: iso(row.updated_at) ?? today(),
+  };
+}
+
+async function loadVaultItem(itemId: string, clientId: string) {
+  const result = await pool.query(
+    `select vi.*, u.name as last_accessed_by, dal.created_at as last_accessed_at
+     from vault_items vi
+     left join portal_users u on u.id = vi.last_accessed_by_id
+     left join lateral (
+       select created_at from document_access_logs
+       where vault_item_id = vi.id and action = 'view'
+       order by created_at desc limit 1
+     ) dal on true
+     where vi.id = $1 and vi.client_id = $2`,
+    [itemId, clientId],
+  );
+  return result.rows[0] ?? null;
+}
+
 router.get("/clients/:id/vault", async (req: AuthedRequest, res) => {
   const params = api.ListClientVaultItemsParams.parse(req.params);
-  const result = await pool.query("select vi.*, u.name as last_accessed_by from vault_items vi left join portal_users u on u.id = vi.last_accessed_by_id where vi.client_id = $1 order by vi.updated_at desc", [params.id]);
-  const visible = result.rows.filter((item) => visibleTo(req.portalUser!.role, item.visibility));
-  for (const item of visible) {
-    await pool.query("update vault_items set last_accessed_by_id = $1 where id = $2", [req.portalUser!.id, item.id]);
-    await pool.query("insert into document_access_logs (id, actor_id, vault_item_id, action) values ($1,$2,$3,'view')", [id("dal"), req.portalUser!.id, item.id]);
+  const user = req.portalUser!;
+  const allowed = await canDbWithOverride(user.id, user.role, "vault", "view");
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  const result = await pool.query(
+    `select vi.*, u.name as last_accessed_by, dal.created_at as last_accessed_at
+     from vault_items vi
+     left join portal_users u on u.id = vi.last_accessed_by_id
+     left join lateral (
+       select created_at from document_access_logs
+       where vault_item_id = vi.id and action = 'view'
+       order by created_at desc limit 1
+     ) dal on true
+     where vi.client_id = $1 order by vi.updated_at desc`,
+    [params.id],
+  );
+  const visible = result.rows.filter((item) => visibleTo(user.role, item.visibility));
+  res.json(visible.map(vaultMetaRow));
+});
+
+router.post("/clients/:id/vault", async (req: AuthedRequest, res) => {
+  const params = api.CreateClientVaultItemParams.parse(req.params);
+  const body = api.CreateClientVaultItemBody.parse(req.body);
+  const user = req.portalUser!;
+  const allowed = await canDbWithOverride(user.id, user.role, "vault", "add");
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  if (!visibleTo(user.role, body.visibility)) {
+    res.status(403).json({ message: "Cannot create an entry with visibility you cannot read" });
+    return;
   }
-  res.json(api.ListClientVaultItemsResponse.parse(visible.map((item) => ({ id: item.id, clientId: item.client_id, title: item.title, type: item.type, visibility: item.visibility, lastAccessedBy: item.last_accessed_by ?? null, updatedAt: iso(item.updated_at) ?? today() }))));
+  const clientCheck = await pool.query("select 1 from clients where id = $1", [params.id]);
+  if (clientCheck.rowCount === 0) { res.status(404).json({ message: "Client not found" }); return; }
+  const title = body.title.trim();
+  if (!title) { res.status(400).json({ message: "Title is required" }); return; }
+  const payload: VaultBody = {
+    password: body.password ?? undefined,
+    username: body.username ?? undefined,
+    url: body.url ?? undefined,
+    notes: body.notes ?? undefined,
+  };
+  const itemId = id("v");
+  const encrypted = encryptVaultBody(payload);
+  await pool.query(
+    "insert into vault_items (id, client_id, title, type, visibility, encrypted_body) values ($1,$2,$3,$4,$5,$6)",
+    [itemId, params.id, title, body.type, body.visibility, encrypted],
+  );
+  await audit(
+    user.id,
+    "vault_create",
+    "vault",
+    itemId,
+    `${user.name} added vault entry "${title}"`,
+    { clientId: params.id, type: body.type, visibility: body.visibility },
+  );
+  const row = await loadVaultItem(itemId, params.id);
+  res.status(201).json(vaultMetaRow(row));
+});
+
+router.patch("/clients/:id/vault/:itemId", async (req: AuthedRequest, res) => {
+  const params = api.UpdateClientVaultItemParams.parse(req.params);
+  const clientId = params.id;
+  const itemId = params.itemId;
+  const user = req.portalUser!;
+  const allowed = await canDbWithOverride(user.id, user.role, "vault", "edit");
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  const existing = await loadVaultItem(itemId, clientId);
+  if (!existing) { res.status(404).json({ message: "Vault item not found" }); return; }
+  if (!visibleTo(user.role, existing.visibility)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const body = api.UpdateClientVaultItemBody.parse(req.body);
+  if (body.visibility && !visibleTo(user.role, body.visibility)) {
+    res.status(403).json({ message: "Cannot set visibility you cannot read" });
+    return;
+  }
+  const current = (() => {
+    try { return decryptVaultBody(existing.encrypted_body); } catch { return {} as VaultBody; }
+  })();
+  const merged: VaultBody = {
+    password: body.password !== undefined ? (body.password ?? undefined) : current.password,
+    username: body.username !== undefined ? (body.username ?? undefined) : current.username,
+    url: body.url !== undefined ? (body.url ?? undefined) : current.url,
+    notes: body.notes !== undefined ? (body.notes ?? undefined) : current.notes,
+  };
+  const newTitle = body.title !== undefined ? body.title.trim() : existing.title;
+  if (!newTitle) { res.status(400).json({ message: "Title is required" }); return; }
+  const newType = body.type ?? existing.type;
+  const newVisibility = body.visibility ?? existing.visibility;
+  await pool.query(
+    "update vault_items set title = $1, type = $2, visibility = $3, encrypted_body = $4, updated_at = now() where id = $5",
+    [newTitle, newType, newVisibility, encryptVaultBody(merged), itemId],
+  );
+  await audit(
+    user.id,
+    "vault_update",
+    "vault",
+    itemId,
+    `${user.name} updated vault entry "${newTitle}"`,
+    { clientId },
+  );
+  const row = await loadVaultItem(itemId, clientId);
+  res.json(vaultMetaRow(row));
+});
+
+router.delete("/clients/:id/vault/:itemId", async (req: AuthedRequest, res) => {
+  const params = api.DeleteClientVaultItemParams.parse(req.params);
+  const clientId = params.id;
+  const itemId = params.itemId;
+  const user = req.portalUser!;
+  const allowed = await canDbWithOverride(user.id, user.role, "vault", "delete");
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  const existing = await loadVaultItem(itemId, clientId);
+  if (!existing) { res.status(404).end(); return; }
+  if (!visibleTo(user.role, existing.visibility)) { res.status(403).json({ message: "Forbidden" }); return; }
+  await pool.query("delete from document_access_logs where vault_item_id = $1", [itemId]);
+  await pool.query("delete from vault_items where id = $1", [itemId]);
+  await audit(
+    user.id,
+    "vault_delete",
+    "vault",
+    itemId,
+    `${user.name} deleted vault entry "${existing.title}"`,
+    { clientId },
+  );
+  res.status(204).end();
+});
+
+router.post("/clients/:id/vault/:itemId/reveal", async (req: AuthedRequest, res) => {
+  const params = api.RevealClientVaultItemParams.parse(req.params);
+  const clientId = params.id;
+  const itemId = params.itemId;
+  const user = req.portalUser!;
+  const allowed = await canDbWithOverride(user.id, user.role, "vault", "view");
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  const existing = await loadVaultItem(itemId, clientId);
+  if (!existing) { res.status(404).json({ message: "Vault item not found" }); return; }
+  if (!visibleTo(user.role, existing.visibility)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const reasonRaw = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  const reason = reasonRaw.slice(0, 280);
+  let body: VaultBody;
+  try {
+    body = decryptVaultBody(existing.encrypted_body);
+  } catch (err) {
+    logger.error({ err, vaultItemId: itemId }, "Vault decrypt failed");
+    res.status(500).json({ message: "Could not decrypt vault entry" });
+    return;
+  }
+  await pool.query("update vault_items set last_accessed_by_id = $1 where id = $2", [user.id, itemId]);
+  await pool.query(
+    "insert into document_access_logs (id, actor_id, vault_item_id, action) values ($1,$2,$3,'view')",
+    [id("dal"), user.id, itemId],
+  );
+  await audit(
+    user.id,
+    "vault_view",
+    "vault",
+    itemId,
+    `${user.name} revealed vault entry "${existing.title}"${reason ? ` (reason: ${reason})` : ""}`,
+    { clientId, reason: reason || null },
+  );
+  res.json({
+    id: itemId,
+    password: body.password ?? null,
+    username: body.username ?? null,
+    url: body.url ?? null,
+    notes: body.notes ?? null,
+  });
 });
 
 router.get("/permissions/me/can", async (req: AuthedRequest, res) => {

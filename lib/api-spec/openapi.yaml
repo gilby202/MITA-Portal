@@ -653,6 +653,85 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/VaultItem"
+    post:
+      operationId: createClientVaultItem
+      tags: [portal]
+      summary: Add a new entry to a client vault
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultItemInput"
+      responses:
+        "201":
+          description: Created vault item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultItem"
+  /clients/{id}/vault/{itemId}:
+    patch:
+      operationId: updateClientVaultItem
+      tags: [portal]
+      summary: Update a vault entry
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultItemUpdateInput"
+      responses:
+        "200":
+          description: Updated vault item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultItem"
+    delete:
+      operationId: deleteClientVaultItem
+      tags: [portal]
+      summary: Permanently delete a vault entry
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Deleted }
+  /clients/{id}/vault/{itemId}/reveal:
+    post:
+      operationId: revealClientVaultItem
+      tags: [portal]
+      summary: Reveal a vault entry's secret values (audit-logged)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+        - name: itemId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VaultRevealInput"
+      responses:
+        "200":
+          description: Decrypted vault secret
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultSecret"
   /tasks:
     get:
       operationId: listTasks
@@ -2393,9 +2472,50 @@ components:
         type: { type: string, enum: [password, network_note, configuration, file, site_doc, equipment, vendor_account] }
         visibility:
           $ref: "#/components/schemas/NoteVisibility"
+        username: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        hasPassword: { type: boolean }
+        hasNotes: { type: boolean }
         lastAccessedBy: { type: string, nullable: true }
+        lastAccessedAt: { type: string, nullable: true }
         updatedAt: { type: string }
-      required: [id, clientId, title, type, visibility, updatedAt]
+      required: [id, clientId, title, type, visibility, hasPassword, hasNotes, updatedAt]
+    VaultItemInput:
+      type: object
+      properties:
+        title: { type: string }
+        type: { type: string, enum: [password, network_note, configuration, file, site_doc, equipment, vendor_account] }
+        visibility:
+          $ref: "#/components/schemas/NoteVisibility"
+        username: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        password: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+      required: [title, type, visibility]
+    VaultItemUpdateInput:
+      type: object
+      properties:
+        title: { type: string }
+        type: { type: string, enum: [password, network_note, configuration, file, site_doc, equipment, vendor_account] }
+        visibility:
+          $ref: "#/components/schemas/NoteVisibility"
+        username: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        password: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+    VaultRevealInput:
+      type: object
+      properties:
+        reason: { type: string, nullable: true }
+    VaultSecret:
+      type: object
+      properties:
+        id: { type: string }
+        password: { type: string, nullable: true }
+        username: { type: string, nullable: true }
+        url: { type: string, nullable: true }
+        notes: { type: string, nullable: true }
+      required: [id]
     Task:
       type: object
       properties:

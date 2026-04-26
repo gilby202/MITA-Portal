@@ -14,6 +14,11 @@ export interface VaultItem {
   title: string;
   type: VaultItemType;
   visibility: NoteVisibility;
+  username?: string | null;
+  url?: string | null;
+  hasPassword: boolean;
+  hasNotes: boolean;
   lastAccessedBy?: string | null;
+  lastAccessedAt?: string | null;
   updatedAt: string;
 }
