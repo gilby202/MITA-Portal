@@ -1036,6 +1036,71 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationPreferences"
+  /push/vapid-public-key:
+    get:
+      operationId: getPushVapidPublicKey
+      tags: [portal]
+      summary: VAPID public key for browser push subscription
+      responses:
+        "200":
+          description: "Public key (or `configured: false` if push is not set up)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushVapidPublicKey"
+  /push/subscriptions:
+    get:
+      operationId: listPushSubscriptions
+      tags: [portal]
+      summary: List the current user's browser push subscriptions
+      responses:
+        "200":
+          description: Subscriptions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PushSubscription"
+    post:
+      operationId: createPushSubscription
+      tags: [portal]
+      summary: Register or refresh a browser push subscription for this user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscriptionInput"
+      responses:
+        "200":
+          description: Stored subscription
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushSubscription"
+  /push/subscriptions/{id}:
+    delete:
+      operationId: deletePushSubscription
+      tags: [portal]
+      summary: Remove a browser push subscription
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "204":
+          description: Removed
+  /push/test:
+    post:
+      operationId: sendPushTest
+      tags: [portal]
+      summary: Send a test browser push to all of the current user's subscriptions
+      responses:
+        "200":
+          description: Send result summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushTestResult"
   /pto-requests:
     get:
       operationId: listPtoRequests
@@ -2587,6 +2652,46 @@ components:
         quietHours:
           $ref: "#/components/schemas/QuietHours"
       required: [categories, quietHours]
+    PushVapidPublicKey:
+      type: object
+      properties:
+        publicKey: { type: string, nullable: true, description: "URL-safe base64 VAPID public key" }
+        configured: { type: boolean, description: "True when the server has VAPID keys and can send Web Push" }
+      required: [publicKey, configured]
+    PushSubscription:
+      type: object
+      properties:
+        id: { type: string }
+        endpoint: { type: string }
+        userAgent: { type: string, nullable: true }
+        label: { type: string, nullable: true }
+        createdAt: { type: string }
+        lastSeenAt: { type: string, nullable: true }
+        lastSuccessAt: { type: string, nullable: true }
+        lastErrorAt: { type: string, nullable: true }
+        lastErrorMessage: { type: string, nullable: true }
+      required: [id, endpoint, userAgent, label, createdAt, lastSeenAt, lastSuccessAt, lastErrorAt, lastErrorMessage]
+    PushSubscriptionKeys:
+      type: object
+      properties:
+        p256dh: { type: string }
+        auth: { type: string }
+      required: [p256dh, auth]
+    PushSubscriptionInput:
+      type: object
+      properties:
+        endpoint: { type: string }
+        keys: { $ref: "#/components/schemas/PushSubscriptionKeys" }
+        userAgent: { type: string, nullable: true }
+        label: { type: string, nullable: true }
+      required: [endpoint, keys]
+    PushTestResult:
+      type: object
+      properties:
+        sent: { type: integer }
+        failed: { type: integer }
+        removed: { type: integer }
+      required: [sent, failed, removed]
     PtoRequest:
       type: object
       properties:

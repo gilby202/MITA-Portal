@@ -27,6 +27,14 @@ import {
   type PreferenceMatrix,
   type QuietHours,
 } from "../lib/notificationPreferences";
+import {
+  getCachedVapidPublicKey,
+  isPushConfigured,
+  loadVapid,
+  sendWebPush,
+  validatePushEndpoint,
+  type WebPushPayload,
+} from "../lib/webPush";
 
 const router: IRouter = Router();
 
@@ -399,9 +407,14 @@ async function loadPreferencesFor(userIds: string[]): Promise<Map<string, { pref
 }
 
 /**
- * Hand a delivery action off to an out-of-process channel (email, push). This
- * is a stub today: real delivery will be wired up by the email/push tasks. We
- * log so test runs and ops can see exactly which channels would have fired.
+ * Hand a delivery action off to an out-of-process channel.
+ *
+ * - `in_app` is a no-op here; the row insert + SSE fan-out already happened.
+ * - `email` is still a stub; the email task will own real delivery.
+ * - `push` is wired up: we kick off Web Push to all of the recipient's
+ *   subscriptions in the background so the synchronous notification create
+ *   path stays fast. The push helper itself logs and cleans up dead
+ *   endpoints, so we just swallow errors here.
  */
 function deliverChannel(channel: NotificationChannel, recipientId: string, payload: NotificationPayload): void {
   if (channel === "in_app") return;
@@ -409,6 +422,31 @@ function deliverChannel(channel: NotificationChannel, recipientId: string, paylo
     { channel, recipientId, category: payload.category, notificationId: payload.id },
     "notification.channel.deliver",
   );
+  if (channel === "push") {
+    const wp: WebPushPayload = {
+      title: payload.title,
+      body: payload.body,
+      url: payload.link ?? null,
+      tag: payload.entityType && payload.entityId ? `${payload.entityType}:${payload.entityId}` : payload.id,
+      // The SW resolves these against its scope, so a relative path stays
+      // inside the portal's BASE_PATH (e.g. /it-employee-portal/favicon.svg).
+      icon: "favicon.svg",
+      badge: "favicon.svg",
+      data: {
+        notificationId: payload.id,
+        category: payload.category,
+        type: payload.type,
+        entityType: payload.entityType,
+        entityId: payload.entityId,
+      },
+    };
+    void sendWebPush(recipientId, wp).catch((err) => {
+      logger.warn(
+        { err, recipientId, notificationId: payload.id },
+        "notification.channel.push.error",
+      );
+    });
+  }
 }
 
 /**
@@ -759,6 +797,31 @@ async function seed() {
   await pool.query("create index if not exists asset_assignment_history_asset_idx on asset_assignment_history (asset_id, changed_at desc)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
+  await pool.query(`
+    create table if not exists push_subscriptions (
+      id text primary key,
+      user_id text not null,
+      endpoint text not null unique,
+      p256dh text not null,
+      auth text not null,
+      user_agent text,
+      label text,
+      created_at timestamptz not null default now(),
+      last_seen_at timestamptz not null default now(),
+      last_success_at timestamptz,
+      last_error_at timestamptz,
+      last_error_message text,
+      failure_count integer not null default 0
+    )
+  `);
+  await pool.query("create index if not exists push_subscriptions_user_idx on push_subscriptions (user_id)");
+  await pool.query(`
+    create table if not exists app_settings (
+      key text primary key,
+      value text,
+      updated_at timestamptz not null default now()
+    )
+  `);
   // Seed default checklist templates idempotently so this works even when portal_users already exists.
   await pool.query(`
     insert into checklist_templates (id, role, label, sort_order) values
@@ -3580,6 +3643,161 @@ router.put("/notifications/preferences", async (req: AuthedRequest, res) => {
   await audit(user.id, "notification_preferences_update", "portal_user", user.id, `${user.name} updated notification preferences`);
   const payload = await buildPreferencesResponse(user.id);
   res.json(api.UpdateNotificationPreferencesResponse.parse(payload));
+});
+
+// ---------------------------------------------------------------------------
+// Web Push subscriptions
+// ---------------------------------------------------------------------------
+
+function pushSubscriptionRow(row: any) {
+  return {
+    id: row.id,
+    endpoint: row.endpoint,
+    userAgent: row.user_agent ?? null,
+    label: row.label ?? null,
+    createdAt: iso(row.created_at) ?? today(),
+    lastSeenAt: iso(row.last_seen_at),
+    lastSuccessAt: iso(row.last_success_at),
+    lastErrorAt: iso(row.last_error_at),
+    lastErrorMessage: row.last_error_message ?? null,
+  };
+}
+
+// The browser needs the VAPID public key to call PushManager.subscribe(). We
+// expose `configured: false` (rather than a 500) when the server hasn't been
+// able to bootstrap a key pair yet so the UI can show a friendly message.
+router.get("/push/vapid-public-key", async (_req: AuthedRequest, res) => {
+  await loadVapid();
+  const publicKey = getCachedVapidPublicKey();
+  res.json(api.GetPushVapidPublicKeyResponse.parse({
+    publicKey: publicKey ?? null,
+    configured: isPushConfigured(),
+  }));
+});
+
+router.get("/push/subscriptions", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const result = await pool.query(
+    "select * from push_subscriptions where user_id = $1 order by created_at desc",
+    [user.id],
+  );
+  res.json(api.ListPushSubscriptionsResponse.parse(result.rows.map((r) => pushSubscriptionRow(r))));
+});
+
+// Idempotent on (user_id, endpoint): if the same browser re-subscribes (e.g.
+// the SW was reinstalled with the same keys) we update the existing row in
+// place so we don't accumulate duplicates per device. We also reuse the
+// existing id so subsequent DELETEs from any tab work as expected.
+router.post("/push/subscriptions", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const body = api.CreatePushSubscriptionBody.parse(req.body);
+
+  // Reject endpoints that aren't real Web Push backends. This is the SSRF
+  // boundary — without it, an authenticated user could register an arbitrary
+  // URL and have the server send signed POSTs to it on every notification.
+  try {
+    validatePushEndpoint(body.endpoint);
+  } catch (err) {
+    res.status(400).json({ message: err instanceof Error ? err.message : "Invalid push endpoint." });
+    return;
+  }
+
+  const cfg = await loadVapid();
+  if (!cfg) {
+    res.status(503).json({ message: "Push is not configured on this server." });
+    return;
+  }
+
+  const existing = await pool.query(
+    "select id from push_subscriptions where endpoint = $1",
+    [body.endpoint],
+  );
+
+  let row;
+  if (existing.rows[0]) {
+    const result = await pool.query(
+      `update push_subscriptions
+          set user_id = $1, p256dh = $2, auth = $3, user_agent = $4, label = $5,
+              last_seen_at = now(), failure_count = 0, last_error_at = null, last_error_message = null
+        where id = $6
+        returning *`,
+      [
+        user.id,
+        body.keys.p256dh,
+        body.keys.auth,
+        body.userAgent ?? null,
+        body.label ?? null,
+        existing.rows[0].id,
+      ],
+    );
+    row = result.rows[0];
+  } else {
+    const subId = id("push");
+    const result = await pool.query(
+      `insert into push_subscriptions
+          (id, user_id, endpoint, p256dh, auth, user_agent, label)
+        values ($1,$2,$3,$4,$5,$6,$7)
+        returning *`,
+      [
+        subId,
+        user.id,
+        body.endpoint,
+        body.keys.p256dh,
+        body.keys.auth,
+        body.userAgent ?? null,
+        body.label ?? null,
+      ],
+    );
+    row = result.rows[0];
+    await audit(
+      user.id,
+      "push_subscription_create",
+      "portal_user",
+      user.id,
+      `${user.name} enabled browser push${body.userAgent ? ` (${body.userAgent})` : ""}`,
+    );
+  }
+
+  res.json(api.CreatePushSubscriptionResponse.parse(pushSubscriptionRow(row)));
+});
+
+router.delete("/push/subscriptions/:id", async (req: AuthedRequest, res) => {
+  const params = api.DeletePushSubscriptionParams.parse(req.params);
+  const user = req.portalUser!;
+  const result = await pool.query(
+    "delete from push_subscriptions where id = $1 and user_id = $2 returning id",
+    [params.id, user.id],
+  );
+  if (result.rowCount === 0) {
+    res.status(404).json({ message: "Subscription not found" });
+    return;
+  }
+  await audit(
+    user.id,
+    "push_subscription_delete",
+    "portal_user",
+    user.id,
+    `${user.name} removed a browser push subscription`,
+  );
+  res.status(204).end();
+});
+
+router.post("/push/test", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const result = await sendWebPush(user.id, {
+    title: "Test notification",
+    body: "If you can read this, browser push is working on this device.",
+    url: "/notifications",
+    tag: `test-${user.id}`,
+    icon: "favicon.svg",
+    badge: "favicon.svg",
+    data: { test: true },
+  });
+  res.json(api.SendPushTestResponse.parse({
+    sent: result.sent,
+    failed: result.failed,
+    removed: result.removed,
+  }));
 });
 
 router.get("/pto-requests", async (req: AuthedRequest, res) => {

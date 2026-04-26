@@ -899,6 +899,43 @@ export interface NotificationPreferencesUpdate {
   quietHours: QuietHours;
 }
 
+export interface PushVapidPublicKey {
+  /** URL-safe base64 VAPID public key */
+  publicKey: string | null;
+  /** True when the server has VAPID keys and can send Web Push */
+  configured: boolean;
+}
+
+export interface PushSubscription {
+  id: string;
+  endpoint: string;
+  userAgent: string | null;
+  label: string | null;
+  createdAt: string;
+  lastSeenAt: string | null;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastErrorMessage: string | null;
+}
+
+export interface PushSubscriptionKeys {
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushSubscriptionInput {
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+  userAgent?: string | null;
+  label?: string | null;
+}
+
+export interface PushTestResult {
+  sent: number;
+  failed: number;
+  removed: number;
+}
+
 export type PtoRequestType =
   (typeof PtoRequestType)[keyof typeof PtoRequestType];
 

@@ -2164,6 +2164,78 @@ export const UpdateNotificationPreferencesResponse = zod.object({
 });
 
 /**
+ * @summary VAPID public key for browser push subscription
+ */
+export const GetPushVapidPublicKeyResponse = zod.object({
+  publicKey: zod
+    .string()
+    .nullable()
+    .describe("URL-safe base64 VAPID public key"),
+  configured: zod
+    .boolean()
+    .describe("True when the server has VAPID keys and can send Web Push"),
+});
+
+/**
+ * @summary List the current user's browser push subscriptions
+ */
+export const ListPushSubscriptionsResponseItem = zod.object({
+  id: zod.string(),
+  endpoint: zod.string(),
+  userAgent: zod.string().nullable(),
+  label: zod.string().nullable(),
+  createdAt: zod.string(),
+  lastSeenAt: zod.string().nullable(),
+  lastSuccessAt: zod.string().nullable(),
+  lastErrorAt: zod.string().nullable(),
+  lastErrorMessage: zod.string().nullable(),
+});
+export const ListPushSubscriptionsResponse = zod.array(
+  ListPushSubscriptionsResponseItem,
+);
+
+/**
+ * @summary Register or refresh a browser push subscription for this user
+ */
+export const CreatePushSubscriptionBody = zod.object({
+  endpoint: zod.string(),
+  keys: zod.object({
+    p256dh: zod.string(),
+    auth: zod.string(),
+  }),
+  userAgent: zod.string().nullish(),
+  label: zod.string().nullish(),
+});
+
+export const CreatePushSubscriptionResponse = zod.object({
+  id: zod.string(),
+  endpoint: zod.string(),
+  userAgent: zod.string().nullable(),
+  label: zod.string().nullable(),
+  createdAt: zod.string(),
+  lastSeenAt: zod.string().nullable(),
+  lastSuccessAt: zod.string().nullable(),
+  lastErrorAt: zod.string().nullable(),
+  lastErrorMessage: zod.string().nullable(),
+});
+
+/**
+ * @summary Remove a browser push subscription
+ */
+export const DeletePushSubscriptionParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
+ * @summary Send a test browser push to all of the current user's subscriptions
+ */
+export const SendPushTestResponse = zod.object({
+  sent: zod.number(),
+  failed: zod.number(),
+  removed: zod.number(),
+});
+
+/**
  * @summary PTO requests
  */
 export const ListPtoRequestsResponseItem = zod.object({

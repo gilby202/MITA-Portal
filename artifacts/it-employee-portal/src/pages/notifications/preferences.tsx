@@ -20,6 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Bell, BellOff, Check, ChevronLeft, Loader2, Lock } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { PushSubscriptionsCard } from "@/components/push-subscriptions-card";
 
 const GROUP_LABELS: Record<string, string> = {
   tickets: "Tickets",
@@ -223,6 +224,8 @@ export default function NotificationPreferencesPage() {
           </Button>
         </div>
       </div>
+
+      <PushSubscriptionsCard />
 
       <Card>
         <CardHeader>

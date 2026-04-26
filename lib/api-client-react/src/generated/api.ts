@@ -66,6 +66,10 @@ import type {
   PtoRequest,
   PtoRequestInput,
   PtoUpdateInput,
+  PushSubscription,
+  PushSubscriptionInput,
+  PushTestResult,
+  PushVapidPublicKey,
   RecurringRule,
   RecurringRuleInput,
   RecurringRuleUpdateInput,
@@ -5587,6 +5591,408 @@ export const useUpdateNotificationPreferences = <
   TContext
 > => {
   return useMutation(getUpdateNotificationPreferencesMutationOptions(options));
+};
+
+/**
+ * @summary VAPID public key for browser push subscription
+ */
+export const getGetPushVapidPublicKeyUrl = () => {
+  return `/api/push/vapid-public-key`;
+};
+
+export const getPushVapidPublicKey = async (
+  options?: RequestInit,
+): Promise<PushVapidPublicKey> => {
+  return customFetch<PushVapidPublicKey>(getGetPushVapidPublicKeyUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPushVapidPublicKeyQueryKey = () => {
+  return [`/api/push/vapid-public-key`] as const;
+};
+
+export const getGetPushVapidPublicKeyQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPushVapidPublicKey>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPushVapidPublicKey>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPushVapidPublicKeyQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getPushVapidPublicKey>>
+  > = ({ signal }) => getPushVapidPublicKey({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPushVapidPublicKey>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPushVapidPublicKeyQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPushVapidPublicKey>>
+>;
+export type GetPushVapidPublicKeyQueryError = ErrorType<unknown>;
+
+/**
+ * @summary VAPID public key for browser push subscription
+ */
+
+export function useGetPushVapidPublicKey<
+  TData = Awaited<ReturnType<typeof getPushVapidPublicKey>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPushVapidPublicKey>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPushVapidPublicKeyQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List the current user's browser push subscriptions
+ */
+export const getListPushSubscriptionsUrl = () => {
+  return `/api/push/subscriptions`;
+};
+
+export const listPushSubscriptions = async (
+  options?: RequestInit,
+): Promise<PushSubscription[]> => {
+  return customFetch<PushSubscription[]>(getListPushSubscriptionsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListPushSubscriptionsQueryKey = () => {
+  return [`/api/push/subscriptions`] as const;
+};
+
+export const getListPushSubscriptionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listPushSubscriptions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listPushSubscriptions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListPushSubscriptionsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listPushSubscriptions>>
+  > = ({ signal }) => listPushSubscriptions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listPushSubscriptions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListPushSubscriptionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listPushSubscriptions>>
+>;
+export type ListPushSubscriptionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List the current user's browser push subscriptions
+ */
+
+export function useListPushSubscriptions<
+  TData = Awaited<ReturnType<typeof listPushSubscriptions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listPushSubscriptions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListPushSubscriptionsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Register or refresh a browser push subscription for this user
+ */
+export const getCreatePushSubscriptionUrl = () => {
+  return `/api/push/subscriptions`;
+};
+
+export const createPushSubscription = async (
+  pushSubscriptionInput: PushSubscriptionInput,
+  options?: RequestInit,
+): Promise<PushSubscription> => {
+  return customFetch<PushSubscription>(getCreatePushSubscriptionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(pushSubscriptionInput),
+  });
+};
+
+export const getCreatePushSubscriptionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createPushSubscription>>,
+    TError,
+    { data: BodyType<PushSubscriptionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createPushSubscription>>,
+  TError,
+  { data: BodyType<PushSubscriptionInput> },
+  TContext
+> => {
+  const mutationKey = ["createPushSubscription"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createPushSubscription>>,
+    { data: BodyType<PushSubscriptionInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createPushSubscription(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreatePushSubscriptionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createPushSubscription>>
+>;
+export type CreatePushSubscriptionMutationBody =
+  BodyType<PushSubscriptionInput>;
+export type CreatePushSubscriptionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Register or refresh a browser push subscription for this user
+ */
+export const useCreatePushSubscription = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createPushSubscription>>,
+    TError,
+    { data: BodyType<PushSubscriptionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createPushSubscription>>,
+  TError,
+  { data: BodyType<PushSubscriptionInput> },
+  TContext
+> => {
+  return useMutation(getCreatePushSubscriptionMutationOptions(options));
+};
+
+/**
+ * @summary Remove a browser push subscription
+ */
+export const getDeletePushSubscriptionUrl = (id: string) => {
+  return `/api/push/subscriptions/${id}`;
+};
+
+export const deletePushSubscription = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeletePushSubscriptionUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeletePushSubscriptionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deletePushSubscription>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deletePushSubscription>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deletePushSubscription"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deletePushSubscription>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deletePushSubscription(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeletePushSubscriptionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deletePushSubscription>>
+>;
+
+export type DeletePushSubscriptionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Remove a browser push subscription
+ */
+export const useDeletePushSubscription = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deletePushSubscription>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deletePushSubscription>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeletePushSubscriptionMutationOptions(options));
+};
+
+/**
+ * @summary Send a test browser push to all of the current user's subscriptions
+ */
+export const getSendPushTestUrl = () => {
+  return `/api/push/test`;
+};
+
+export const sendPushTest = async (
+  options?: RequestInit,
+): Promise<PushTestResult> => {
+  return customFetch<PushTestResult>(getSendPushTestUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getSendPushTestMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendPushTest>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendPushTest>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["sendPushTest"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendPushTest>>,
+    void
+  > = () => {
+    return sendPushTest(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendPushTestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendPushTest>>
+>;
+
+export type SendPushTestMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Send a test browser push to all of the current user's subscriptions
+ */
+export const useSendPushTest = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendPushTest>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendPushTest>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getSendPushTestMutationOptions(options));
 };
 
 /**
