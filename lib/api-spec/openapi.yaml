@@ -1209,6 +1209,11 @@ paths:
           description: ISO timestamp cursor; only events strictly older than this are returned. Pass the createdAt of the oldest item from the previous page.
           schema:
             type: string
+        - name: beforeId
+          in: query
+          description: Tiebreaker for the timestamp cursor. When supplied alongside `before`, events with the exact same timestamp but a lexicographically smaller id are also returned. Pass the id of the oldest item from the previous page.
+          schema:
+            type: string
         - name: limit
           in: query
           description: Maximum number of events to return in this batch. Defaults to 120, max 500.

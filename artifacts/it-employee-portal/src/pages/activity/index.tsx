@@ -178,6 +178,7 @@ export default function Activity() {
   const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
 
   const PAGE_SIZE = 120;
+  type ActivityCursor = { before: string; beforeId: string } | undefined;
   const {
     data: activity,
     isLoading,
@@ -189,13 +190,22 @@ export default function Activity() {
     isFetchingNextPage,
   } = useInfiniteQuery({
     queryKey: ["/api/activity", { limit: PAGE_SIZE }],
-    initialPageParam: undefined as string | undefined,
+    initialPageParam: undefined as ActivityCursor,
     queryFn: ({ pageParam, signal }) =>
-      listActivity({ limit: PAGE_SIZE, ...(pageParam ? { before: pageParam } : {}) }, { signal }),
-    // We're at the end when the API returns fewer rows than we asked for. The
-    // cursor is the createdAt of the oldest event in the page we just received.
-    getNextPageParam: (lastPage) =>
-      lastPage.length < PAGE_SIZE ? undefined : lastPage[lastPage.length - 1]?.createdAt,
+      listActivity(
+        { limit: PAGE_SIZE, ...(pageParam ? { before: pageParam.before, beforeId: pageParam.beforeId } : {}) },
+        { signal },
+      ),
+    // We're at the end when the API returned fewer rows than we asked for.
+    // The cursor must include the oldest item's id as a tiebreaker — without
+    // it, any other rows that share the cursor's millisecond timestamp would
+    // be silently skipped on the next page.
+    getNextPageParam: (lastPage): ActivityCursor => {
+      if (lastPage.length < PAGE_SIZE) return undefined;
+      const last = lastPage[lastPage.length - 1];
+      if (!last) return undefined;
+      return { before: last.createdAt, beforeId: last.id };
+    },
   });
 
   const [search, setSearch] = useState("");

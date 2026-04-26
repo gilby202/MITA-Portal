@@ -3590,7 +3590,7 @@ const ACTIVITY_MAX_LIMIT = 500;
 
 async function listActivityItems(
   user: PortalUser,
-  opts: { before?: string | null; limit?: number | null } = {},
+  opts: { before?: string | null; beforeId?: string | null; limit?: number | null } = {},
 ) {
   const allowed = can(user.role, "reporting") || can(user.role, "manage_team");
   const conditions: string[] = [];
@@ -3599,18 +3599,31 @@ async function listActivityItems(
     params.push(user.id);
     conditions.push(`al.actor_id = $${params.length}`);
   }
+  // Composite keyset cursor: order is `created_at desc, id desc`, so the next
+  // page contains rows where (created_at, id) is strictly less than the cursor.
+  // Using only the timestamp would silently drop any rows that share the
+  // cursor's millisecond — pagination has to include the id tiebreaker.
   if (opts.before) {
     const cursor = new Date(opts.before);
     if (!Number.isNaN(cursor.getTime())) {
-      params.push(cursor.toISOString());
-      conditions.push(`al.created_at < $${params.length}`);
+      const beforeIso = cursor.toISOString();
+      if (opts.beforeId) {
+        params.push(beforeIso);
+        const beforeIdx = params.length;
+        params.push(opts.beforeId);
+        const idIdx = params.length;
+        conditions.push(
+          `(al.created_at < $${beforeIdx} or (al.created_at = $${beforeIdx} and al.id < $${idIdx}))`,
+        );
+      } else {
+        params.push(beforeIso);
+        conditions.push(`al.created_at < $${params.length}`);
+      }
     }
   }
   const where = conditions.length ? `where ${conditions.join(" and ")}` : "";
   const requested = Number.isFinite(opts.limit ?? NaN) ? Number(opts.limit) : ACTIVITY_DEFAULT_LIMIT;
   const limit = Math.min(Math.max(Math.trunc(requested) || ACTIVITY_DEFAULT_LIMIT, 1), ACTIVITY_MAX_LIMIT);
-  // Order by id as tiebreaker so cursor pagination is stable when several
-  // events share the same created_at (common in seed data and bulk imports).
   const result = await pool.query(
     `select al.*, u.name as actor_name from activity_logs al join portal_users u on u.id = al.actor_id ${where} order by al.created_at desc, al.id desc limit ${limit}`,
     params,
@@ -3622,6 +3635,7 @@ router.get("/activity", async (req: AuthedRequest, res) => {
   const params = api.ListActivityQueryParams.parse(req.query);
   const items = await listActivityItems(req.portalUser!, {
     before: typeof params.before === "string" ? params.before : null,
+    beforeId: typeof params.beforeId === "string" ? params.beforeId : null,
     limit: params.limit != null ? Number(params.limit) : null,
   });
   res.json(api.ListActivityResponse.parse(items));

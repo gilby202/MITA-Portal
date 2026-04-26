@@ -2392,6 +2392,12 @@ export const ListActivityQueryParams = zod.object({
     .describe(
       "ISO timestamp cursor; only events strictly older than this are returned. Pass the createdAt of the oldest item from the previous page.",
     ),
+  beforeId: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      "Tiebreaker for the timestamp cursor. When supplied alongside `before`, events with the exact same timestamp but a lexicographically smaller id are also returned. Pass the id of the oldest item from the previous page.",
+    ),
   limit: zod.coerce
     .number()
     .min(1)

@@ -1125,6 +1125,10 @@ export type ListActivityParams = {
    */
   before?: string;
   /**
+   * Tiebreaker for the timestamp cursor. When supplied alongside `before`, events with the exact same timestamp but a lexicographically smaller id are also returned. Pass the id of the oldest item from the previous page.
+   */
+  beforeId?: string;
+  /**
    * Maximum number of events to return in this batch. Defaults to 120, max 500.
    * @minimum 1
    * @maximum 500
