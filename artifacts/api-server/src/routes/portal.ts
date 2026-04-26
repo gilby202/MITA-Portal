@@ -7752,14 +7752,16 @@ async function grantBadge(opts: {
   actorId: string | null;
   reason?: string;
 }): Promise<boolean> {
-  // Look up the definition first so we can honor `default_public` at grant
-  // time — definitions configured "not public by default" should produce
-  // hidden grants until the user opts in.
-  const def = await pool.query<{ name: string; description: string; default_public: boolean }>(
-    "select name, description, default_public from badge_definitions where key = $1",
+  // Look up the definition first so we can honor `enabled` and
+  // `default_public` at grant time — disabled badges must NEVER be granted
+  // (auto OR manual), and definitions configured "not public by default"
+  // should produce hidden grants until the user opts in.
+  const def = await pool.query<{ name: string; description: string; default_public: boolean; enabled: boolean }>(
+    "select name, description, default_public, enabled from badge_definitions where key = $1",
     [opts.badgeKey],
   );
-  const defaultPublic = def.rows[0]?.default_public !== false;
+  if (!def.rows[0] || def.rows[0].enabled === false) return false;
+  const defaultPublic = def.rows[0].default_public !== false;
   const grantId = id("ub");
   const ins = await pool.query<{ id: string }>(
     `insert into user_badges (id, user_id, badge_key, source, awarded_by_id, reason, hidden)
@@ -7769,8 +7771,8 @@ async function grantBadge(opts: {
     [grantId, opts.userId, opts.badgeKey, opts.source, opts.actorId, opts.reason ?? "", !defaultPublic],
   );
   if (ins.rowCount === 0) return false;
-  const badgeName = def.rows[0]?.name ?? opts.badgeKey;
-  const badgeDesc = def.rows[0]?.description ?? "";
+  const badgeName = def.rows[0].name ?? opts.badgeKey;
+  const badgeDesc = def.rows[0].description ?? "";
   await pool.query(
     `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
      values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,

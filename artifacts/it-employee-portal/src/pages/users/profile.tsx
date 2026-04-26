@@ -25,7 +25,28 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/user-avatar";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks, Activity as ActivityIcon, BarChart3, Filter, ChevronDown, Award, Plus, Minus, MoreVertical } from "lucide-react";
+import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks, Activity as ActivityIcon, BarChart3, Filter, ChevronDown, Award, Plus, Minus, MoreVertical, Medal, Crown, Zap, Flame, Star, ShieldCheck, Boxes, FileText, Wrench, KeyRound, Users as UsersIcon } from "lucide-react";
+
+const BADGE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  award: Award,
+  medal: Medal,
+  crown: Crown,
+  zap: Zap,
+  flame: Flame,
+  star: Star,
+  "shield-check": ShieldCheck,
+  shield: Shield,
+  boxes: Boxes,
+  "file-text": FileText,
+  wrench: Wrench,
+  "key-round": KeyRound,
+  users: UsersIcon,
+};
+
+function BadgeIcon({ icon, className }: { icon: string; className?: string }) {
+  const Cmp = BADGE_ICON_MAP[icon] ?? Award;
+  return <Cmp className={className} />;
+}
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1249,7 +1270,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                 >
                   <div className="flex items-start gap-3">
                     <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                      <Award className="h-5 w-5 text-primary" />
+                      <BadgeIcon icon={b.icon ?? "award"} className="h-5 w-5 text-primary" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">

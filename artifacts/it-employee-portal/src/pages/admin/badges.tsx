@@ -24,7 +24,68 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { Award, Loader2, Plus, Pencil, Trash2, History } from "lucide-react";
+import {
+  Award,
+  Loader2,
+  Plus,
+  Pencil,
+  Trash2,
+  History,
+  Medal,
+  Crown,
+  Zap,
+  Flame,
+  Star,
+  ShieldCheck,
+  Shield,
+  Boxes,
+  FileText,
+  Wrench,
+  KeyRound,
+  Users as UsersIcon,
+  X,
+} from "lucide-react";
+
+const BADGE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  award: Award,
+  medal: Medal,
+  crown: Crown,
+  zap: Zap,
+  flame: Flame,
+  star: Star,
+  "shield-check": ShieldCheck,
+  shield: Shield,
+  boxes: Boxes,
+  "file-text": FileText,
+  wrench: Wrench,
+  "key-round": KeyRound,
+  users: UsersIcon,
+};
+
+function BadgeIcon({ icon, className }: { icon: string; className?: string }) {
+  const Cmp = BADGE_ICON_MAP[icon] ?? Award;
+  return <Cmp className={className} />;
+}
+
+type UserRow = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  department: string | null;
+};
+
+type EarnedBadge = {
+  id: string;
+  badgeKey: string;
+  name: string;
+  description: string;
+  icon: string;
+  earnedAt: string;
+  source: "auto" | "manual";
+  reason: string;
+  hidden: boolean;
+};
 
 const RULE_TYPES = [
   "manual",
@@ -194,6 +255,82 @@ export function BadgesAdminCard() {
       }),
   });
 
+  const [selectedUserId, setSelectedUserId] = useState<string>("");
+  const [awardKey, setAwardKey] = useState<string>("");
+  const [awardReason, setAwardReason] = useState<string>("");
+
+  const usersQuery = useQuery({
+    queryKey: ["badges-admin-users"],
+    queryFn: () => customFetch<UserRow[]>("/admin/users"),
+  });
+
+  const userBadgesKey = ["badges-admin-user-badges", selectedUserId];
+  const userHistoryKey = ["badges-admin-user-history", selectedUserId];
+
+  const userBadgesQuery = useQuery({
+    queryKey: userBadgesKey,
+    queryFn: () => customFetch<EarnedBadge[]>(`/users/${selectedUserId}/badges`),
+    enabled: !!selectedUserId,
+  });
+
+  const userHistoryQuery = useQuery({
+    queryKey: userHistoryKey,
+    queryFn: () => customFetch<AuditEntry[]>(`/users/${selectedUserId}/badges/history`),
+    enabled: !!selectedUserId,
+  });
+
+  const invalidateUserBadgeViews = () => {
+    queryClient.invalidateQueries({ queryKey: userBadgesKey });
+    queryClient.invalidateQueries({ queryKey: userHistoryKey });
+    queryClient.invalidateQueries({ queryKey: auditKey });
+  };
+
+  const awardForUser = useMutation({
+    mutationFn: async () => {
+      if (!selectedUserId || !awardKey) throw new Error("Pick a user and a badge");
+      return customFetch<EarnedBadge>(
+        `/users/${selectedUserId}/badges/${encodeURIComponent(awardKey)}/award`,
+        { method: "POST", body: JSON.stringify({ reason: awardReason }) },
+      );
+    },
+    onSuccess: () => {
+      invalidateUserBadgeViews();
+      setAwardReason("");
+      toast({ title: "Badge awarded" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Couldn't award badge",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      }),
+  });
+
+  const revokeForUser = useMutation({
+    mutationFn: async (badgeKey: string) => {
+      const reason = window.prompt("Reason for revoking? (optional)") ?? "";
+      return customFetch<void>(
+        `/users/${selectedUserId}/badges/${encodeURIComponent(badgeKey)}/revoke`,
+        { method: "POST", body: JSON.stringify({ reason }) },
+      );
+    },
+    onSuccess: () => {
+      invalidateUserBadgeViews();
+      toast({ title: "Badge revoked" });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Couldn't revoke badge",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      }),
+  });
+
+  const earnedKeysForUser = new Set((userBadgesQuery.data ?? []).map((b) => b.badgeKey));
+  const enabledDefinitions = (definitionsQuery.data ?? []).filter((d) => d.enabled);
+  const availableForUser = enabledDefinitions.filter((d) => !earnedKeysForUser.has(d.key));
+  const selectedUser = (usersQuery.data ?? []).find((u) => u.id === selectedUserId);
+
   const openEdit = (def?: BadgeDef) => {
     if (!def) {
       setEdit({ ...EMPTY_EDIT, open: true, isNew: true });
@@ -245,6 +382,9 @@ export function BadgesAdminCard() {
                   className="flex items-start justify-between gap-3 py-3"
                   data-testid={`row-badge-${def.key}`}
                 >
+                  <div className="h-9 w-9 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                    <BadgeIcon icon={def.icon || "award"} className="h-4 w-4 text-primary" />
+                  </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-medium text-sm">{def.name}</span>
@@ -298,6 +438,201 @@ export function BadgesAdminCard() {
                 </li>
               ))}
             </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center gap-2">
+            <UsersIcon className="h-4 w-4" /> Manage user badges
+          </CardTitle>
+          <CardDescription>
+            Pick a user to award or revoke badges and review their badge history.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
+            <div className="flex-1 min-w-0">
+              <Label htmlFor="badge-user-picker" className="text-xs">User</Label>
+              <Select
+                value={selectedUserId}
+                onValueChange={(v) => {
+                  setSelectedUserId(v);
+                  setAwardKey("");
+                  setAwardReason("");
+                }}
+              >
+                <SelectTrigger id="badge-user-picker" data-testid="select-badge-target-user">
+                  <SelectValue placeholder={usersQuery.isLoading ? "Loading users…" : "Select a user…"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(usersQuery.data ?? []).map((u) => (
+                    <SelectItem key={u.id} value={u.id} data-testid={`option-badge-user-${u.id}`}>
+                      {u.name} <span className="text-muted-foreground">— {u.email}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {selectedUserId && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setSelectedUserId("")}
+                data-testid="button-clear-badge-user"
+              >
+                <X className="h-3.5 w-3.5 mr-1.5" /> Clear
+              </Button>
+            )}
+          </div>
+
+          {selectedUserId ? (
+            <>
+              <div className="rounded-md border p-3 space-y-3">
+                <div className="text-xs font-medium text-muted-foreground">
+                  Award a badge to {selectedUser?.name ?? "this user"}
+                </div>
+                <div className="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] gap-2 sm:items-end">
+                  <div>
+                    <Label htmlFor="award-badge-key" className="text-xs">Badge</Label>
+                    <Select value={awardKey} onValueChange={setAwardKey}>
+                      <SelectTrigger id="award-badge-key" data-testid="select-award-badge">
+                        <SelectValue placeholder={availableForUser.length === 0 ? "All earned" : "Pick a badge…"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableForUser.map((d) => (
+                          <SelectItem key={d.key} value={d.key} data-testid={`option-award-badge-${d.key}`}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="award-badge-reason" className="text-xs">Reason (optional)</Label>
+                    <Input
+                      id="award-badge-reason"
+                      value={awardReason}
+                      onChange={(e) => setAwardReason(e.target.value)}
+                      placeholder="Recognized for…"
+                      data-testid="input-award-reason"
+                    />
+                  </div>
+                  <Button
+                    size="sm"
+                    onClick={() => awardForUser.mutate()}
+                    disabled={!awardKey || awardForUser.isPending}
+                    data-testid="button-award-badge-to-user"
+                  >
+                    {awardForUser.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5 mr-1.5" />
+                    )}
+                    Award
+                  </Button>
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-muted-foreground mb-2">
+                  Earned badges ({(userBadgesQuery.data ?? []).length})
+                </div>
+                {userBadgesQuery.isLoading ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+                  </div>
+                ) : (userBadgesQuery.data ?? []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground" data-testid="text-user-no-badges">
+                    No badges yet.
+                  </p>
+                ) : (
+                  <ul className="grid sm:grid-cols-2 gap-2" data-testid="list-user-earned-badges">
+                    {(userBadgesQuery.data ?? []).map((b) => (
+                      <li
+                        key={b.id}
+                        className="flex items-center gap-2 rounded-md border p-2"
+                        data-testid={`row-user-badge-${b.badgeKey}`}
+                      >
+                        <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                          <BadgeIcon icon={b.icon || "award"} className="h-4 w-4 text-primary" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-medium truncate">{b.name}</span>
+                            {b.source === "manual" && (
+                              <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">Awarded</Badge>
+                            )}
+                            {b.hidden && (
+                              <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Hidden</Badge>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {new Date(b.earnedAt).toLocaleDateString()}
+                          </div>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => revokeForUser.mutate(b.badgeKey)}
+                          disabled={revokeForUser.isPending}
+                          data-testid={`button-revoke-user-badge-${b.badgeKey}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-muted-foreground mb-2">
+                  Badge history for {selectedUser?.name ?? "this user"}
+                </div>
+                {userHistoryQuery.isLoading ? (
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+                  </div>
+                ) : (userHistoryQuery.data ?? []).length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No history yet.</p>
+                ) : (
+                  <ul
+                    className="space-y-1.5 max-h-[280px] overflow-auto"
+                    data-testid="list-user-badge-history"
+                  >
+                    {(userHistoryQuery.data ?? []).map((entry) => (
+                      <li
+                        key={entry.id}
+                        className="text-xs flex items-center gap-2 flex-wrap"
+                        data-testid={`row-user-history-${entry.id}`}
+                      >
+                        <Badge variant={ACTION_VARIANTS[entry.action] ?? "outline"} className="text-[10px]">
+                          {entry.action}
+                        </Badge>
+                        <span className="font-medium">{entry.badgeName}</span>
+                        {entry.actorName && (
+                          <span className="text-muted-foreground">by {entry.actorName}</span>
+                        )}
+                        <span className="text-muted-foreground ml-auto">
+                          {new Date(entry.createdAt).toLocaleString()}
+                        </span>
+                        {entry.reason && (
+                          <span className="basis-full text-muted-foreground italic pl-1">
+                            "{entry.reason}"
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Pick a user above to award, revoke, or review their badges.
+            </p>
           )}
         </CardContent>
       </Card>
