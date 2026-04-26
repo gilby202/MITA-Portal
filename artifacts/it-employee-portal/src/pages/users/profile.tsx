@@ -1166,7 +1166,10 @@ type BadgeAuditDto = {
 function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boolean; viewerRole: string }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin" || viewerRole === "manager";
+  // Badge management (award, revoke, view history) is admin-grade by product
+  // policy. Managers don't get badge admin authority — they can still see the
+  // public badge grid like everyone else.
+  const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin";
   const earnedKey = ["user-badges", userId];
   const earnedQuery = useQuery({
     queryKey: earnedKey,

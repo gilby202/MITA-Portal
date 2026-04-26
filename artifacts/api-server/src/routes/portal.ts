@@ -7944,12 +7944,26 @@ router.delete("/badges/definitions/:key", requirePermission("manage_users"), asy
     res.status(400).json({ message: "Built-in badges cannot be deleted; disable them instead." });
     return;
   }
+  // Write a revoke entry for each existing grant first so the audit trail
+  // for affected users records that they lost the badge as part of the
+  // catalogue deletion (rather than the grants silently disappearing).
+  const grants = await pool.query<{ user_id: string }>(
+    "select user_id from user_badges where badge_key = $1",
+    [key],
+  );
+  for (const g of grants.rows) {
+    await pool.query(
+      `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+       values ($1, $2, $3, $4, 'revoked', $5, '{"cause":"definition_deleted"}'::jsonb)`,
+      [id("bal"), key, g.user_id, actor.id, "Badge definition deleted"],
+    );
+  }
   await pool.query("delete from user_badges where badge_key = $1", [key]);
   await pool.query("delete from badge_definitions where key = $1", [key]);
   await pool.query(
     `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
-     values ($1, $2, null, $3, 'deleted', '', '{}'::jsonb)`,
-    [id("bal"), key, actor.id],
+     values ($1, $2, null, $3, 'deleted', '', $4::jsonb)`,
+    [id("bal"), key, actor.id, JSON.stringify({ revokedGrants: grants.rowCount ?? 0 })],
   );
   await audit(actor.id, "badge_definition_delete", "badge", key, `${actor.name} deleted badge "${existing.rows[0].name}"`);
   res.status(204).end();
@@ -8094,24 +8108,26 @@ router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) 
 router.get("/users/:userId/badges/history", async (req: AuthedRequest, res) => {
   await seed();
   // History is a per-user audit view used by the profile page. Self can see
-  // their own; super_admin/admin/manager can see anyone's. Other roles get 403.
+  // their own; super_admin/admin can see anyone's. Other roles get 403.
   const viewer = req.portalUser!;
   const targetUserId = String(req.params.userId);
   const isSelf = viewer.id === targetUserId;
   const isPrivileged =
-    viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+    viewer.role === "super_admin" || viewer.role === "admin";
   if (!isSelf && !isPrivileged) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
+  const limit = Math.min(Math.max(Number(req.query.limit ?? 100), 1), 500);
   const r = await pool.query(
     `select bal.*, bd.name as badge_name, actor.name as actor_name
        from badge_audit_log bal
        left join badge_definitions bd on bd.key = bal.badge_key
        left join portal_users actor on actor.id = bal.actor_id
       where bal.user_id = $1
-      order by bal.created_at desc`,
-    [targetUserId],
+      order by bal.created_at desc
+      limit $2`,
+    [targetUserId, limit],
   );
   res.json(r.rows.map((row) => ({
     id: row.id,
