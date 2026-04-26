@@ -906,6 +906,66 @@ async function seed() {
   await pool.query("update recurring_rules set day_of_month = 1 where cadence = 'monthly' and day_of_month is null");
   await pool.query("update recurring_rules set day_of_month = 15 where cadence = 'quarterly' and day_of_month is null");
   await pool.query("update recurring_rules set priority = 'Medium' where priority is null");
+  // Backfill sort_order on legacy checklist_items rows. The column was added
+  // later with `default 0`, so historical rows all share sort_order = 0 and
+  // therefore render in id-only order (since the read path sorts
+  // `order by sort_order, id`). For each checklist whose items still all
+  // share sort_order = 0 (and that has more than one item), restore the
+  // template-defined order: look up the matching `checklist_templates` row
+  // by the parent checklist's role + the item's label and copy that
+  // template's sort_order onto the item. Items whose label has no template
+  // match (e.g. ad-hoc rows from older code paths) fall back to a stable
+  // id-ranked value placed AFTER all template-mapped items so they sort
+  // last in a deterministic order rather than colliding at 0.
+  //
+  // The work is wrapped in a transaction so a partial failure can't leave
+  // a checklist half-converted, and the predicate is naturally idempotent:
+  // once template-mapped values land, the "all items still have
+  // sort_order = 0" precondition no longer holds for any non-degenerate
+  // checklist, so subsequent boots match nothing and update no rows.
+  {
+    const backfillClient = await pool.connect();
+    try {
+      await backfillClient.query("begin");
+      await backfillClient.query(`
+        with legacy_checklists as (
+          select checklist_id
+          from checklist_items
+          group by checklist_id
+          having count(*) > 1
+             and count(*) filter (where sort_order = 0) = count(*)
+        ),
+        mapped as (
+          select
+            ci.id,
+            coalesce(
+              (
+                select t.sort_order
+                from checklist_templates t
+                where t.role = dc.role::text and t.label = ci.label
+                order by t.sort_order, t.id
+                limit 1
+              ),
+              1000 + (row_number() over (partition by ci.checklist_id order by ci.id) - 1)
+            ) as new_order
+          from checklist_items ci
+          join daily_checklists dc on dc.id = ci.checklist_id
+          where ci.checklist_id in (select checklist_id from legacy_checklists)
+        )
+        update checklist_items ci
+        set sort_order = mapped.new_order
+        from mapped
+        where ci.id = mapped.id
+          and ci.sort_order is distinct from mapped.new_order
+      `);
+      await backfillClient.query("commit");
+    } catch (err) {
+      await backfillClient.query("rollback");
+      throw err;
+    } finally {
+      backfillClient.release();
+    }
+  }
   const existing = await pool.query("select count(*)::int as count from portal_users");
   if (existing.rows[0]?.count > 0) {
     seeded = true;
