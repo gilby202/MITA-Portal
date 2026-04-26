@@ -1349,6 +1349,34 @@ router.post("/time-clock/clock-in", async (req: AuthedRequest, res) => {
   const entryId = id("time");
   await pool.query("insert into time_entries (id, user_id, clock_in_at, note) values ($1,$2,now(),$3)", [entryId, user.id, req.body?.note ?? ""]);
   await audit(user.id, "clock_in", "time_entry", entryId, `${user.name} clocked in`);
+
+  // Fan out to managers/admins who opted in. createNotification gates per-user
+  // by saved preferences, so this is a no-op for anyone who hasn't enabled the
+  // "Team member clocked in" toggle. Fire-and-forget — supervisor delivery is
+  // a side effect of clock-in and must not add latency to the response or
+  // fail the request if the notify path errors.
+  void (async () => {
+    try {
+      const supervisors = await pool.query<{ id: string }>(
+        "select id from portal_users where role in ('super_admin','admin','manager') and status = 'active' and id <> $1",
+        [user.id],
+      );
+      if (supervisors.rows.length === 0) return;
+      await createNotification({
+        recipients: { userIds: supervisors.rows.map((r) => r.id) },
+        category: "time_clock.clocked_in",
+        title: `${user.name} clocked in`,
+        body: "Started a shift just now.",
+        type: "info",
+        entityType: "time_entry",
+        entityId: entryId,
+        link: "/admin/timesheets",
+      });
+    } catch (err) {
+      logger.warn({ err, entryId }, "clock_in.notify_supervisors_failed");
+    }
+  })();
+
   res.json(api.ClockInResponse.parse(await timeStatus(user.id)));
 });
 

@@ -5,6 +5,7 @@ import {
   getListNotificationsQueryKey,
   getGetUnreadNotificationCountQueryKey,
   getGetDashboardQueryKey,
+  getListAdminTimesheetsQueryKey,
   useGetSession,
   type Notification as ApiNotification,
 } from "@workspace/api-client-react";
@@ -89,6 +90,18 @@ export function NotificationsRealtimeProvider() {
           const notif = JSON.parse((event as MessageEvent).data) as ApiNotification;
           if (notif.createdAt) lastEventAtRef.current = notif.createdAt;
           invalidateAll();
+          // Mirror server-side clock-in events into the admin "Currently
+          // clocked in" panel so opted-in managers see new rows the instant
+          // the notification fires (no 10s polling wait).
+          if (notif.category === "time_clock.clocked_in") {
+            queryClient.invalidateQueries({
+              predicate: (q) => {
+                const k = q.queryKey?.[0];
+                return typeof k === "string"
+                  && k.startsWith(getListAdminTimesheetsQueryKey()[0] as string);
+              },
+            });
+          }
           const link = notif.link;
           toast({
             title: (

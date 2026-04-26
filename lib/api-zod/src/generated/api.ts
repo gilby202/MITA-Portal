@@ -229,6 +229,7 @@ export const GetDashboardResponse = zod.object({
         "asset.assigned",
         "mention",
         "system",
+        "time_clock.clocked_in",
       ]),
       link: zod.string().nullish(),
       read: zod.boolean(),
@@ -1976,6 +1977,7 @@ export const ListNotificationsResponseItem = zod.object({
     "asset.assigned",
     "mention",
     "system",
+    "time_clock.clocked_in",
   ]),
   link: zod.string().nullish(),
   read: zod.boolean(),
@@ -2022,6 +2024,7 @@ export const MarkNotificationReadResponse = zod.object({
     "asset.assigned",
     "mention",
     "system",
+    "time_clock.clocked_in",
   ]),
   link: zod.string().nullish(),
   read: zod.boolean(),
@@ -2052,6 +2055,7 @@ export const GetNotificationPreferencesResponse = zod.object({
         "asset.assigned",
         "mention",
         "system",
+        "time_clock.clocked_in",
       ]),
       group: zod.enum([
         "tickets",
@@ -2101,6 +2105,7 @@ export const UpdateNotificationPreferencesBody = zod.object({
         "asset.assigned",
         "mention",
         "system",
+        "time_clock.clocked_in",
       ]),
       channels: zod.object({
         in_app: zod.boolean(),
@@ -2136,6 +2141,7 @@ export const UpdateNotificationPreferencesResponse = zod.object({
         "asset.assigned",
         "mention",
         "system",
+        "time_clock.clocked_in",
       ]),
       group: zod.enum([
         "tickets",

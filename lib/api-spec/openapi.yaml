@@ -2577,6 +2577,7 @@ components:
         - asset.assigned
         - mention
         - system
+        - time_clock.clocked_in
     Notification:
       type: object
       properties:

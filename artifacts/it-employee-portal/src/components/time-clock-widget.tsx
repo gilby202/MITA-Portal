@@ -8,6 +8,7 @@ import {
   useClockIn,
   useClockOut,
   getGetTimeClockStatusQueryKey,
+  getListAdminTimesheetsQueryKey,
 } from "@workspace/api-client-react";
 const TIME_CLOCK_STATUS_KEY = getGetTimeClockStatusQueryKey();
 import { useQueryClient } from "@tanstack/react-query";
@@ -39,7 +40,18 @@ export function TimeClockWidget() {
     return Date.now() - new Date(status.clockedInAt).getTime();
   }, [status?.isClockedIn, status?.clockedInAt, /* re-eval each tick */ Date.now()]);
 
-  const refresh = () => qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
+    // Also nudge the admin "Currently clocked in" panel so a manager who clocks
+    // themselves in sees their row appear immediately instead of waiting for
+    // the live-panel polling interval.
+    qc.invalidateQueries({
+      predicate: (q) => {
+        const k = q.queryKey?.[0];
+        return typeof k === "string" && k.startsWith(getListAdminTimesheetsQueryKey()[0] as string);
+      },
+    });
+  };
 
   if (!status) {
     return (

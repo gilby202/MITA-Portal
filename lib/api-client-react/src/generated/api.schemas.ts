@@ -301,6 +301,7 @@ export const NotificationCategory = {
   assetassigned: "asset.assigned",
   mention: "mention",
   system: "system",
+  time_clockclocked_in: "time_clock.clocked_in",
 } as const;
 
 export interface Notification {

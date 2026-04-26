@@ -159,6 +159,14 @@ const META_LIST: CategoryMeta[] = [
     critical: true,
     defaults: { in_app: true, email: true, push: true },
   },
+  {
+    key: "time_clock.clocked_in",
+    group: "system",
+    label: "Team member clocked in",
+    description: "When a team member starts a shift. Off by default — for managers and admins who want a heads-up.",
+    critical: false,
+    defaults: { in_app: false, email: false, push: false },
+  },
 ];
 
 export const CATEGORY_META: readonly CategoryMeta[] = META_LIST;

@@ -224,7 +224,7 @@ export function AdminTimesheetsCard() {
   }, [now]);
   const { data: liveRows } = useListAdminTimesheets(
     { from: liveWindow.from, to: liveWindow.to },
-    { query: { refetchInterval: 60_000, refetchOnWindowFocus: true } },
+    { query: { refetchInterval: 10_000, refetchOnWindowFocus: true } },
   );
 
   const liveClockedIn = useMemo(() => {
