@@ -23,7 +23,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2 } from "lucide-react";
+import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
@@ -658,19 +658,91 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
   );
 }
 
+function describeRelative(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const diffMs = Date.now() - d.getTime();
+  const minutes = Math.round(diffMs / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+
+interface GeneratedTasksListProps {
+  ruleId: string;
+  onSelectTask: (task: Task) => void;
+}
+
+function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
+  const { data: tasks, isLoading } = useListTasks({ sourceRuleId: ruleId });
+  if (isLoading) {
+    return (
+      <div className="space-y-2 p-4 bg-gray-50 dark:bg-gray-900/30">
+        {[1, 2].map(i => <Skeleton key={i} className="h-9 w-full" />)}
+      </div>
+    );
+  }
+  if (!tasks || tasks.length === 0) {
+    return (
+      <div className="px-4 py-3 text-xs text-gray-500 italic bg-gray-50 dark:bg-gray-900/30">
+        No tasks have been generated yet.
+      </div>
+    );
+  }
+  const sorted = [...tasks].sort((a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime());
+  return (
+    <div className="bg-gray-50 dark:bg-gray-900/30 border-t border-gray-100 dark:border-gray-800">
+      <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+        {sorted.map(t => {
+          const due = new Date(t.dueDate);
+          const dueLabel = due.toLocaleDateString([], { month: "short", day: "numeric", year: due.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+          const assigneeLabel = t.assignedToName ?? (t.assignedRole ? (ROLE_LABELS[t.assignedRole] ?? t.assignedRole) : "Unassigned");
+          return (
+            <li key={t.id}>
+              <button
+                type="button"
+                onClick={() => onSelectTask(t)}
+                className="w-full flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 px-4 py-2 text-left hover:bg-white dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+              >
+                <span className="flex-1 min-w-0 text-sm text-gray-900 dark:text-gray-100 truncate">{t.title}</span>
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${STATUS_COLORS[t.status] ?? "bg-gray-100 text-gray-600"}`}>
+                  {t.status}
+                </span>
+                <span className="text-xs text-gray-500 inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" /> {dueLabel}
+                </span>
+                <span className="text-xs text-gray-600 dark:text-gray-300 inline-flex items-center gap-1.5 min-w-0">
+                  {t.assignedToName ? <UserAvatar name={t.assignedToName} size="xs" /> : null}
+                  <span className="truncate">{assigneeLabel}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 interface RecurringTabProps {
   canManage: boolean;
   onNew: () => void;
   onEdit: (rule: RecurringRule) => void;
+  onSelectTask: (task: Task) => void;
 }
 
-function RecurringTab({ canManage, onNew, onEdit }: RecurringTabProps) {
+function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabProps) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data: rules, isLoading } = useListRecurringRules();
   const updateRule = useUpdateRecurringRule();
   const deleteRule = useDeleteRecurringRule();
   const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
+  const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
 
   async function togglePause(r: RecurringRule) {
     try {
@@ -726,56 +798,99 @@ function RecurringTab({ canManage, onNew, onEdit }: RecurringTabProps) {
             : r.assignmentType === "role"
               ? (ROLE_LABELS[r.assignee] ?? r.assignee)
               : r.assignee;
+          const isExpanded = expandedRuleId === r.id;
+          const generatedCount = r.generatedCount ?? 0;
+          const lastRunLabel = r.lastRunAt ? `Last run ${describeRelative(r.lastRunAt)}` : "Never run";
+          const generatedLabel = generatedCount === 0
+            ? "0 tasks generated"
+            : `${generatedCount} task${generatedCount === 1 ? "" : "s"} generated`;
+          const headingId = `rule-${r.id}-heading`;
+          const panelId = `rule-${r.id}-tasks`;
           return (
-            <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{r.title}</span>
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${r.active ? "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-gray-100 text-gray-500 border-gray-200 dark:bg-gray-800 dark:text-gray-400"}`}>
-                    {r.active ? "Active" : "Paused"}
-                  </span>
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${PRIORITY_COLORS[r.priority] ?? "bg-gray-100 text-gray-600"}`}>
-                    {r.priority}
-                  </span>
+            <div key={r.id}>
+              <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setExpandedRuleId(isExpanded ? null : r.id)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setExpandedRuleId(isExpanded ? null : r.id);
+                    }
+                  }}
+                  aria-expanded={isExpanded}
+                  aria-controls={panelId}
+                  id={headingId}
+                  className="flex-1 min-w-0 text-left rounded -m-1 p-1 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ChevronRight className={`h-3.5 w-3.5 text-gray-400 transition-transform ${isExpanded ? "rotate-90" : ""}`} />
+                    <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{r.title}</span>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${r.active ? "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-400" : "bg-gray-100 text-gray-500 border-gray-200 dark:bg-gray-800 dark:text-gray-400"}`}>
+                      {r.active ? "Active" : "Paused"}
+                    </span>
+                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${PRIORITY_COLORS[r.priority] ?? "bg-gray-100 text-gray-600"}`}>
+                      {r.priority}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1 pl-5">
+                    <span>{describeSchedule(r)}</span>
+                    <span>·</span>
+                    <span>{r.assignmentType === "employee" ? "Employee" : r.assignmentType === "role" ? "Role" : "Team"}: <span className="text-gray-700 dark:text-gray-300">{assigneeLabel}</span></span>
+                    {r.clientName && (<><span>·</span><span>{r.clientName}</span></>)}
+                    {r.ticketId && r.ticketNumber != null && (
+                      <>
+                        <span>·</span>
+                        <Link
+                          href={`/tickets/${r.ticketId}`}
+                          onClick={e => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 text-primary hover:underline"
+                        >
+                          <TicketIcon className="h-3 w-3" />
+                          #{r.ticketNumber} {r.ticketTitle ?? ""}
+                        </Link>
+                      </>
+                    )}
+                    <span>·</span>
+                    <span>Next run {new Date(r.nextRunAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1 pl-5">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="h-3 w-3" /> {lastRunLabel}
+                    </span>
+                    <span>·</span>
+                    <span className="inline-flex items-center gap-1">
+                      <Repeat className="h-3 w-3" /> {generatedLabel}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1">
-                  <span>{describeSchedule(r)}</span>
-                  <span>·</span>
-                  <span>{r.assignmentType === "employee" ? "Employee" : r.assignmentType === "role" ? "Role" : "Team"}: <span className="text-gray-700 dark:text-gray-300">{assigneeLabel}</span></span>
-                  {r.clientName && (<><span>·</span><span>{r.clientName}</span></>)}
-                  {r.ticketId && r.ticketNumber != null && (
-                    <>
-                      <span>·</span>
-                      <Link href={`/tickets/${r.ticketId}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-                        <TicketIcon className="h-3 w-3" />
-                        #{r.ticketNumber} {r.ticketTitle ?? ""}
-                      </Link>
-                    </>
-                  )}
-                  <span>·</span>
-                  <span>Next run {new Date(r.nextRunAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
-                </div>
+                {canManage && (
+                  <div className="flex items-center gap-1 self-start sm:self-auto">
+                    <Button size="sm" variant="outline" onClick={() => onEdit(r)}>
+                      <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="sm" variant="ghost" aria-label={`Actions for ${r.title}`}>
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => togglePause(r)}>
+                          {r.active ? <><Pause className="mr-2 h-4 w-4" /> Pause</> : <><Play className="mr-2 h-4 w-4" /> Resume</>}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="text-red-600 focus:text-red-600" onClick={() => setConfirmDelete(r)}>
+                          <Trash2 className="mr-2 h-4 w-4" /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                )}
               </div>
-              {canManage && (
-                <div className="flex items-center gap-1 self-start sm:self-auto">
-                  <Button size="sm" variant="outline" onClick={() => onEdit(r)}>
-                    <Pencil className="mr-1.5 h-3.5 w-3.5" /> Edit
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="sm" variant="ghost" aria-label={`Actions for ${r.title}`}>
-                        <MoreVertical className="h-4 w-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => togglePause(r)}>
-                        {r.active ? <><Pause className="mr-2 h-4 w-4" /> Pause</> : <><Play className="mr-2 h-4 w-4" /> Resume</>}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem className="text-red-600 focus:text-red-600" onClick={() => setConfirmDelete(r)}>
-                        <Trash2 className="mr-2 h-4 w-4" /> Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+              {isExpanded && (
+                <div id={panelId} role="region" aria-labelledby={headingId}>
+                  <GeneratedTasksList ruleId={r.id} onSelectTask={onSelectTask} />
                 </div>
               )}
             </div>
@@ -921,7 +1036,7 @@ export default function Tasks() {
 
         <div>
           {view === "recurring" ? (
-            <RecurringTab canManage={canManage} onNew={() => setNewRuleOpen(true)} onEdit={r => setEditingRule(r)} />
+            <RecurringTab canManage={canManage} onNew={() => setNewRuleOpen(true)} onEdit={r => setEditingRule(r)} onSelectTask={t => setEditing(t)} />
           ) : isLoading ? (
             <div className="divide-y divide-gray-100 dark:divide-gray-800">
               {[1, 2, 3, 4, 5].map(i => (

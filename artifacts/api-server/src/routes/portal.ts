@@ -2337,11 +2337,19 @@ router.put("/permissions/users/:userId", requirePermission("manage_users"), asyn
 router.get("/tasks", async (req: AuthedRequest, res) => {
   await runDueRecurringRules();
   const parsed = api.ListTasksQueryParams.parse(req.query);
-  let where = "";
-  let params: unknown[] = [];
-  if (parsed.view === "mineToday") { where = "where (tasks.assigned_to_id = $1 or tasks.assigned_role = $2) and tasks.due_date::date <= current_date"; params = [req.portalUser!.id, req.portalUser!.role]; }
-  if (parsed.view === "overdue") where = "where tasks.due_date < now() and tasks.status not in ('Completed','Cancelled')";
-  if (parsed.view === "recurring") where = "where tasks.recurring = true";
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+  if (parsed.view === "mineToday") {
+    params.push(req.portalUser!.id, req.portalUser!.role);
+    conditions.push(`(tasks.assigned_to_id = $${params.length - 1} or tasks.assigned_role = $${params.length}) and tasks.due_date::date <= current_date`);
+  }
+  if (parsed.view === "overdue") conditions.push("tasks.due_date < now() and tasks.status not in ('Completed','Cancelled')");
+  if (parsed.view === "recurring") conditions.push("tasks.recurring = true");
+  if (parsed.sourceRuleId) {
+    params.push(parsed.sourceRuleId);
+    conditions.push(`tasks.source_rule_id = $${params.length}`);
+  }
+  const where = conditions.length ? `where ${conditions.join(" and ")}` : "";
   res.json(api.ListTasksResponse.parse(await tasks(where, params)));
 });
 
@@ -2459,6 +2467,8 @@ type RecurringRuleRow = {
   priority: string | null;
   next_run_at: Date | string | null;
   active: boolean;
+  last_run_at: Date | string | null;
+  generated_count: number | string | null;
 };
 
 function mapRecurringRule(row: RecurringRuleRow) {
@@ -2480,6 +2490,8 @@ function mapRecurringRule(row: RecurringRuleRow) {
     priority: row.priority ?? "Medium",
     nextRunAt: iso(row.next_run_at) ?? today(),
     active: Boolean(row.active),
+    lastRunAt: iso(row.last_run_at),
+    generatedCount: Number(row.generated_count ?? 0),
   };
 }
 
@@ -2488,11 +2500,19 @@ const RECURRING_RULE_SELECT = `
     case when rr.assignment_type = 'employee' then u.name else null end as assignee_name,
     c.business_name as client_name,
     t.ticket_number as ticket_number,
-    t.title as ticket_title
+    t.title as ticket_title,
+    gen.last_run_at as last_run_at,
+    coalesce(gen.generated_count, 0) as generated_count
   from recurring_rules rr
   left join portal_users u on rr.assignment_type = 'employee' and u.id = rr.assignee
   left join clients c on c.id = rr.client_id
   left join tickets t on t.id = rr.ticket_id
+  left join (
+    select source_rule_id, max(created_at) as last_run_at, count(*)::int as generated_count
+    from tasks
+    where source_rule_id is not null
+    group by source_rule_id
+  ) gen on gen.source_rule_id = rr.id
 `;
 
 /**

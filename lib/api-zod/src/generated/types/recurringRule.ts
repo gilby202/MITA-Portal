@@ -35,4 +35,6 @@ export interface RecurringRule {
   priority: TicketPriority;
   nextRunAt: string;
   active: boolean;
+  lastRunAt: string | null;
+  generatedCount: number;
 }
