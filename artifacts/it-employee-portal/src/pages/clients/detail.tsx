@@ -57,7 +57,13 @@ import {
   Clock,
   Archive,
   Lock,
+  AlertTriangle,
+  Calendar,
+  ChevronRight,
+  Tag,
+  Timer,
 } from "lucide-react";
+import { formatDistanceToNow } from "date-fns";
 import { VaultTab } from "./vault-tab";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -68,12 +74,30 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const TICKET_STATUS_COLORS: Record<string, string> = {
-  Open: "bg-blue-100 text-blue-700",
-  "In Progress": "bg-purple-100 text-purple-700",
-  "Waiting on Client": "bg-orange-100 text-orange-700",
-  Resolved: "bg-green-100 text-green-700",
-  Closed: "bg-gray-100 text-gray-600",
+  New: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+  Open: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+  "In Progress": "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400",
+  Waiting: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",
+  "Waiting on Client": "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
+  Resolved: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+  Closed: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
 };
+
+const TICKET_PRIORITY_COLORS: Record<string, string> = {
+  Critical: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+  High: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
+  Medium: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",
+  Low: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+};
+
+function formatWorkedMinutes(mins: number): string {
+  if (!mins || mins <= 0) return "0m";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h && m) return `${h}h ${m}m`;
+  if (h) return `${h}h`;
+  return `${m}m`;
+}
 
 function ContactDialog({
   open,
@@ -638,30 +662,110 @@ export default function ClientDetail() {
             </div>
           ) : (
             <div className="bg-white dark:bg-gray-950 rounded-xl border divide-y">
-              {client.tickets.map((t: any) => (
-                <div key={t.id} className="px-5 py-4 flex items-start gap-4">
-                  <div className="mt-0.5 shrink-0">
-                    {["Resolved", "Closed"].includes(t.status) ? (
-                      <CheckCircle2 className="h-5 w-5 text-green-500" />
-                    ) : (
-                      <Clock className="h-5 w-5 text-blue-500" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-medium text-sm">{t.subject}</p>
-                      <Badge className={`text-xs shrink-0 ${TICKET_STATUS_COLORS[t.status] ?? "bg-gray-100 text-gray-600"}`}>
-                        {t.status}
-                      </Badge>
+              {client.tickets.map((t: any) => {
+                const isDone = t.status === "Resolved" || t.status === "Closed";
+                const dueDate = t.dueDate ? new Date(t.dueDate) : null;
+                const isOverdue = !isDone && dueDate ? dueDate.getTime() < Date.now() : false;
+                const updatedAt = t.updatedAt ? new Date(t.updatedAt) : null;
+                const ticketLabel = t.ticketNumber
+                  ? `#${t.ticketNumber}`
+                  : `#${String(t.id ?? "").slice(-6)}`;
+                return (
+                  <Link
+                    key={t.id}
+                    href={`/tickets/${t.id}`}
+                    className="block px-5 py-4 hover:bg-gray-50 dark:hover:bg-gray-900/40 transition-colors group"
+                    data-testid={`client-ticket-${t.id}`}
+                  >
+                    <div className="flex items-start gap-4">
+                      <div className="mt-0.5 shrink-0">
+                        {isDone ? (
+                          <CheckCircle2 className="h-5 w-5 text-green-500" />
+                        ) : (
+                          <Clock className="h-5 w-5 text-blue-500" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-medium text-sm text-gray-900 dark:text-gray-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400">
+                              {t.title || t.subject || "Untitled ticket"}
+                            </p>
+                            <p className="text-[11px] font-mono text-muted-foreground mt-0.5">
+                              {ticketLabel}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Badge className={`text-xs ${TICKET_STATUS_COLORS[t.status] ?? "bg-gray-100 text-gray-600"}`}>
+                              {t.status}
+                            </Badge>
+                            {t.priority && (
+                              <Badge
+                                variant="outline"
+                                className={`text-xs inline-flex items-center gap-1 ${TICKET_PRIORITY_COLORS[t.priority] ?? ""}`}
+                              >
+                                {t.priority === "Critical" && <AlertTriangle className="h-3 w-3" />}
+                                {t.priority}
+                              </Badge>
+                            )}
+                            <ChevronRight className="h-4 w-4 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                          </div>
+                        </div>
+
+                        {t.description && (
+                          <p className="mt-1.5 text-xs text-muted-foreground line-clamp-2">
+                            {t.description}
+                          </p>
+                        )}
+
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+                          {t.category && (
+                            <span className="inline-flex items-center gap-1">
+                              <Tag className="h-3 w-3" />
+                              {t.category}
+                            </span>
+                          )}
+                          <span className="inline-flex items-center gap-1">
+                            <User className="h-3 w-3" />
+                            {t.assignedToName || t.assigneeName || "Unassigned"}
+                          </span>
+                          {dueDate && (
+                            <span
+                              className={`inline-flex items-center gap-1 ${isOverdue ? "text-red-600 dark:text-red-400 font-medium" : ""}`}
+                            >
+                              <Calendar className="h-3 w-3" />
+                              {isOverdue ? "Overdue · " : "Due "}
+                              {dueDate.toLocaleDateString()}
+                            </span>
+                          )}
+                          {typeof t.totalWorkedMinutes === "number" && t.totalWorkedMinutes > 0 && (
+                            <span className="inline-flex items-center gap-1">
+                              <Timer className="h-3 w-3" />
+                              {formatWorkedMinutes(t.totalWorkedMinutes)} logged
+                            </span>
+                          )}
+                          {t.hasActiveWork && (
+                            <span className="inline-flex items-center gap-1 text-green-600 dark:text-green-400 font-medium">
+                              <span className="relative flex h-2 w-2">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" />
+                                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" />
+                              </span>
+                              {Array.isArray(t.activeWorkerNames) && t.activeWorkerNames.length > 0
+                                ? `${t.activeWorkerNames[0]} working`
+                                : "Timer running"}
+                            </span>
+                          )}
+                          {updatedAt && (
+                            <span className="ml-auto text-[11px]">
+                              Updated {formatDistanceToNow(updatedAt, { addSuffix: true })}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <div className="mt-1 flex items-center gap-3 text-xs text-muted-foreground">
-                      <span>#{t.id.slice(-6)}</span>
-                      {t.priority && <span className="capitalize">{t.priority} priority</span>}
-                      {t.assigneeName && <span>Assigned to {t.assigneeName}</span>}
-                    </div>
-                  </div>
-                </div>
-              ))}
+                  </Link>
+                );
+              })}
             </div>
           )}
         </TabsContent>
