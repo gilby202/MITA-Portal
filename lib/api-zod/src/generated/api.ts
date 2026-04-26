@@ -756,6 +756,20 @@ export const ListAllContactsResponseItem = zod.object({
 export const ListAllContactsResponse = zod.array(ListAllContactsResponseItem);
 
 /**
+ * @summary Record an audit entry for a client CSV export
+ */
+export const LogClientExportBody = zod.object({
+  count: zod.number(),
+});
+
+/**
+ * @summary Record an audit entry for a contact CSV export
+ */
+export const LogContactExportBody = zod.object({
+  count: zod.number(),
+});
+
+/**
  * @summary Client list
  */
 export const ListClientsResponseItem = zod.object({

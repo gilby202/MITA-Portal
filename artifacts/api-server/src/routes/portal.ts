@@ -242,8 +242,21 @@ function clientDisplayName(row: { business_name?: string | null; main_contact_fi
 }
 
 function clientRow(row: any) {
-  const first = (row.main_contact_first ?? "").trim();
-  const last = (row.main_contact_last ?? "").trim();
+  // Prefer the new split columns when present, but fall back to splitting
+  // the legacy `main_contact` string so legacy rows that haven't been
+  // backfilled yet still surface usable first/last values to the UI
+  // (otherwise the inline edit form would render blank inputs and a
+  // subsequent save would erase the contact's name entirely).
+  let first = (row.main_contact_first ?? "").trim();
+  let last = (row.main_contact_last ?? "").trim();
+  if (!first && !last) {
+    const legacy = (row.main_contact ?? "").trim();
+    if (legacy) {
+      const sp = legacy.indexOf(" ");
+      if (sp > 0) { first = legacy.slice(0, sp); last = legacy.slice(sp + 1).trim(); }
+      else { first = legacy; last = ""; }
+    }
+  }
   // mainContact stays in the response as the canonical "First Last" string,
   // derived so any legacy client (tickets, assets, vault, dashboards) that
   // still reads `client.mainContact` keeps working unchanged.
@@ -2086,16 +2099,37 @@ router.get("/clients", async (_req, res) => {
   res.json(api.ListClientsResponse.parse(result.rows.map(clientRow)));
 });
 
+// Audit-only endpoints used by the client-side CSV exporters. The actual
+// CSV is built in the browser from already-loaded data, so these routes
+// just record who exported what (and how many rows) into the audit log.
+router.post("/clients/export-log", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const count = Number((req.body as { count?: unknown })?.count ?? 0);
+  const safeCount = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
+  await audit(user.id, "client_export_csv", "clients", "csv", `${user.name} exported ${safeCount} client${safeCount === 1 ? "" : "s"} to CSV`, { rowCount: safeCount });
+  res.status(204).send();
+});
+
+router.post("/contacts/export-log", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const count = Number((req.body as { count?: unknown })?.count ?? 0);
+  const safeCount = Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
+  await audit(user.id, "contact_export_csv", "contacts", "csv", `${user.name} exported ${safeCount} contact${safeCount === 1 ? "" : "s"} to CSV`, { rowCount: safeCount });
+  res.status(204).send();
+});
+
 // Combined contacts listing: every client's primary contact (synthesised
 // from the client row itself) plus every entry in `client_contacts`.
 // Gated behind `manage_clients` so non-managers cannot harvest the entire
 // contact book.
 router.get("/contacts", requirePermission("manage_clients"), async (_req, res) => {
+  // Spec requires ALL contacts across ALL clients (including archived) — do
+  // not filter by client status here.
   const clientsResult = await pool.query(
-    "select id, business_name, main_contact, main_contact_first, main_contact_last, phone, email, created_at from clients where status <> 'archived' or status is null"
+    "select id, business_name, main_contact, main_contact_first, main_contact_last, phone, email, created_at from clients"
   );
   const contactsResult = await pool.query(
-    `select cc.*, c.business_name, c.main_contact_first, c.main_contact_last
+    `select cc.*, c.business_name, c.main_contact_first, c.main_contact_last, c.main_contact
        from client_contacts cc
        join clients c on c.id = cc.client_id`
   );
@@ -2106,8 +2140,16 @@ router.get("/contacts", requirePermission("manage_clients"), async (_req, res) =
     return { first: trimmed, last: "" };
   };
   const primaries = clientsResult.rows.map((row) => {
-    const first = (row.main_contact_first ?? "").trim();
-    const last = (row.main_contact_last ?? "").trim();
+    // Backward compat: if split fields are blank but a legacy main_contact
+    // exists, derive first/last from it so older records still appear with a
+    // sensible name.
+    let first = (row.main_contact_first ?? "").trim();
+    let last = (row.main_contact_last ?? "").trim();
+    if (!first && !last) {
+      const split = splitName(row.main_contact ?? "");
+      first = split.first;
+      last = split.last;
+    }
     const fullName = `${first} ${last}`.trim() || (row.main_contact ?? "").trim();
     return {
       id: `${row.id}:primary`,
@@ -2225,15 +2267,22 @@ router.patch("/clients/:id", requirePermission("manage_clients"), async (req: Au
   if (newFirst !== undefined) { fields.push(`main_contact_first = $${i++}`); vals.push(newFirst); }
   if (newLast !== undefined) { fields.push(`main_contact_last = $${i++}`); vals.push(newLast); }
   // Keep the legacy `main_contact` column in sync with first+last so older
-  // queries that still read it stay consistent.
+  // queries that still read it stay consistent. Preserve the legacy value
+  // when the caller would otherwise blank it out — this protects clients
+  // whose split fields haven't been backfilled yet from accidental wipes
+  // (e.g. user opens edit form, blank inputs render, hits Save).
   if (newFirst !== undefined || newLast !== undefined) {
-    const cur = await pool.query("select main_contact_first, main_contact_last from clients where id = $1", [params.id]);
+    const cur = await pool.query("select main_contact, main_contact_first, main_contact_last from clients where id = $1", [params.id]);
     const curFirst = cur.rows[0]?.main_contact_first ?? "";
     const curLast = cur.rows[0]?.main_contact_last ?? "";
+    const curLegacy = (cur.rows[0]?.main_contact ?? "").trim();
     const finalFirst = newFirst ?? curFirst;
     const finalLast = newLast ?? curLast;
-    fields.push(`main_contact = $${i++}`);
-    vals.push(`${finalFirst} ${finalLast}`.trim());
+    const combined = `${finalFirst} ${finalLast}`.trim();
+    if (combined || !curLegacy) {
+      fields.push(`main_contact = $${i++}`);
+      vals.push(combined);
+    }
   } else if (body.mainContact !== undefined) {
     fields.push(`main_contact = $${i++}`); vals.push(body.mainContact);
   }

@@ -53,7 +53,7 @@ import {
   User,
 } from "lucide-react";
 import { serializeCsv, downloadCsv } from "@/lib/csv";
-import { listAllContacts, getListClientsQueryKey } from "@workspace/api-client-react";
+import { listAllContacts, getListClientsQueryKey, logClientExport, logContactExport } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -191,6 +191,13 @@ export default function Clients() {
   const { toast } = useToast();
   const role = session?.user.role ?? "";
   const canManage = ["super_admin", "admin", "manager"].includes(role);
+  // CSV exports + the audit-log endpoints are gated server-side by the
+  // `manage_clients` static permission, which only super_admin and admin
+  // hold (see rolePermissions in artifacts/api-server/src/routes/portal.ts).
+  // Mirror that here so the export buttons never appear for managers — they
+  // would otherwise download the local Clients CSV but get a silent 403 on
+  // the audit log POST and on /contacts.
+  const canExportClientData = ["super_admin", "admin"].includes(role);
   const canArchive = useCanPermission("clients", "delete");
 
   const filtered = useMemo(() => {
@@ -259,6 +266,7 @@ export default function Clients() {
         </div>
         {canManage && (
           <div className="flex flex-wrap items-center gap-2">
+            {canExportClientData && (
             <Button
               variant="outline"
               onClick={async () => {
@@ -267,8 +275,12 @@ export default function Clients() {
                   return;
                 }
                 try {
+                  // Column order matches the contract in task #78 exactly:
+                  // Business Name, First Name, Last Name, Email, Phone,
+                  // Address, Website, Industry, Account Manager, Status,
+                  // Tags (joined ;), SLA Level, Open Tickets, Device Count,
+                  // Created At, Updated At.
                   const headers = [
-                    "Display Name",
                     "Business Name",
                     "First Name",
                     "Last Name",
@@ -278,14 +290,15 @@ export default function Clients() {
                     "Website",
                     "Industry",
                     "Account Manager",
-                    "SLA Level",
                     "Status",
+                    "Tags",
+                    "SLA Level",
                     "Open Tickets",
-                    "Devices",
-                    "Created",
+                    "Device Count",
+                    "Created At",
+                    "Updated At",
                   ];
                   const rows = clients.map((c) => [
-                    clientDisplayName(c),
                     c.businessName ?? "",
                     c.mainContactFirst ?? "",
                     c.mainContactLast ?? "",
@@ -295,15 +308,21 @@ export default function Clients() {
                     c.website ?? "",
                     c.industry ?? "",
                     c.accountManager ?? "",
-                    c.slaLevelName ?? "",
                     c.status ?? "",
+                    Array.isArray(c.tags) ? c.tags.join(";") : "",
+                    c.slaLevelName ?? "",
                     c.openTickets ?? 0,
                     c.deviceCount ?? 0,
                     c.createdAt ?? "",
+                    c.updatedAt ?? "",
                   ]);
                   const csv = serializeCsv(headers, rows);
                   const stamp = new Date().toISOString().slice(0, 10);
                   downloadCsv(`clients-${stamp}.csv`, csv);
+                  // Fire-and-forget the audit log; the user has already
+                  // received their file regardless of whether the audit
+                  // write succeeds.
+                  logClientExport({ count: rows.length }).catch(() => {});
                   toast({ title: "Clients exported", description: `${rows.length} ${rows.length === 1 ? "client" : "clients"} written to CSV.` });
                 } catch (err: any) {
                   toast({ title: "Export failed", description: err?.message ?? "Could not generate CSV.", variant: "destructive" });
@@ -312,6 +331,8 @@ export default function Clients() {
             >
               <Download className="mr-2 h-4 w-4" /> Export Clients
             </Button>
+            )}
+            {canExportClientData && (
             <Button
               variant="outline"
               onClick={async () => {
@@ -321,30 +342,32 @@ export default function Clients() {
                     toast({ title: "Nothing to export", description: "There are no contacts yet." });
                     return;
                   }
+                  // Column order matches the contract in task #78 exactly:
+                  // Client Business Name, Client First Name, Client Last
+                  // Name, Contact First Name, Contact Last Name, Title,
+                  // Email, Phone, Is Primary, Notes, Created At.
                   const headers = [
-                    "First Name",
-                    "Last Name",
-                    "Full Name",
+                    "Client Business Name",
+                    "Client First Name",
+                    "Client Last Name",
+                    "Contact First Name",
+                    "Contact Last Name",
                     "Title",
                     "Email",
                     "Phone",
-                    "Client",
-                    "Client First Name",
-                    "Client Last Name",
-                    "Primary Contact",
+                    "Is Primary",
                     "Notes",
-                    "Created",
+                    "Created At",
                   ];
                   const rows = contacts.map((c) => [
+                    c.clientBusinessName ?? "",
+                    c.clientFirstName ?? "",
+                    c.clientLastName ?? "",
                     c.firstName ?? "",
                     c.lastName ?? "",
-                    c.name ?? "",
                     c.title ?? "",
                     c.email ?? "",
                     c.phone ?? "",
-                    c.clientBusinessName || `${(c.clientFirstName ?? "").trim()} ${(c.clientLastName ?? "").trim()}`.trim(),
-                    c.clientFirstName ?? "",
-                    c.clientLastName ?? "",
                     c.isPrimary ? "yes" : "no",
                     c.notes ?? "",
                     c.createdAt ?? "",
@@ -352,6 +375,7 @@ export default function Clients() {
                   const csv = serializeCsv(headers, rows);
                   const stamp = new Date().toISOString().slice(0, 10);
                   downloadCsv(`contacts-${stamp}.csv`, csv);
+                  logContactExport({ count: rows.length }).catch(() => {});
                   toast({ title: "Contacts exported", description: `${rows.length} ${rows.length === 1 ? "contact" : "contacts"} written to CSV.` });
                 } catch (err: any) {
                   const msg = err?.body?.message ?? err?.message ?? "Could not load contacts.";
@@ -361,6 +385,7 @@ export default function Clients() {
             >
               <User className="mr-2 h-4 w-4" /> Export Contacts
             </Button>
+            )}
             <Button onClick={() => setAddOpen(true)}>
               <Plus className="mr-2 h-4 w-4" /> Add Client
             </Button>
@@ -539,7 +564,7 @@ export default function Clients() {
                           {isSuperAdmin && (
                             <DropdownMenuItem
                               className="text-red-700 focus:bg-red-50 focus:text-red-700 dark:focus:bg-red-950"
-                              onClick={(e) => handleDeletePermanently(e, client.id, client.businessName)}
+                              onClick={(e) => handleDeletePermanently(e, client.id, clientDisplayName(client))}
                             >
                               <Trash2 className="mr-2 h-4 w-4" /> Delete permanently
                             </DropdownMenuItem>

@@ -278,7 +278,7 @@ function AssetFormDialog({
   onClose: () => void;
   asset: Asset | null;
   users: Array<{ id: string; name: string }>;
-  clients: Array<{ id: string; businessName: string }>;
+  clients: Array<{ id: string; displayName: string }>;
 }) {
   const qc = useQueryClient();
   const create = useCreateAsset();
@@ -453,7 +453,7 @@ function AssetFormDialog({
                 <SelectItem value={NONE}>No client</SelectItem>
                 {clients.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
-                    {c.businessName}
+                    {c.displayName}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -743,7 +743,11 @@ export default function Assets() {
     [users],
   );
   const clientOptions = useMemo(
-    () => (clients ?? []).filter((c) => c.status !== "archived").map((c) => ({ id: c.id, businessName: c.businessName })),
+    () => (clients ?? []).filter((c) => c.status !== "archived").map((c) => {
+      const person = `${(c.mainContactFirst ?? "").trim()} ${(c.mainContactLast ?? "").trim()}`.trim();
+      const displayName = (c.businessName ?? "").trim() || person || c.mainContact || "(unnamed)";
+      return { id: c.id, displayName };
+    }),
     [clients],
   );
 

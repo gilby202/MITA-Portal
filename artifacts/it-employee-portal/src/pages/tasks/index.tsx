@@ -304,9 +304,14 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
                   <SelectTrigger><SelectValue placeholder="No client" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No client</SelectItem>
-                    {clients?.map(c => (
-                      <SelectItem key={c.id} value={c.id}>{c.businessName}</SelectItem>
-                    ))}
+                    {clients?.map(c => {
+                      const person = `${(c.mainContactFirst ?? "").trim()} ${(c.mainContactLast ?? "").trim()}`.trim();
+                      return (
+                        <SelectItem key={c.id} value={c.id}>
+                          {(c.businessName ?? "").trim() || person || c.mainContact || "(unnamed)"}
+                        </SelectItem>
+                      );
+                    })}
                   </SelectContent>
                 </Select>
               </div>
@@ -604,9 +609,14 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
                 <SelectTrigger><SelectValue placeholder="No client" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">No client</SelectItem>
-                  {clients?.map(c => (
-                    <SelectItem key={c.id} value={c.id}>{c.businessName}</SelectItem>
-                  ))}
+                  {clients?.map(c => {
+                    const person = `${(c.mainContactFirst ?? "").trim()} ${(c.mainContactLast ?? "").trim()}`.trim();
+                    return (
+                      <SelectItem key={c.id} value={c.id}>
+                        {(c.businessName ?? "").trim() || person || c.mainContact || "(unnamed)"}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             </div>

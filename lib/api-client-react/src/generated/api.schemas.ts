@@ -543,6 +543,10 @@ export interface ClientUpdateInput {
   internalNotes?: string;
 }
 
+export interface ExportLogInput {
+  count: number;
+}
+
 export interface AllContact {
   id: string;
   clientId: string;

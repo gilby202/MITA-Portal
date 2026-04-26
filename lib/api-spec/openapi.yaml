@@ -330,6 +330,34 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AllContact"
+  /clients/export-log:
+    post:
+      operationId: logClientExport
+      tags: [portal]
+      summary: Record an audit entry for a client CSV export
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportLogInput"
+      responses:
+        "204":
+          description: Logged
+  /contacts/export-log:
+    post:
+      operationId: logContactExport
+      tags: [portal]
+      summary: Record an audit entry for a contact CSV export
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExportLogInput"
+      responses:
+        "204":
+          description: Logged
   /clients:
     get:
       operationId: listClients
@@ -2289,6 +2317,11 @@ components:
         notes: { type: string }
         createdAt: { type: string }
       required: [id, clientId, name, title, phone, email, isPrimary, notes, createdAt]
+    ExportLogInput:
+      type: object
+      properties:
+        count: { type: number }
+      required: [count]
     AllContact:
       type: object
       properties:

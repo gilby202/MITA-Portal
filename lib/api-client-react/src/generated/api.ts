@@ -43,6 +43,7 @@ import type {
   CommentInput,
   DailyChecklist,
   DashboardResponse,
+  ExportLogInput,
   Feature,
   GetDashboardParams,
   GetMyTimesheetParams,
@@ -1872,6 +1873,178 @@ export function useListAllContacts<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Record an audit entry for a client CSV export
+ */
+export const getLogClientExportUrl = () => {
+  return `/api/clients/export-log`;
+};
+
+export const logClientExport = async (
+  exportLogInput: ExportLogInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getLogClientExportUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(exportLogInput),
+  });
+};
+
+export const getLogClientExportMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logClientExport>>,
+    TError,
+    { data: BodyType<ExportLogInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof logClientExport>>,
+  TError,
+  { data: BodyType<ExportLogInput> },
+  TContext
+> => {
+  const mutationKey = ["logClientExport"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof logClientExport>>,
+    { data: BodyType<ExportLogInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return logClientExport(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LogClientExportMutationResult = NonNullable<
+  Awaited<ReturnType<typeof logClientExport>>
+>;
+export type LogClientExportMutationBody = BodyType<ExportLogInput>;
+export type LogClientExportMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record an audit entry for a client CSV export
+ */
+export const useLogClientExport = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logClientExport>>,
+    TError,
+    { data: BodyType<ExportLogInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof logClientExport>>,
+  TError,
+  { data: BodyType<ExportLogInput> },
+  TContext
+> => {
+  return useMutation(getLogClientExportMutationOptions(options));
+};
+
+/**
+ * @summary Record an audit entry for a contact CSV export
+ */
+export const getLogContactExportUrl = () => {
+  return `/api/contacts/export-log`;
+};
+
+export const logContactExport = async (
+  exportLogInput: ExportLogInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getLogContactExportUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(exportLogInput),
+  });
+};
+
+export const getLogContactExportMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logContactExport>>,
+    TError,
+    { data: BodyType<ExportLogInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof logContactExport>>,
+  TError,
+  { data: BodyType<ExportLogInput> },
+  TContext
+> => {
+  const mutationKey = ["logContactExport"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof logContactExport>>,
+    { data: BodyType<ExportLogInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return logContactExport(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LogContactExportMutationResult = NonNullable<
+  Awaited<ReturnType<typeof logContactExport>>
+>;
+export type LogContactExportMutationBody = BodyType<ExportLogInput>;
+export type LogContactExportMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record an audit entry for a contact CSV export
+ */
+export const useLogContactExport = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof logContactExport>>,
+    TError,
+    { data: BodyType<ExportLogInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof logContactExport>>,
+  TError,
+  { data: BodyType<ExportLogInput> },
+  TContext
+> => {
+  return useMutation(getLogContactExportMutationOptions(options));
+};
 
 /**
  * @summary Client list

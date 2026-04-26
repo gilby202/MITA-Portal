@@ -37,6 +37,7 @@ export * from "./clientUpdateInputStatus";
 export * from "./commentInput";
 export * from "./dailyChecklist";
 export * from "./dashboardResponse";
+export * from "./exportLogInput";
 export * from "./feature";
 export * from "./getDashboardParams";
 export * from "./getMyTimesheetParams";
