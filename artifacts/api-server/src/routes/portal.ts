@@ -4938,6 +4938,7 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
           );
         }
 
+        const createdTasks: { taskId: string; dueDate: Date }[] = [];
         for (const dueDate of toCreate) {
           const taskId = id("task");
           const notes = `Auto-generated from recurring rule "${rule.title}".`;
@@ -4946,32 +4947,74 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
              values ($1,$2,$3,$4,$5,$6,$7,$8,'Pending', true, $9, $10, $11)`,
             [taskId, title, assignedToId, assignedRole, rule.client_id, rule.ticket_id, dueDate, priority, rule.id, notes, createdById],
           );
+          createdTasks.push({ taskId, dueDate });
+          generated++;
+        }
+
+        // Notify the assignee(s). When the catch-up sweep created multiple
+        // tasks for the same rule (typically after server downtime), roll them
+        // into a single summary so users don't wake up to a flood of nearly
+        // identical alerts. A single task keeps the existing per-task
+        // notification with its deep link to the task.
+        if (createdTasks.length > 0 && (assignedToId || assignedRole)) {
           try {
-            if (assignedToId) {
-              await createNotification({
-                recipients: { userId: assignedToId },
-                category: "task.assigned",
-                title: `Recurring task generated: ${title}`,
-                body: `A new task from "${rule.title}" was generated for you, due ${dueDate.toLocaleString()}.`,
-                type: "task",
-                entityType: "task",
-                entityId: taskId,
-              });
-            } else if (assignedRole) {
-              await createNotification({
-                recipients: { role: assignedRole as Role },
-                category: "task.assigned",
-                title: `Recurring task generated: ${title}`,
-                body: `A new task from "${rule.title}" was generated for the ${assignedRole} role, due ${dueDate.toLocaleString()}.`,
-                type: "task",
-                entityType: "task",
-                entityId: taskId,
-              });
+            if (createdTasks.length === 1) {
+              const only = createdTasks[0]!;
+              if (assignedToId) {
+                await createNotification({
+                  recipients: { userId: assignedToId },
+                  category: "task.assigned",
+                  title: `Recurring task generated: ${title}`,
+                  body: `A new task from "${rule.title}" was generated for you, due ${only.dueDate.toLocaleString()}.`,
+                  type: "task",
+                  entityType: "task",
+                  entityId: only.taskId,
+                });
+              } else if (assignedRole) {
+                await createNotification({
+                  recipients: { role: assignedRole as Role },
+                  category: "task.assigned",
+                  title: `Recurring task generated: ${title}`,
+                  body: `A new task from "${rule.title}" was generated for the ${assignedRole} role, due ${only.dueDate.toLocaleString()}.`,
+                  type: "task",
+                  entityType: "task",
+                  entityId: only.taskId,
+                });
+              }
+            } else {
+              const count = createdTasks.length;
+              const earliest = createdTasks[0]!.dueDate;
+              const latest = createdTasks[createdTasks.length - 1]!.dueDate;
+              const summaryTitle = `${count} missed tasks from "${rule.title}" were generated`;
+              const rangeText = `Due dates ${earliest.toLocaleString()} – ${latest.toLocaleString()}.`;
+              if (assignedToId) {
+                await createNotification({
+                  recipients: { userId: assignedToId },
+                  category: "task.assigned",
+                  title: summaryTitle,
+                  body: `${count} catch-up tasks were generated for you. ${rangeText}`,
+                  type: "task",
+                  entityType: "task",
+                  link: "/tasks",
+                });
+              } else if (assignedRole) {
+                await createNotification({
+                  recipients: { role: assignedRole as Role },
+                  category: "task.assigned",
+                  title: summaryTitle,
+                  body: `${count} catch-up tasks were generated for the ${assignedRole} role. ${rangeText}`,
+                  type: "task",
+                  entityType: "task",
+                  link: "/tasks",
+                });
+              }
             }
           } catch (notifyErr) {
-            logger.error({ err: notifyErr, taskId }, "Failed to send recurring-task notification");
+            logger.error(
+              { err: notifyErr, ruleId: rule.id, count: createdTasks.length },
+              "Failed to send recurring-task notification",
+            );
           }
-          generated++;
         }
 
         // `cursor` is the first occurrence strictly after `now` once the loop
