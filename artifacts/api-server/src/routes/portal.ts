@@ -312,7 +312,9 @@ function defaultLinkFor(entityType: string | null | undefined, entityId: string 
     case "client": return `/clients/${entityId}`;
     case "task": return "/tasks";
     case "announcement": return "/announcements";
-    case "asset": return "/assets";
+    // Asset notifications today are all "this was assigned to you", so deep
+    // link to the recipient's own filtered list rather than the whole inventory.
+    case "asset": return "/assets?mine=1";
     case "pto": return "/pto";
     case "sop": return "/sops";
     default: return null;

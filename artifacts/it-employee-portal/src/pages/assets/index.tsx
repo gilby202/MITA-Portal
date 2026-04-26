@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   useListAssets,
   useCreateAsset,
@@ -7,6 +7,7 @@ import {
   useListUsers,
   useListClients,
   useListAssetAssignmentHistory,
+  useGetSession,
   type Asset,
   type AssetInput,
   type AssetAssignmentHistory,
@@ -68,7 +69,24 @@ import {
   Filter,
   X,
   ShieldAlert,
+  UserCircle2,
 } from "lucide-react";
+
+// Persisted in the URL as `?mine=1` so notifications about a freshly-assigned
+// asset can deep-link straight into the user's own list. Read once at mount;
+// after that, toggling the pill rewrites the URL via history.replaceState.
+function readMineFromUrl(): boolean {
+  if (typeof window === "undefined") return false;
+  return new URLSearchParams(window.location.search).get("mine") === "1";
+}
+
+function syncMineToUrl(mine: boolean) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (mine) url.searchParams.set("mine", "1");
+  else url.searchParams.delete("mine");
+  window.history.replaceState({}, "", url.toString());
+}
 
 const STATUS_OPTIONS = [
   "Available",
@@ -643,6 +661,7 @@ export default function Assets() {
   const { data: assets, isLoading } = useListAssets();
   const { data: users } = useListUsers();
   const { data: clients } = useListClients();
+  const { data: session } = useGetSession();
   const del = useDeleteAsset();
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -650,15 +669,31 @@ export default function Assets() {
   const canEdit = useCanPermission("assets", "edit");
   const canDelete = useCanPermission("assets", "delete");
   const canManage = canAdd || canEdit || canDelete;
+  const currentUserId = session?.user?.id ?? null;
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [showRetired, setShowRetired] = useState(false);
+  // `mineOnly` initializes from `?mine=1` so notifications can deep-link
+  // straight into the user's own list. We hold it in component state and
+  // mirror writes back to the URL via syncMineToUrl().
+  const [mineOnly, setMineOnly] = useState<boolean>(() => readMineFromUrl());
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Asset | null>(null);
   const [detail, setDetail] = useState<Asset | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Asset | null>(null);
+
+  useEffect(() => {
+    syncMineToUrl(mineOnly);
+  }, [mineOnly]);
+
+  // Count what's currently assigned to me (independent of other filters) so
+  // we can label the pill with a tally and decide whether to even show it.
+  const mineCount = useMemo(() => {
+    if (!currentUserId || !assets) return 0;
+    return assets.filter((a) => a.assignedUserId === currentUserId).length;
+  }, [assets, currentUserId]);
 
   const allCategories = useMemo(() => {
     const s = new Set<string>();
@@ -676,6 +711,9 @@ export default function Assets() {
     if (!assets) return [];
     let result = assets;
     if (!showRetired) result = result.filter((a) => a.status !== "Retired");
+    if (mineOnly && currentUserId) {
+      result = result.filter((a) => a.assignedUserId === currentUserId);
+    }
     if (categoryFilter.length > 0) result = result.filter((a) => categoryFilter.includes(a.category));
     if (statusFilter.length > 0) result = result.filter((a) => statusFilter.includes(a.status));
     if (search.trim()) {
@@ -703,13 +741,21 @@ export default function Assets() {
   );
 
   const filtersActive =
-    categoryFilter.length > 0 || statusFilter.length > 0 || !!search.trim() || showRetired;
+    categoryFilter.length > 0 || statusFilter.length > 0 || !!search.trim() || showRetired || mineOnly;
+
+  // Used to pick the empty-state copy: when only "Mine only" is on, we want
+  // a friendlier "Nothing is currently assigned to you" instead of the
+  // generic "No assets match your filters".
+  function filtersActiveExceptMine(): boolean {
+    return categoryFilter.length > 0 || statusFilter.length > 0 || !!search.trim() || showRetired;
+  }
 
   function clearFilters() {
     setCategoryFilter([]);
     setStatusFilter([]);
     setSearch("");
     setShowRetired(false);
+    setMineOnly(false);
   }
 
   function openAdd() {
@@ -766,6 +812,22 @@ export default function Assets() {
             data-testid="input-asset-search"
           />
         </div>
+        {currentUserId && (
+          <Button
+            variant={mineOnly ? "default" : "outline"}
+            size="sm"
+            className="h-9"
+            onClick={() => setMineOnly((v) => !v)}
+            aria-pressed={mineOnly}
+            data-testid="button-filter-mine"
+          >
+            <UserCircle2 className="h-3.5 w-3.5 mr-1.5" />
+            Mine only
+            <Badge variant="secondary" className="ml-2 h-5 px-1.5">
+              {mineCount}
+            </Badge>
+          </Button>
+        )}
         <MultiFilter
           label="Category"
           options={allCategories}
@@ -808,7 +870,11 @@ export default function Assets() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-20 text-muted-foreground">
           <Monitor className="h-10 w-10 mx-auto mb-3 opacity-30" />
-          <p className="font-medium">No assets {filtersActive ? "match your filters" : "yet"}</p>
+          <p className="font-medium">
+            {mineOnly && !filtersActiveExceptMine()
+              ? "Nothing is currently assigned to you"
+              : `No assets ${filtersActive ? "match your filters" : "yet"}`}
+          </p>
           {filtersActive ? (
             <button onClick={clearFilters} className="text-sm text-primary hover:underline mt-2">
               Clear filters
