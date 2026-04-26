@@ -1166,10 +1166,11 @@ type BadgeAuditDto = {
 function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boolean; viewerRole: string }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // Badge management (award, revoke, view history) is admin-grade by product
-  // policy. Managers don't get badge admin authority — they can still see the
-  // public badge grid like everyone else.
+  // Badge management (award/revoke/edit definitions) is admin-grade by
+  // product policy. Read-only Badge history is also visible to managers,
+  // since it's part of the people-leadership view.
   const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin";
+  const isHistoryViewer = isAdminLike || viewerRole === "manager";
   const earnedKey = ["user-badges", userId];
   const earnedQuery = useQuery({
     queryKey: earnedKey,
@@ -1185,7 +1186,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
     queryKey: historyKey,
     queryFn: () =>
       customFetch<BadgeAuditDto[]>(`/users/${userId}/badges/history?limit=50`),
-    enabled: isAdminLike,
+    enabled: isHistoryViewer,
   });
 
   const [awardDialog, setAwardDialog] = useState<{ open: boolean; badgeKey: string; reason: string }>({
@@ -1332,7 +1333,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
         </CardContent>
       </Card>
 
-      {isAdminLike && (
+      {isHistoryViewer && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2">

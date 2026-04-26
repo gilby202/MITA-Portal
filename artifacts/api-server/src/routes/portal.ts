@@ -8107,13 +8107,14 @@ router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) 
 
 router.get("/users/:userId/badges/history", async (req: AuthedRequest, res) => {
   await seed();
-  // History is a per-user audit view used by the profile page. Self can see
-  // their own; super_admin/admin can see anyone's. Other roles get 403.
+  // History is a read-only audit view. Per product spec, admins AND
+  // managers can review any user's badge history; users always see their
+  // own. Award/revoke/edit remain admin-only via separate routes.
   const viewer = req.portalUser!;
   const targetUserId = String(req.params.userId);
   const isSelf = viewer.id === targetUserId;
   const isPrivileged =
-    viewer.role === "super_admin" || viewer.role === "admin";
+    viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
   if (!isSelf && !isPrivileged) {
     res.status(403).json({ message: "Forbidden" });
     return;
