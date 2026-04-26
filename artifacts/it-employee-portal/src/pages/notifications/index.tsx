@@ -1,9 +1,9 @@
 import { useListNotifications, useMarkNotificationRead, getListNotificationsQueryKey, getGetUnreadNotificationCountQueryKey, getGetDashboardQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Bell, AlertCircle, Info, Megaphone } from "lucide-react";
+import { CheckCircle2, Bell, AlertCircle, Info, Megaphone, Settings } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
 function hrefForNotification(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
@@ -45,6 +45,11 @@ export default function Notifications() {
     <div className="space-y-6 max-w-4xl mx-auto">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold tracking-tight">Notifications</h1>
+        <Link href="/notifications/preferences">
+          <Button variant="outline" size="sm" data-testid="link-notification-preferences">
+            <Settings className="h-4 w-4 mr-2" /> Preferences
+          </Button>
+        </Link>
       </div>
 
       <Card>

@@ -29,9 +29,27 @@ export const portalUsersTable = pgTable("portal_users", {
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
   ptoBalanceHours: numeric("pto_balance_hours").notNull().default("80"),
+  quietHoursEnabled: boolean("quiet_hours_enabled").notNull().default(false),
+  quietHoursStart: text("quiet_hours_start").notNull().default("20:00"),
+  quietHoursEnd: text("quiet_hours_end").notNull().default("08:00"),
+  quietHoursTimezone: text("quiet_hours_timezone").notNull().default("UTC"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const notificationPreferencesTable = pgTable(
+  "notification_preferences",
+  {
+    userId: text("user_id").notNull(),
+    category: text("category").notNull(),
+    channel: text("channel").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.userId, t.category, t.channel] }),
+  }),
+);
 
 export const timeEntriesTable = pgTable("time_entries", {
   id: text("id").primaryKey(),

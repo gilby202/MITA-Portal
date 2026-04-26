@@ -2002,6 +2002,122 @@ export const MarkNotificationReadResponse = zod.object({
 });
 
 /**
+ * @summary Get the current user's notification preferences
+ */
+export const GetNotificationPreferencesResponse = zod.object({
+  categories: zod.array(
+    zod.object({
+      key: zod.enum([
+        "ticket.assigned",
+        "ticket.updated",
+        "ticket.commented",
+        "ticket.resolved",
+        "task.assigned",
+        "task.completed",
+        "task.due_soon",
+        "task.overdue",
+        "announcement.new",
+        "announcement.updated",
+        "sop.updated",
+        "pto.updated",
+        "asset.assigned",
+        "system",
+      ]),
+      group: zod.enum(["tickets", "tasks", "announcements", "sops", "system"]),
+      label: zod.string(),
+      description: zod.string(),
+      critical: zod.boolean(),
+      channels: zod.object({
+        in_app: zod.boolean(),
+        email: zod.boolean(),
+        push: zod.boolean(),
+      }),
+    }),
+  ),
+  quietHours: zod.object({
+    enabled: zod.boolean(),
+    start: zod.string().describe("HH:MM 24-hour"),
+    end: zod.string().describe("HH:MM 24-hour"),
+    timezone: zod.string().describe("IANA timezone name"),
+  }),
+});
+
+/**
+ * @summary Replace the current user's notification preferences
+ */
+export const UpdateNotificationPreferencesBody = zod.object({
+  categories: zod.array(
+    zod.object({
+      key: zod.enum([
+        "ticket.assigned",
+        "ticket.updated",
+        "ticket.commented",
+        "ticket.resolved",
+        "task.assigned",
+        "task.completed",
+        "task.due_soon",
+        "task.overdue",
+        "announcement.new",
+        "announcement.updated",
+        "sop.updated",
+        "pto.updated",
+        "asset.assigned",
+        "system",
+      ]),
+      channels: zod.object({
+        in_app: zod.boolean(),
+        email: zod.boolean(),
+        push: zod.boolean(),
+      }),
+    }),
+  ),
+  quietHours: zod.object({
+    enabled: zod.boolean(),
+    start: zod.string().describe("HH:MM 24-hour"),
+    end: zod.string().describe("HH:MM 24-hour"),
+    timezone: zod.string().describe("IANA timezone name"),
+  }),
+});
+
+export const UpdateNotificationPreferencesResponse = zod.object({
+  categories: zod.array(
+    zod.object({
+      key: zod.enum([
+        "ticket.assigned",
+        "ticket.updated",
+        "ticket.commented",
+        "ticket.resolved",
+        "task.assigned",
+        "task.completed",
+        "task.due_soon",
+        "task.overdue",
+        "announcement.new",
+        "announcement.updated",
+        "sop.updated",
+        "pto.updated",
+        "asset.assigned",
+        "system",
+      ]),
+      group: zod.enum(["tickets", "tasks", "announcements", "sops", "system"]),
+      label: zod.string(),
+      description: zod.string(),
+      critical: zod.boolean(),
+      channels: zod.object({
+        in_app: zod.boolean(),
+        email: zod.boolean(),
+        push: zod.boolean(),
+      }),
+    }),
+  ),
+  quietHours: zod.object({
+    enabled: zod.boolean(),
+    start: zod.string().describe("HH:MM 24-hour"),
+    end: zod.string().describe("HH:MM 24-hour"),
+    timezone: zod.string().describe("IANA timezone name"),
+  }),
+});
+
+/**
  * @summary PTO requests
  */
 export const ListPtoRequestsResponseItem = zod.object({

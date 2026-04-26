@@ -405,6 +405,18 @@ export default function Profile() {
         </Card>
       )}
 
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Notifications</CardTitle>
+          <CardDescription>Choose which alerts reach you, on which channels, and set quiet hours.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Link href="/notifications/preferences">
+            <Button variant="outline" data-testid="link-profile-notification-preferences">Manage notification preferences</Button>
+          </Link>
+        </CardContent>
+      </Card>
+
       <MyTicketsCard tickets={myTickets} isLoading={ticketsLoading} />
 
       <div className="grid gap-4 md:grid-cols-3">

@@ -991,6 +991,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Notification"
+  /notifications/preferences:
+    get:
+      operationId: getNotificationPreferences
+      tags: [portal]
+      summary: Get the current user's notification preferences
+      responses:
+        "200":
+          description: Notification preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
+    put:
+      operationId: updateNotificationPreferences
+      tags: [portal]
+      summary: Replace the current user's notification preferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NotificationPreferencesUpdate"
+      responses:
+        "200":
+          description: Updated preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationPreferences"
   /pto-requests:
     get:
       operationId: listPtoRequests
@@ -2451,6 +2480,62 @@ components:
       properties:
         count: { type: integer }
       required: [count]
+    NotificationChannel:
+      type: string
+      enum: [in_app, email, push]
+    NotificationChannelPrefs:
+      type: object
+      properties:
+        in_app: { type: boolean }
+        email: { type: boolean }
+        push: { type: boolean }
+      required: [in_app, email, push]
+    NotificationCategoryPreference:
+      type: object
+      properties:
+        key: { $ref: "#/components/schemas/NotificationCategory" }
+        group:
+          type: string
+          enum: [tickets, tasks, announcements, sops, system]
+        label: { type: string }
+        description: { type: string }
+        critical: { type: boolean }
+        channels: { $ref: "#/components/schemas/NotificationChannelPrefs" }
+      required: [key, group, label, description, critical, channels]
+    QuietHours:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        start: { type: string, description: "HH:MM 24-hour" }
+        end: { type: string, description: "HH:MM 24-hour" }
+        timezone: { type: string, description: "IANA timezone name" }
+      required: [enabled, start, end, timezone]
+    NotificationPreferences:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationCategoryPreference"
+        quietHours:
+          $ref: "#/components/schemas/QuietHours"
+      required: [categories, quietHours]
+    NotificationCategoryPreferenceUpdate:
+      type: object
+      properties:
+        key: { $ref: "#/components/schemas/NotificationCategory" }
+        channels: { $ref: "#/components/schemas/NotificationChannelPrefs" }
+      required: [key, channels]
+    NotificationPreferencesUpdate:
+      type: object
+      properties:
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationCategoryPreferenceUpdate"
+        quietHours:
+          $ref: "#/components/schemas/QuietHours"
+      required: [categories, quietHours]
     PtoRequest:
       type: object
       properties:

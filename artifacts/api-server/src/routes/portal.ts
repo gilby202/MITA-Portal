@@ -11,6 +11,20 @@ import {
   type NotificationCategory,
   type NotificationPayload,
 } from "../lib/notificationsBus";
+import {
+  CATEGORY_META,
+  CATEGORY_META_BY_KEY,
+  DEFAULT_QUIET_HOURS,
+  NOTIFICATION_CHANNELS,
+  decideDelivery,
+  isKnownCategory,
+  mergePreferences,
+  parseHHMM,
+  type ChannelPrefs,
+  type NotificationChannel,
+  type PreferenceMatrix,
+  type QuietHours,
+} from "../lib/notificationPreferences";
 
 const router: IRouter = Router();
 
@@ -321,11 +335,72 @@ export type CreateNotificationInput = {
 };
 
 /**
- * Create one or more notifications and publish them to the real-time channel.
+ * Load the merged preference matrix and quiet hours for one or more users.
+ * The result always contains an entry per user id passed in, even when the
+ * user has never customized anything (defaults are returned in that case).
+ */
+async function loadPreferencesFor(userIds: string[]): Promise<Map<string, { prefs: PreferenceMatrix; quiet: QuietHours }>> {
+  const out = new Map<string, { prefs: PreferenceMatrix; quiet: QuietHours }>();
+  if (userIds.length === 0) return out;
+  const users = await pool.query<{
+    id: string;
+    quiet_hours_enabled: boolean;
+    quiet_hours_start: string;
+    quiet_hours_end: string;
+    quiet_hours_timezone: string;
+  }>(
+    "select id, quiet_hours_enabled, quiet_hours_start, quiet_hours_end, quiet_hours_timezone from portal_users where id = any($1::text[])",
+    [userIds],
+  );
+  const quietByUser = new Map<string, QuietHours>();
+  for (const row of users.rows) {
+    quietByUser.set(row.id, {
+      enabled: !!row.quiet_hours_enabled,
+      start: row.quiet_hours_start || DEFAULT_QUIET_HOURS.start,
+      end: row.quiet_hours_end || DEFAULT_QUIET_HOURS.end,
+      timezone: row.quiet_hours_timezone || DEFAULT_QUIET_HOURS.timezone,
+    });
+  }
+  const prefRows = await pool.query<{ user_id: string; category: string; channel: string; enabled: boolean }>(
+    "select user_id, category, channel, enabled from notification_preferences where user_id = any($1::text[])",
+    [userIds],
+  );
+  const grouped = new Map<string, { category: string; channel: string; enabled: boolean }[]>();
+  for (const row of prefRows.rows) {
+    let arr = grouped.get(row.user_id);
+    if (!arr) { arr = []; grouped.set(row.user_id, arr); }
+    arr.push({ category: row.category, channel: row.channel, enabled: row.enabled });
+  }
+  for (const uid of userIds) {
+    out.set(uid, {
+      prefs: mergePreferences(grouped.get(uid) ?? []),
+      quiet: quietByUser.get(uid) ?? { ...DEFAULT_QUIET_HOURS },
+    });
+  }
+  return out;
+}
+
+/**
+ * Hand a delivery action off to an out-of-process channel (email, push). This
+ * is a stub today: real delivery will be wired up by the email/push tasks. We
+ * log so test runs and ops can see exactly which channels would have fired.
+ */
+function deliverChannel(channel: NotificationChannel, recipientId: string, payload: NotificationPayload): void {
+  if (channel === "in_app") return;
+  logger.info(
+    { channel, recipientId, category: payload.category, notificationId: payload.id },
+    "notification.channel.deliver",
+  );
+}
+
+/**
+ * Create notifications, gated by each recipient's preferences.
  *
- * Recipients can be addressed by explicit user id, a list of user ids, a role
- * (which fans out to every active user with that role), or any combination.
- * Each recipient receives their own row so per-user read state is independent.
+ * - Critical categories always deliver on every channel.
+ * - A muted in_app channel skips the row insert entirely.
+ * - Non-in_app channels (email/push) are dropped during the recipient's quiet
+ *   hours; the in_app row still arrives so the inbox remains the source of
+ *   truth and nothing is silently lost.
  */
 export async function createNotification(input: CreateNotificationInput): Promise<NotificationPayload[]> {
   if (!NOTIFICATION_CATEGORIES.includes(input.category)) {
@@ -346,16 +421,51 @@ export async function createNotification(input: CreateNotificationInput): Promis
   if (recipientIds.size === 0) return [];
 
   const link = input.link ?? defaultLinkFor(input.entityType, input.entityId);
+  const now = new Date();
+  const prefMap = await loadPreferencesFor([...recipientIds]);
   const created: NotificationPayload[] = [];
+
   for (const recipientId of recipientIds) {
-    const notifId = id("notif");
-    const result = await pool.query(
-      "insert into notifications (id, user_id, role, title, body, type, category, link, entity_type, entity_id, read) values ($1,$2,null,$3,$4,$5,$6,$7,$8,$9,false) returning *",
-      [notifId, recipientId, input.title, input.body, input.type, input.category, link, input.entityType ?? null, input.entityId ?? null],
+    const userPrefs = prefMap.get(recipientId) ?? { prefs: mergePreferences([]), quiet: { ...DEFAULT_QUIET_HOURS } };
+    const channelDecisions = NOTIFICATION_CHANNELS.map((ch) =>
+      decideDelivery({
+        category: input.category,
+        channel: ch,
+        prefs: userPrefs.prefs[input.category],
+        quiet: userPrefs.quiet,
+        now,
+      }),
     );
-    const payload = notificationFromRow(result.rows[0]);
-    created.push(payload);
-    publishNotificationCreated(recipientId, payload);
+    const inAppDecision = channelDecisions.find((d) => d.channel === "in_app")!;
+
+    let payload: NotificationPayload | null = null;
+    if (inAppDecision.action === "deliver") {
+      const notifId = id("notif");
+      const result = await pool.query(
+        "insert into notifications (id, user_id, role, title, body, type, category, link, entity_type, entity_id, read) values ($1,$2,null,$3,$4,$5,$6,$7,$8,$9,false) returning *",
+        [notifId, recipientId, input.title, input.body, input.type, input.category, link, input.entityType ?? null, input.entityId ?? null],
+      );
+      payload = notificationFromRow(result.rows[0]);
+      created.push(payload);
+      publishNotificationCreated(recipientId, payload);
+    }
+
+    for (const decision of channelDecisions) {
+      if (decision.channel === "in_app" || decision.action !== "deliver") continue;
+      const stub: NotificationPayload = payload ?? {
+        id: id("notif"),
+        title: input.title,
+        body: input.body,
+        type: input.type,
+        category: input.category,
+        link,
+        read: false,
+        createdAt: now.toISOString(),
+        entityType: input.entityType ?? null,
+        entityId: input.entityId ?? null,
+      };
+      deliverChannel(decision.channel, recipientId, stub);
+    }
   }
   return created;
 }
@@ -493,6 +603,20 @@ async function getTicketStakeholderIds(ticketId: string): Promise<string[]> {
 async function seed() {
   if (seeded) return;
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
+  await pool.query("alter table portal_users add column if not exists quiet_hours_enabled boolean not null default false");
+  await pool.query("alter table portal_users add column if not exists quiet_hours_start text not null default '20:00'");
+  await pool.query("alter table portal_users add column if not exists quiet_hours_end text not null default '08:00'");
+  await pool.query("alter table portal_users add column if not exists quiet_hours_timezone text not null default 'UTC'");
+  await pool.query(`
+    create table if not exists notification_preferences (
+      user_id text not null,
+      category text not null,
+      channel text not null,
+      enabled boolean not null default true,
+      updated_at timestamptz not null default now(),
+      primary key (user_id, category, channel)
+    )
+  `);
   await pool.query("alter table recurring_rules add column if not exists ticket_id text");
   await pool.query("alter table recurring_rules add column if not exists day_of_week integer");
   await pool.query("alter table recurring_rules add column if not exists day_of_month integer");
@@ -2997,6 +3121,80 @@ router.patch("/notifications/:id/read", async (req: AuthedRequest, res) => {
   const payload = notificationFromRow(result.rows[0]);
   publishNotificationRead(user.id, payload.id);
   res.json(api.MarkNotificationReadResponse.parse(payload));
+});
+
+async function buildPreferencesResponse(userId: string) {
+  const map = await loadPreferencesFor([userId]);
+  const entry = map.get(userId)!;
+  const categories = CATEGORY_META.map((meta) => ({
+    key: meta.key,
+    group: meta.group,
+    label: meta.label,
+    description: meta.description,
+    critical: meta.critical,
+    channels: { ...entry.prefs[meta.key] } satisfies ChannelPrefs,
+  }));
+  return { categories, quietHours: entry.quiet };
+}
+
+router.get("/notifications/preferences", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const payload = await buildPreferencesResponse(user.id);
+  res.json(api.GetNotificationPreferencesResponse.parse(payload));
+});
+
+router.put("/notifications/preferences", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const body = api.UpdateNotificationPreferencesBody.parse(req.body);
+
+  // Validate quiet hours times.
+  if (parseHHMM(body.quietHours.start) === null || parseHHMM(body.quietHours.end) === null) {
+    res.status(400).json({ message: "Quiet hours must be HH:MM 24-hour values" });
+    return;
+  }
+
+  const incoming: { category: string; channel: string; enabled: boolean }[] = [];
+  for (const entry of body.categories) {
+    if (!isKnownCategory(entry.key)) continue;
+    const meta = CATEGORY_META_BY_KEY[entry.key];
+    for (const channel of NOTIFICATION_CHANNELS) {
+      // Critical categories ignore user toggles and are always stored as on.
+      const enabled = meta.critical ? true : !!entry.channels[channel];
+      incoming.push({ category: entry.key, channel, enabled });
+    }
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      "update portal_users set quiet_hours_enabled = $1, quiet_hours_start = $2, quiet_hours_end = $3, quiet_hours_timezone = $4, updated_at = now() where id = $5",
+      [
+        !!body.quietHours.enabled,
+        body.quietHours.start,
+        body.quietHours.end,
+        body.quietHours.timezone || "UTC",
+        user.id,
+      ],
+    );
+    await client.query("delete from notification_preferences where user_id = $1", [user.id]);
+    for (const row of incoming) {
+      await client.query(
+        "insert into notification_preferences (user_id, category, channel, enabled) values ($1,$2,$3,$4)",
+        [user.id, row.category, row.channel, row.enabled],
+      );
+    }
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  await audit(user.id, "notification_preferences_update", "portal_user", user.id, `${user.name} updated notification preferences`);
+  const payload = await buildPreferencesResponse(user.id);
+  res.json(api.UpdateNotificationPreferencesResponse.parse(payload));
 });
 
 router.get("/pto-requests", async (req: AuthedRequest, res) => {

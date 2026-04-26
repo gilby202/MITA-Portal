@@ -821,6 +821,66 @@ export interface UnreadNotificationCount {
   count: number;
 }
 
+export type NotificationChannel =
+  (typeof NotificationChannel)[keyof typeof NotificationChannel];
+
+export const NotificationChannel = {
+  in_app: "in_app",
+  email: "email",
+  push: "push",
+} as const;
+
+export interface NotificationChannelPrefs {
+  in_app: boolean;
+  email: boolean;
+  push: boolean;
+}
+
+export type NotificationCategoryPreferenceGroup =
+  (typeof NotificationCategoryPreferenceGroup)[keyof typeof NotificationCategoryPreferenceGroup];
+
+export const NotificationCategoryPreferenceGroup = {
+  tickets: "tickets",
+  tasks: "tasks",
+  announcements: "announcements",
+  sops: "sops",
+  system: "system",
+} as const;
+
+export interface NotificationCategoryPreference {
+  key: NotificationCategory;
+  group: NotificationCategoryPreferenceGroup;
+  label: string;
+  description: string;
+  critical: boolean;
+  channels: NotificationChannelPrefs;
+}
+
+export interface QuietHours {
+  enabled: boolean;
+  /** HH:MM 24-hour */
+  start: string;
+  /** HH:MM 24-hour */
+  end: string;
+  /** IANA timezone name */
+  timezone: string;
+}
+
+export interface NotificationPreferences {
+  categories: NotificationCategoryPreference[];
+  quietHours: QuietHours;
+}
+
+export interface NotificationCategoryPreferenceUpdate {
+  key: NotificationCategory;
+  channels: NotificationChannelPrefs;
+}
+
+export interface NotificationPreferencesUpdate {
+  categories: NotificationCategoryPreferenceUpdate[];
+  quietHours: QuietHours;
+}
+
 export type PtoRequestType =
   (typeof PtoRequestType)[keyof typeof PtoRequestType];
 
