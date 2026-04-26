@@ -1129,6 +1129,19 @@ type BadgeDefDto = {
   builtIn: boolean;
 };
 
+type BadgeAuditDto = {
+  id: string;
+  badgeKey: string;
+  badgeName: string;
+  userId: string | null;
+  userName: string | null;
+  actorId: string | null;
+  actorName: string | null;
+  action: string;
+  reason: string;
+  createdAt: string;
+};
+
 function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boolean; viewerRole: string }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -1141,6 +1154,13 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
   const defsQuery = useQuery({
     queryKey: ["badge-definitions"],
     queryFn: () => customFetch<BadgeDefDto[]>(`/badges/definitions`),
+    enabled: isAdminLike,
+  });
+  const historyKey = ["user-badge-history", userId];
+  const historyQuery = useQuery({
+    queryKey: historyKey,
+    queryFn: () =>
+      customFetch<BadgeAuditDto[]>(`/users/${userId}/badges/history?limit=50`),
     enabled: isAdminLike,
   });
 
@@ -1287,6 +1307,68 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
           )}
         </CardContent>
       </Card>
+
+      {isAdminLike && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Award className="h-4 w-4" /> Badge history
+            </CardTitle>
+            <CardDescription>
+              Auto-grants, manual awards, and revokes for this user. Visible to admins and managers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {historyQuery.isLoading ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+              </div>
+            ) : (historyQuery.data ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No badge activity yet.</p>
+            ) : (
+              <ul
+                className="space-y-2 max-h-[360px] overflow-auto"
+                data-testid="list-user-badge-history"
+              >
+                {(historyQuery.data ?? []).map((entry) => (
+                  <li
+                    key={entry.id}
+                    className="text-xs flex items-center gap-2 flex-wrap"
+                    data-testid={`row-history-${entry.id}`}
+                  >
+                    <Badge
+                      variant={
+                        entry.action === "revoked"
+                          ? "destructive"
+                          : entry.action === "awarded"
+                            ? "default"
+                            : entry.action === "earned"
+                              ? "secondary"
+                              : "outline"
+                      }
+                      className="text-[10px]"
+                    >
+                      {entry.action}
+                    </Badge>
+                    <span className="font-medium">{entry.badgeName}</span>
+                    {entry.actorName && (
+                      <span className="text-muted-foreground">by {entry.actorName}</span>
+                    )}
+                    <span className="text-muted-foreground ml-auto">
+                      {new Date(entry.createdAt).toLocaleString()}
+                    </span>
+                    {entry.reason && (
+                      <span className="basis-full text-muted-foreground italic pl-1">
+                        "{entry.reason}"
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {isAdminLike && (
         <Dialog open={awardDialog.open} onOpenChange={(open) => setAwardDialog((d) => ({ ...d, open }))}>

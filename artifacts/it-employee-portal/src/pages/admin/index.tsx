@@ -218,6 +218,12 @@ export default function Admin() {
                 Profiles
               </TabsTrigger>
             )}
+            {isAdmin && (
+              <TabsTrigger value="badges">
+                <Award className="h-4 w-4 mr-2" />
+                Badges
+              </TabsTrigger>
+            )}
           </TabsList>
 
           <TabsContent value="people" className="space-y-6 mt-4">
@@ -260,6 +266,18 @@ export default function Admin() {
                   description="Toggle public profiles globally, choose which stats appear, set per-role permissions, and add per-user overrides."
                 />
                 <AdminProfileSettings />
+              </div>
+            </TabsContent>
+          )}
+
+          {isAdmin && (
+            <TabsContent value="badges" className="space-y-6 mt-4">
+              <div>
+                <SectionHeader
+                  title="Badges & achievements"
+                  description="Manage the badge catalogue, watch real-time grant activity, and award one-off badges from any user's profile."
+                />
+                <BadgesAdminCard />
               </div>
             </TabsContent>
           )}

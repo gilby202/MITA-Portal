@@ -7752,19 +7752,23 @@ async function grantBadge(opts: {
   actorId: string | null;
   reason?: string;
 }): Promise<boolean> {
-  const grantId = id("ub");
-  const ins = await pool.query<{ id: string }>(
-    `insert into user_badges (id, user_id, badge_key, source, awarded_by_id, reason)
-     values ($1, $2, $3, $4, $5, $6)
-     on conflict (user_id, badge_key) do nothing
-     returning id`,
-    [grantId, opts.userId, opts.badgeKey, opts.source, opts.actorId, opts.reason ?? ""],
-  );
-  if (ins.rowCount === 0) return false;
-  const def = await pool.query<{ name: string; description: string }>(
-    "select name, description from badge_definitions where key = $1",
+  // Look up the definition first so we can honor `default_public` at grant
+  // time — definitions configured "not public by default" should produce
+  // hidden grants until the user opts in.
+  const def = await pool.query<{ name: string; description: string; default_public: boolean }>(
+    "select name, description, default_public from badge_definitions where key = $1",
     [opts.badgeKey],
   );
+  const defaultPublic = def.rows[0]?.default_public !== false;
+  const grantId = id("ub");
+  const ins = await pool.query<{ id: string }>(
+    `insert into user_badges (id, user_id, badge_key, source, awarded_by_id, reason, hidden)
+     values ($1, $2, $3, $4, $5, $6, $7)
+     on conflict (user_id, badge_key) do nothing
+     returning id`,
+    [grantId, opts.userId, opts.badgeKey, opts.source, opts.actorId, opts.reason ?? "", !defaultPublic],
+  );
+  if (ins.rowCount === 0) return false;
   const badgeName = def.rows[0]?.name ?? opts.badgeKey;
   const badgeDesc = def.rows[0]?.description ?? "";
   await pool.query(
@@ -7984,6 +7988,20 @@ router.get("/users/:userId/badges", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
   const targetUserId = String(req.params.userId);
   const isSelf = viewer.id === targetUserId;
+  // Reuse the same profile visibility model as /users/:userId/profile so a
+  // private profile doesn't leak its recognition data via the badges endpoint.
+  const [settings, override] = await Promise.all([
+    getProfileSettings(),
+    getUserProfileOverride(targetUserId),
+  ]);
+  const visibility = isProfileVisibleToViewer({
+    viewerId: viewer.id, viewerRole: viewer.role, targetUserId,
+    globalEnabled: settings.enabled, override,
+  });
+  if (!visibility.visible) {
+    res.status(403).json({ message: "Profile is not publicly visible", reason: visibility.reason });
+    return;
+  }
   // Hidden badges are a per-user opt-out; only the user themselves and
   // super_admin/admin can see hidden grants. Managers do NOT bypass this —
   // it's a privacy setting, not a permission setting.
@@ -8062,9 +8080,19 @@ router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) 
   res.json(userBadgeDto(fresh.rows[0]));
 });
 
-router.get("/users/:userId/badges/history", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.get("/users/:userId/badges/history", async (req: AuthedRequest, res) => {
   await seed();
+  // History is a per-user audit view used by the profile page. Self can see
+  // their own; super_admin/admin/manager can see anyone's. Other roles get 403.
+  const viewer = req.portalUser!;
   const targetUserId = String(req.params.userId);
+  const isSelf = viewer.id === targetUserId;
+  const isPrivileged =
+    viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+  if (!isSelf && !isPrivileged) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
   const r = await pool.query(
     `select bal.*, bd.name as badge_name, actor.name as actor_name
        from badge_audit_log bal
