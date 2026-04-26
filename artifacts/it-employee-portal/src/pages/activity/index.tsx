@@ -485,11 +485,28 @@ export default function Activity() {
           <CardContent className="p-12 text-center text-gray-500 flex flex-col items-center justify-center">
             <ActivityIcon className="h-10 w-10 mb-4 text-gray-300" />
             <p className="text-sm">
-              {totalUnfiltered === 0 ? "No activity yet." : "No activity matches these filters."}
+              {totalUnfiltered === 0
+                ? "No activity yet."
+                : hasNextPage
+                ? "No matches in the loaded events. Older events haven't been loaded yet."
+                : "No activity matches these filters."}
             </p>
-            {hasActiveFilters && totalUnfiltered > 0 && (
-              <Button variant="outline" size="sm" className="mt-4" onClick={clearFilters}>Clear filters</Button>
-            )}
+            <div className="flex items-center gap-2 mt-4 flex-wrap justify-center">
+              {hasActiveFilters && totalUnfiltered > 0 && (
+                <Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>
+              )}
+              {hasNextPage && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => fetchNextPage()}
+                  disabled={isFetchingNextPage}
+                  data-testid="activity-load-more-empty"
+                >
+                  {isFetchingNextPage ? "Loading…" : "Load older events"}
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       ) : (
