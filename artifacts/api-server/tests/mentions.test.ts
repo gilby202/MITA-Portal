@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   extractMentions,
   serializeMention,
+  diffMentions,
   MAX_MENTIONS_PER_POST,
   MENTION_REGEX,
 } from "../src/lib/mentions.ts";
@@ -71,4 +72,33 @@ test("serializeMention strips ']' defensively from the display name", () => {
   assert.deepEqual(extractMentions(out), [
     { displayName: "weird  name", userId: "u_1" },
   ]);
+});
+
+test("diffMentions returns only newly-added userIds, preserving order from `next`", () => {
+  const prev = extractMentions("@[Ada](u_1) @[Grace](u_2)");
+  const next = extractMentions("@[Grace](u_2) @[Linus](u_3) @[Ada](u_1) @[Hedy](u_4)");
+  // u_2 and u_1 already existed in prev → drop. u_3 then u_4 are new, in
+  // the order they appeared in `next`.
+  assert.deepEqual(diffMentions(prev, next), [
+    { displayName: "Linus", userId: "u_3" },
+    { displayName: "Hedy", userId: "u_4" },
+  ]);
+});
+
+test("diffMentions returns [] when no new mentions were added", () => {
+  const prev = extractMentions("@[Ada](u_1) @[Grace](u_2)");
+  // Even with re-ordering or display-name changes, same userIds → no new.
+  const next = extractMentions("@[Grace H.](u_2) @[Ada Lovelace](u_1)");
+  assert.deepEqual(diffMentions(prev, next), []);
+});
+
+test("diffMentions returns all of next when prev is empty", () => {
+  const next = extractMentions("@[Ada](u_1) @[Grace](u_2)");
+  assert.deepEqual(diffMentions([], next), next);
+});
+
+test("diffMentions returns [] when next is empty (mentions removed in edit)", () => {
+  const prev = extractMentions("@[Ada](u_1)");
+  // Removing mentions in an edit should NOT trigger any new notifications.
+  assert.deepEqual(diffMentions(prev, []), []);
 });

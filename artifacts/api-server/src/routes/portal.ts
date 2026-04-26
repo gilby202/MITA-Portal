@@ -3,7 +3,7 @@ import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import * as api from "@workspace/api-zod";
 import { logger } from "../lib/logger";
-import { extractMentions } from "../lib/mentions";
+import { extractMentions, serializeMention, diffMentions } from "../lib/mentions";
 import {
   NOTIFICATION_CATEGORIES,
   publishNotificationCreated,
@@ -2849,6 +2849,39 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
     await pool.query(`update announcements set ${sets.join(", ")} where id = $${vals.length}`, vals);
   }
   await audit(user.id, "announcement_update", "announcement", params.id, `${user.name} updated announcement ${row.title}`);
+  // Mention fan-out for *newly added* @mentions only.
+  //
+  // If the title or body changed, diff the previous mention set against the
+  // post-edit set and notify just the recipients who weren't already
+  // mentioned in the prior version. This matches author intent — if I edit
+  // a post and add "@[Ada](u_1)", Ada gets pinged the same way she would
+  // have on create — without re-pinging everyone already mentioned every
+  // time the post is touched.
+  //
+  // Mentions intentionally bypass `targetRoles` audience filtering, the
+  // same way the create handler does (see POST /announcements above): an
+  // explicit @mention is the author looping that teammate in, so we pass
+  // `allowedRoles: null`. We re-serialize just the new tokens into a
+  // synthetic body so notifyMentions only sees the added recipients.
+  if (body.title !== undefined || body.body !== undefined) {
+    const newTitle = body.title !== undefined ? body.title.trim() : (row.title as string);
+    const newBody = body.body !== undefined ? body.body.trim() : (row.body as string);
+    const prevTokens = extractMentions(`${row.title}\n${row.body}`);
+    const nextTokens = extractMentions(`${newTitle}\n${newBody}`);
+    const addedTokens = diffMentions(prevTokens, nextTokens);
+    if (addedTokens.length > 0) {
+      const syntheticBody = addedTokens.map(serializeMention).join(" ");
+      await notifyMentions({
+        body: syntheticBody,
+        actorId: user.id,
+        actorName: user.name,
+        contextLabel: newTitle,
+        entityType: "announcement",
+        entityId: params.id,
+        allowedRoles: null,
+      });
+    }
+  }
   // Notify the original author when someone else edits or unpins their announcement.
   const originalAuthorId: string | null = row.published_by_id ?? null;
   const wasUnpinned = body.pinned === false && row.pinned === true;

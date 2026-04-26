@@ -54,3 +54,17 @@ export function serializeMention(token: MentionToken): string {
   const name = token.displayName.replace(/\]/g, "");
   return `@[${name}](${token.userId})`;
 }
+
+/**
+ * Return the tokens in `next` whose `userId` does not appear in `prev`.
+ * Used by edit handlers (e.g. announcement PATCH) to only fan out a
+ * mention notification for teammates who were *added* in this edit, never
+ * for mentions that were already there in the previous version.
+ *
+ * Order is preserved from `next`. Dedup of `next` is the caller's job
+ * (extractMentions already dedupes its own output by userId).
+ */
+export function diffMentions(prev: MentionToken[], next: MentionToken[]): MentionToken[] {
+  const prevIds = new Set(prev.map((t) => t.userId));
+  return next.filter((t) => !prevIds.has(t.userId));
+}
