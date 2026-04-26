@@ -956,6 +956,97 @@ async function seed() {
   await pool.query("create index if not exists profile_audit_log_target_idx on profile_audit_log (target_user_id, created_at desc)");
   await pool.query("create index if not exists profile_audit_log_actor_idx on profile_audit_log (actor_id, created_at desc)");
 
+  // ---- Badges & achievements (Task #62) ----
+  // Catalog of available badges. Manual-only badges set rule_type='manual'.
+  // Built-in catalog rows ship with built_in=true and cannot be deleted
+  // (only disabled), so audit-log references stay intact forever.
+  await pool.query(`
+    create table if not exists badge_definitions (
+      key text primary key,
+      name text not null,
+      description text not null default '',
+      icon text not null default 'award',
+      category text not null default 'general',
+      rule_type text not null default 'manual',
+      rule_config jsonb not null default '{}'::jsonb,
+      enabled boolean not null default true,
+      default_public boolean not null default true,
+      built_in boolean not null default false,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    )
+  `);
+  // Per-user grants. Hidden flag is the user's opt-out from displaying the
+  // badge on their public profile (admins always see it). Source is 'auto'
+  // for engine grants, 'manual' for admin awards. Unique(user_id,
+  // badge_key) so the engine can safely re-evaluate without duplicating.
+  await pool.query(`
+    create table if not exists user_badges (
+      id text primary key,
+      user_id text not null,
+      badge_key text not null,
+      earned_at timestamptz not null default now(),
+      source text not null default 'auto',
+      awarded_by_id text,
+      reason text not null default '',
+      hidden boolean not null default false
+    )
+  `);
+  await pool.query("create unique index if not exists user_badges_user_badge_uniq on user_badges (user_id, badge_key)");
+  await pool.query("create index if not exists user_badges_user_idx on user_badges (user_id, earned_at desc)");
+  await pool.query("create index if not exists user_badges_badge_idx on user_badges (badge_key, earned_at desc)");
+  // Append-only audit trail for both definition mutations (created,
+  // updated, enabled, disabled) and per-user grants (earned, awarded,
+  // revoked, hidden, shown). user_id is null for definition-scope events.
+  await pool.query(`
+    create table if not exists badge_audit_log (
+      id text primary key,
+      badge_key text not null,
+      user_id text,
+      actor_id text,
+      action text not null,
+      reason text not null default '',
+      metadata jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists badge_audit_badge_idx on badge_audit_log (badge_key, created_at desc)");
+  await pool.query("create index if not exists badge_audit_user_idx on badge_audit_log (user_id, created_at desc)");
+  await pool.query("create index if not exists badge_audit_actor_idx on badge_audit_log (actor_id, created_at desc)");
+  // Seed the built-in catalog idempotently. Re-running this on every boot
+  // never overwrites admin edits (on conflict do nothing) but does add any
+  // newly-shipped built-ins to existing databases.
+  await pool.query(`
+    insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
+    ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
+    ('ten-tickets-closed','10 Tickets Closed','Resolved or closed 10 tickets.','medal','tickets','tickets_closed_total',$2::jsonb,true,true,true),
+    ('hundred-tickets-closed','100 Tickets Closed','Resolved or closed 100 tickets.','crown','tickets','tickets_closed_total',$3::jsonb,true,true,true),
+    ('fast-responder','Fast Responder','Posted the first reply on 5 tickets within 15 minutes of creation.','zap','tickets','fast_response',$4::jsonb,true,true,true),
+    ('top-closer','Top Closer','Closed 20 tickets in a single 7-day window.','flame','tickets','tickets_closed_in_window',$5::jsonb,true,true,true),
+    ('perfect-week','Perfect Week','Clocked in on 5 different days within the past week.','star','time','perfect_week',$6::jsonb,true,true,true),
+    ('no-missed-clockouts','No Missed Clock-Outs','30 days without an auto clock-out.','shield-check','time','no_missed_clockouts_streak',$7::jsonb,true,true,true),
+    ('asset-manager','Asset Manager','Personally assigned 10 assets to teammates or clients.','boxes','assets','assets_assigned_total',$8::jsonb,true,true,true),
+    ('documentation-contributor','Documentation Contributor','Made 5 SOP edits.','file-text','sops','sop_edits_total',$9::jsonb,true,true,true),
+    ('maintenance-pro','Maintenance Pro','Completed 10 recurring maintenance tasks.','wrench','tasks','recurring_tasks_completed_total',$10::jsonb,true,true,true),
+    ('security-watchdog','Security Watchdog','Added 5 entries to a client vault.','key-round','security','vault_items_added_total',$11::jsonb,true,true,true),
+    ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true)
+    on conflict (key) do nothing
+  `, [
+    JSON.stringify({ count: 1 }),
+    JSON.stringify({ count: 10 }),
+    JSON.stringify({ count: 100 }),
+    JSON.stringify({ thresholdMinutes: 15, count: 5 }),
+    JSON.stringify({ count: 20, windowDays: 7 }),
+    JSON.stringify({ daysWorked: 5 }),
+    JSON.stringify({ days: 30 }),
+    JSON.stringify({ count: 10 }),
+    JSON.stringify({ count: 5 }),
+    JSON.stringify({ count: 10 }),
+    JSON.stringify({ count: 5 }),
+    JSON.stringify({ count: 20 }),
+  ]);
+  // ---- end badges ----
+
   // Seed default global profile settings (master switch + per-stat
   // visibility) the first time. Subsequent boots leave admin edits alone.
   await pool.query(`
@@ -1787,6 +1878,9 @@ router.post("/time-clock/clock-out", async (req: AuthedRequest, res) => {
     await audit(user.id, "ticket_work_stop", "ticket", row.ticket_id, `${user.name}'s ticket timer was auto-stopped (clocked out)`);
   }
 
+  // Re-evaluate the no-missed-clockouts streak on every clean clock-out.
+  void evaluateBadgesForUser(user.id, { triggers: ["no_missed_clockouts_streak", "perfect_week"] });
+
   res.json(api.ClockOutResponse.parse(await timeStatus(user.id)));
 });
 
@@ -2264,6 +2358,14 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
         entityId: params.id,
       });
     }
+    // Badge engine — re-evaluate ticket-volume rules for the assignee on
+    // each transition into a closed state. Fire-and-forget so it never
+    // blocks the PATCH response.
+    if ((newStatus === "Resolved" || newStatus === "Closed") && ticketAssigneeId) {
+      void evaluateBadgesForUser(ticketAssigneeId, {
+        triggers: ["tickets_closed_total", "tickets_closed_in_window", "fast_response"],
+      });
+    }
   }
   if ("assignedToId" in body) {
     const oldAssignee: string | null = current.rows[0].assigned_to_id ?? null;
@@ -2351,6 +2453,8 @@ router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
     entityType: "ticket",
     entityId: params.id,
   });
+  // Re-evaluate engagement / response-time badges for the commenter.
+  void evaluateBadgesForUser(req.portalUser!.id, { triggers: ["comments_total", "fast_response"] });
   res.status(201).json(api.ListActivityResponseItem.parse({ id: commentId, actorId: req.portalUser!.id, actorName: req.portalUser!.name, action: "comment", entityType: "ticket", entityId: params.id, summary: body.body, createdAt: today() }));
 });
 
@@ -2892,6 +2996,7 @@ router.post("/clients/:id/vault", async (req: AuthedRequest, res) => {
     `${user.name} added vault entry "${title}"`,
     { clientId: params.id, type: body.type, visibility: body.visibility },
   );
+  void evaluateBadgesForUser(user.id, { triggers: ["vault_items_added_total"] });
   const row = await loadVaultItem(itemId, params.id);
   res.status(201).json(vaultMetaRow(row));
 });
@@ -4607,6 +4712,12 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
         entityId: params.id,
       });
     }
+    // Re-evaluate the recurring-tasks-completed badge whenever a task
+    // owned by this user transitions into the Completed state.
+    const completerId: string | null = cur.assigned_to_id ?? null;
+    if (completerId) {
+      void evaluateBadgesForUser(completerId, { triggers: ["recurring_tasks_completed_total"] });
+    }
   }
   const [updated] = await tasks("where tasks.id = $1", [params.id]);
   res.json(api.UpdateTaskResponse.parse(updated));
@@ -4980,6 +5091,11 @@ export async function runNotificationSweeps(): Promise<void> {
           link: "/time-clock",
         });
       }
+
+      // Window-based badges (perfect_week, no_missed_clockouts_streak,
+      // top closer) — re-evaluate on every sweep tick so they fire even
+      // when no triggering event happened in the past interval.
+      await runBadgeSweeps();
     } catch (err) {
       logger.error({ err }, "Notification sweep failed");
     } finally {
@@ -5594,6 +5710,9 @@ router.patch("/sops/:id", async (req: AuthedRequest, res) => {
       entityId: params.id,
     });
   }
+  if (changed.length > 0) {
+    void evaluateBadgesForUser(user.id, { triggers: ["sop_edits_total"] });
+  }
   const row = await fetchSopWithOwner(params.id);
   res.json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
 });
@@ -5742,6 +5861,10 @@ router.post("/assets", requirePermissionDb("assets", "add"), async (req: AuthedR
   }
   await audit(actor.id, "asset_create", "asset", assetId, `${actor.name} created asset ${body.assetTag}`);
   await notifyAssetAssignment({ assetId, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
+  // Either user OR client assignment counts toward the "Asset Manager" badge.
+  if (newUserId || newClientId) {
+    void evaluateBadgesForUser(actor.id, { triggers: ["assets_assigned_total"] });
+  }
   const fresh = await pool.query(`${ASSET_SELECT} where a.id = $1`, [assetId]);
   res.status(201).json(api.ListAssetsResponseItem.parse(assetRow(fresh.rows[0])));
 });
@@ -6161,6 +6284,10 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
   // away from a user shouldn't ping anyone.
   if (assignmentChanged && newUserId !== null && newUserId !== prevUserId) {
     await notifyAssetAssignment({ assetId: params.id, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
+  }
+  // Either user OR client assignment counts toward the "Asset Manager" badge.
+  if (assignmentChanged && (newUserId !== null || newClientId !== null)) {
+    void evaluateBadgesForUser(actor.id, { triggers: ["assets_assigned_total"] });
   }
   const fresh = await pool.query(`${ASSET_SELECT} where a.id = $1`, [params.id]);
   res.json(api.UpdateAssetResponse.parse(assetRow(fresh.rows[0])));
@@ -7281,6 +7408,683 @@ router.get("/search", async (req: AuthedRequest, res) => {
   const foundSops = await pool.query("select id, title, category, allowed_roles from sops where title ilike $1 or description ilike $1 limit 8", [q]);
   results.push(...foundSops.rows.filter((row) => row.allowed_roles.includes(req.portalUser!.role) || can(req.portalUser!.role, "view_sensitive")).map((row) => ({ id: row.id, type: "SOP", title: row.title, subtitle: row.category, url: `/sops?id=${row.id}` })));
   res.json(api.GlobalSearchResponse.parse(results));
+});
+
+// ============================================================================
+// Badges & achievements (Task #62)
+// ----------------------------------------------------------------------------
+// Engine that evaluates a small fixed catalogue of rule types against the
+// portal database, plus the admin/user-facing endpoints. Award is fire-
+// and-forget at hook points so request latency is unaffected; window-based
+// rules (perfect_week, top_closer, no_missed_clockouts_streak) also run
+// from the periodic notification sweep so they fire even when no event
+// happened.
+// ============================================================================
+
+type BadgeRuleType =
+  | "manual"
+  | "tickets_closed_total"
+  | "tickets_closed_in_window"
+  | "fast_response"
+  | "perfect_week"
+  | "no_missed_clockouts_streak"
+  | "assets_assigned_total"
+  | "sop_edits_total"
+  | "recurring_tasks_completed_total"
+  | "vault_items_added_total"
+  | "comments_total";
+
+const BADGE_RULE_TYPES: readonly BadgeRuleType[] = [
+  "manual",
+  "tickets_closed_total",
+  "tickets_closed_in_window",
+  "fast_response",
+  "perfect_week",
+  "no_missed_clockouts_streak",
+  "assets_assigned_total",
+  "sop_edits_total",
+  "recurring_tasks_completed_total",
+  "vault_items_added_total",
+  "comments_total",
+];
+
+const SWEEP_RULE_TYPES: ReadonlySet<BadgeRuleType> = new Set([
+  "perfect_week",
+  "no_missed_clockouts_streak",
+  "tickets_closed_in_window",
+]);
+
+type BadgeDefinitionRow = {
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  rule_type: string;
+  rule_config: Record<string, unknown>;
+  enabled: boolean;
+  default_public: boolean;
+  built_in: boolean;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function badgeDefDto(row: BadgeDefinitionRow) {
+  return {
+    key: row.key,
+    name: row.name,
+    description: row.description ?? "",
+    icon: row.icon ?? "award",
+    category: row.category ?? "general",
+    ruleType: (row.rule_type ?? "manual") as BadgeRuleType,
+    ruleConfig: (row.rule_config ?? {}) as Record<string, unknown>,
+    enabled: !!row.enabled,
+    defaultPublic: row.default_public !== false,
+    builtIn: !!row.built_in,
+    createdAt: iso(row.created_at) ?? today(),
+    updatedAt: iso(row.updated_at) ?? today(),
+  };
+}
+
+type UserBadgeRow = {
+  id: string;
+  user_id: string;
+  badge_key: string;
+  earned_at: Date;
+  source: string;
+  awarded_by_id: string | null;
+  reason: string;
+  hidden: boolean;
+  // joined from badge_definitions
+  name: string | null;
+  description: string | null;
+  icon: string | null;
+  category: string | null;
+};
+
+function userBadgeDto(row: UserBadgeRow) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    badgeKey: row.badge_key,
+    name: row.name ?? row.badge_key,
+    description: row.description ?? "",
+    icon: row.icon ?? "award",
+    category: row.category ?? "general",
+    earnedAt: iso(row.earned_at) ?? today(),
+    source: row.source as "auto" | "manual",
+    awardedById: row.awarded_by_id,
+    reason: row.reason ?? "",
+    hidden: !!row.hidden,
+  };
+}
+
+const USER_BADGE_SELECT = `
+  select ub.id, ub.user_id, ub.badge_key, ub.earned_at, ub.source,
+         ub.awarded_by_id, ub.reason, ub.hidden,
+         bd.name, bd.description, bd.icon, bd.category
+    from user_badges ub
+    left join badge_definitions bd on bd.key = ub.badge_key
+`;
+
+function isBadgeRuleType(value: unknown): value is BadgeRuleType {
+  return typeof value === "string" && (BADGE_RULE_TYPES as readonly string[]).includes(value);
+}
+
+function readNumber(cfg: Record<string, unknown>, key: string, fallback: number): number {
+  const v = cfg[key];
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) return v;
+  if (typeof v === "string") {
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0) return n;
+  }
+  return fallback;
+}
+
+/**
+ * Run a single rule against the database for one user. Returns true when
+ * the user currently satisfies the rule. Unknown / manual rules always
+ * return false — manual badges are only granted via the admin award
+ * endpoint.
+ */
+async function evaluateBadgeRule(
+  userId: string,
+  ruleType: BadgeRuleType,
+  cfg: Record<string, unknown>,
+): Promise<boolean> {
+  switch (ruleType) {
+    case "tickets_closed_total": {
+      const target = readNumber(cfg, "count", 1);
+      if (target <= 0) return false;
+      const r = await pool.query<{ n: string }>(
+        "select count(*)::text as n from tickets where assigned_to_id = $1 and status in ('Resolved','Closed')",
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "tickets_closed_in_window": {
+      const target = readNumber(cfg, "count", 1);
+      const days = readNumber(cfg, "windowDays", 7);
+      if (target <= 0 || days <= 0) return false;
+      const r = await pool.query<{ n: string }>(
+        `select count(*)::text as n from tickets
+          where assigned_to_id = $1
+            and status in ('Resolved','Closed')
+            and resolved_at is not null
+            and resolved_at >= now() - ($2 || ' days')::interval`,
+        [userId, String(days)],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "fast_response": {
+      const target = readNumber(cfg, "count", 1);
+      const minutes = readNumber(cfg, "thresholdMinutes", 15);
+      if (target <= 0 || minutes <= 0) return false;
+      // "First reply" semantics: count tickets where THIS user authored the
+      // earliest comment on the ticket and that comment landed within the
+      // threshold of ticket creation. Using a per-ticket subquery keeps the
+      // result accurate even when many users comment on the same ticket.
+      const r = await pool.query<{ n: string }>(
+        `select count(*)::text as n
+           from (
+             select distinct on (tc.ticket_id) tc.ticket_id, tc.author_id, tc.created_at, t.created_at as ticket_created_at
+               from ticket_comments tc
+               join tickets t on t.id = tc.ticket_id
+              order by tc.ticket_id, tc.created_at asc
+           ) firsts
+          where firsts.author_id = $1
+            and firsts.created_at <= firsts.ticket_created_at + ($2 || ' minutes')::interval`,
+        [userId, String(minutes)],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "perfect_week": {
+      const days = readNumber(cfg, "daysWorked", 5);
+      if (days <= 0) return false;
+      // Distinct dates with a clock-in in the last 7 days. We use the local
+      // date of the clock-in timestamp (date_trunc + cast) which is good
+      // enough for the granularity of this badge — exact week boundaries
+      // and per-user timezone are handled by the next sweep tick.
+      const r = await pool.query<{ n: string }>(
+        `select count(distinct (clock_in_at::date))::text as n
+           from time_entries
+          where user_id = $1
+            and clock_in_at >= now() - interval '7 days'`,
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= days;
+    }
+    case "no_missed_clockouts_streak": {
+      const days = readNumber(cfg, "days", 30);
+      if (days <= 0) return false;
+      // Require BOTH (a) at least one clock-in in the window — so brand-
+      // new accounts can't auto-earn this — and (b) zero auto-clock-out
+      // entries in the same window.
+      const sinceParam = `${days} days`;
+      const activity = await pool.query<{ n: string }>(
+        `select count(*)::text as n from time_entries
+          where user_id = $1 and clock_in_at >= now() - ($2)::interval`,
+        [userId, sinceParam],
+      );
+      if (Number(activity.rows[0]?.n ?? "0") === 0) return false;
+      const violations = await pool.query<{ n: string }>(
+        `select count(*)::text as n from time_entries
+          where user_id = $1
+            and clock_in_at >= now() - ($2)::interval
+            and (entry_type = 'auto_clock_out' or auto_clock_out_reason is not null)`,
+        [userId, sinceParam],
+      );
+      return Number(violations.rows[0]?.n ?? "0") === 0;
+    }
+    case "assets_assigned_total": {
+      const target = readNumber(cfg, "count", 1);
+      if (target <= 0) return false;
+      // Built-in badge text says "to teammates or clients" — count any
+      // assignment this user made, whether to a portal user or a client.
+      const r = await pool.query<{ n: string }>(
+        `select count(*)::text as n from asset_assignment_history
+          where changed_by = $1
+            and (new_user_id is not null or new_client_id is not null)`,
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "sop_edits_total": {
+      const target = readNumber(cfg, "count", 1);
+      if (target <= 0) return false;
+      const r = await pool.query<{ n: string }>(
+        "select count(*)::text as n from sop_revisions where edited_by_id = $1",
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "recurring_tasks_completed_total": {
+      const target = readNumber(cfg, "count", 1);
+      if (target <= 0) return false;
+      const r = await pool.query<{ n: string }>(
+        `select count(*)::text as n from tasks
+          where assigned_to_id = $1 and status = 'Completed' and source_rule_id is not null`,
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "vault_items_added_total": {
+      const target = readNumber(cfg, "count", 1);
+      if (target <= 0) return false;
+      const r = await pool.query<{ n: string }>(
+        `select count(*)::text as n from activity_logs
+          where actor_id = $1 and action = 'vault_create'`,
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "comments_total": {
+      const target = readNumber(cfg, "count", 1);
+      if (target <= 0) return false;
+      const r = await pool.query<{ n: string }>(
+        "select count(*)::text as n from ticket_comments where author_id = $1",
+        [userId],
+      );
+      return Number(r.rows[0]?.n ?? "0") >= target;
+    }
+    case "manual":
+    default:
+      return false;
+  }
+}
+
+/**
+ * Evaluate all enabled, non-manual badge definitions for a single user
+ * and grant any that are newly satisfied. `triggers` filters which rule
+ * types are checked — pass it from hot paths to avoid a full sweep on
+ * every event. Always swallows errors: callers fire-and-forget with
+ * `void evaluateBadgesForUser(...)`.
+ */
+async function evaluateBadgesForUser(
+  userId: string,
+  opts: { triggers?: readonly BadgeRuleType[] } = {},
+): Promise<void> {
+  if (!userId) return;
+  try {
+    await seed();
+    const triggerSet = opts.triggers ? new Set(opts.triggers) : null;
+    const defs = await pool.query<BadgeDefinitionRow>(
+      `select * from badge_definitions where enabled = true and rule_type <> 'manual'`,
+    );
+    if (defs.rows.length === 0) return;
+    const earned = await pool.query<{ badge_key: string }>(
+      "select badge_key from user_badges where user_id = $1",
+      [userId],
+    );
+    const earnedKeys = new Set(earned.rows.map((r) => r.badge_key));
+    for (const def of defs.rows) {
+      if (earnedKeys.has(def.key)) continue;
+      const ruleType = def.rule_type as BadgeRuleType;
+      if (!isBadgeRuleType(ruleType)) continue;
+      if (triggerSet && !triggerSet.has(ruleType)) continue;
+      const cfg = (def.rule_config ?? {}) as Record<string, unknown>;
+      let passes = false;
+      try {
+        passes = await evaluateBadgeRule(userId, ruleType, cfg);
+      } catch (err) {
+        logger.warn({ err, badgeKey: def.key, userId }, "badge_rule_evaluation_failed");
+        continue;
+      }
+      if (!passes) continue;
+      await grantBadge({ userId, badgeKey: def.key, source: "auto", actorId: null });
+    }
+  } catch (err) {
+    logger.warn({ err, userId }, "badge_evaluation_failed");
+  }
+}
+
+/**
+ * Insert a (user, badge) row idempotently and emit the audit + in-app
+ * notification on first insert. Returns true if the badge was actually
+ * granted (false if the user already had it). The unique index on
+ * (user_id, badge_key) protects against races between hot-path triggers
+ * and the periodic sweep.
+ */
+async function grantBadge(opts: {
+  userId: string;
+  badgeKey: string;
+  source: "auto" | "manual";
+  actorId: string | null;
+  reason?: string;
+}): Promise<boolean> {
+  const grantId = id("ub");
+  const ins = await pool.query<{ id: string }>(
+    `insert into user_badges (id, user_id, badge_key, source, awarded_by_id, reason)
+     values ($1, $2, $3, $4, $5, $6)
+     on conflict (user_id, badge_key) do nothing
+     returning id`,
+    [grantId, opts.userId, opts.badgeKey, opts.source, opts.actorId, opts.reason ?? ""],
+  );
+  if (ins.rowCount === 0) return false;
+  const def = await pool.query<{ name: string; description: string }>(
+    "select name, description from badge_definitions where key = $1",
+    [opts.badgeKey],
+  );
+  const badgeName = def.rows[0]?.name ?? opts.badgeKey;
+  const badgeDesc = def.rows[0]?.description ?? "";
+  await pool.query(
+    `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+     values ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+    [
+      id("bal"),
+      opts.badgeKey,
+      opts.userId,
+      opts.actorId,
+      opts.source === "auto" ? "earned" : "awarded",
+      opts.reason ?? "",
+      JSON.stringify({ source: opts.source }),
+    ],
+  );
+  try {
+    await createNotification({
+      recipients: { userId: opts.userId },
+      category: "badge.earned",
+      title: `Badge earned: ${badgeName}`,
+      body: badgeDesc || "Nice work!",
+      type: "badge",
+      entityType: "badge",
+      entityId: opts.badgeKey,
+      link: `/users/${opts.userId}`,
+    });
+  } catch (err) {
+    logger.warn({ err, badgeKey: opts.badgeKey, userId: opts.userId }, "badge_notification_failed");
+  }
+  return true;
+}
+
+/**
+ * Periodic sweep over window-based rules — call from runNotificationSweeps.
+ * Iterates only users who have had a clock-in or ticket activity in the
+ * past 30 days so we don't waste queries on inactive accounts.
+ */
+export async function runBadgeSweeps(): Promise<void> {
+  try {
+    await seed();
+    const recent = await pool.query<{ id: string }>(
+      `select distinct u.id from portal_users u
+        where u.status = 'active'
+          and (
+            exists (select 1 from time_entries te where te.user_id = u.id and te.clock_in_at >= now() - interval '30 days')
+            or exists (select 1 from tickets t where t.assigned_to_id = u.id and t.resolved_at >= now() - interval '30 days')
+          )`,
+    );
+    const triggers = Array.from(SWEEP_RULE_TYPES);
+    for (const r of recent.rows) {
+      await evaluateBadgesForUser(r.id, { triggers });
+    }
+  } catch (err) {
+    logger.warn({ err }, "badge_sweep_failed");
+  }
+}
+
+// ---- Endpoints ----
+
+router.get("/badges/definitions", async (req: AuthedRequest, res) => {
+  await seed();
+  const includeDisabled = req.query.includeDisabled === "true";
+  const isAdminLike =
+    req.portalUser?.role === "super_admin" ||
+    req.portalUser?.role === "admin" ||
+    req.portalUser?.role === "manager";
+  const rows = await pool.query<BadgeDefinitionRow>(
+    includeDisabled && isAdminLike
+      ? "select * from badge_definitions order by built_in desc, name asc"
+      : "select * from badge_definitions where enabled = true order by built_in desc, name asc",
+  );
+  res.json(rows.rows.map(badgeDefDto));
+});
+
+router.post("/badges/definitions", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const body = req.body ?? {};
+  const key = String(body.key ?? "").trim().toLowerCase();
+  const name = String(body.name ?? "").trim();
+  if (!/^[a-z0-9-]{3,64}$/.test(key)) { res.status(400).json({ message: "key must be 3-64 chars [a-z0-9-]" }); return; }
+  if (!name) { res.status(400).json({ message: "name is required" }); return; }
+  const ruleType = isBadgeRuleType(body.ruleType) ? body.ruleType : "manual";
+  const ruleConfig = (body.ruleConfig && typeof body.ruleConfig === "object") ? body.ruleConfig : {};
+  const description = String(body.description ?? "");
+  const icon = String(body.icon ?? "award");
+  const category = String(body.category ?? "general");
+  const enabled = body.enabled !== false;
+  const defaultPublic = body.defaultPublic !== false;
+  try {
+    await pool.query(
+      `insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in)
+       values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,false)`,
+      [key, name, description, icon, category, ruleType, JSON.stringify(ruleConfig), enabled, defaultPublic],
+    );
+  } catch (err: any) {
+    if (err?.code === "23505") { res.status(409).json({ message: "Badge key already exists" }); return; }
+    throw err;
+  }
+  await pool.query(
+    `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+     values ($1, $2, null, $3, 'created', '', $4::jsonb)`,
+    [id("bal"), key, actor.id, JSON.stringify({ name, ruleType, ruleConfig })],
+  );
+  await audit(actor.id, "badge_definition_create", "badge", key, `${actor.name} created badge "${name}"`);
+  const fresh = await pool.query<BadgeDefinitionRow>("select * from badge_definitions where key = $1", [key]);
+  res.status(201).json(badgeDefDto(fresh.rows[0]));
+});
+
+router.patch("/badges/definitions/:key", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const key = String(req.params.key);
+  const existing = await pool.query<BadgeDefinitionRow>("select * from badge_definitions where key = $1", [key]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "Badge not found" }); return; }
+  const before = existing.rows[0];
+  const body = req.body ?? {};
+  const name = body.name !== undefined ? String(body.name).trim() : before.name;
+  if (!name) { res.status(400).json({ message: "name is required" }); return; }
+  const description = body.description !== undefined ? String(body.description) : before.description;
+  const icon = body.icon !== undefined ? String(body.icon) : before.icon;
+  const category = body.category !== undefined ? String(body.category) : before.category;
+  // Rule type / config can only be edited on non-built-in badges so we
+  // never silently change the meaning of a shipped catalogue entry.
+  let ruleType = before.rule_type as BadgeRuleType;
+  let ruleConfig = before.rule_config ?? {};
+  if (!before.built_in) {
+    if (body.ruleType !== undefined) {
+      if (!isBadgeRuleType(body.ruleType)) { res.status(400).json({ message: "Invalid ruleType" }); return; }
+      ruleType = body.ruleType;
+    }
+    if (body.ruleConfig !== undefined) {
+      if (!body.ruleConfig || typeof body.ruleConfig !== "object") { res.status(400).json({ message: "ruleConfig must be an object" }); return; }
+      ruleConfig = body.ruleConfig as Record<string, unknown>;
+    }
+  }
+  const enabled = body.enabled !== undefined ? !!body.enabled : before.enabled;
+  const defaultPublic = body.defaultPublic !== undefined ? !!body.defaultPublic : before.default_public;
+  await pool.query(
+    `update badge_definitions
+        set name = $1, description = $2, icon = $3, category = $4,
+            rule_type = $5, rule_config = $6::jsonb, enabled = $7,
+            default_public = $8, updated_at = now()
+      where key = $9`,
+    [name, description, icon, category, ruleType, JSON.stringify(ruleConfig), enabled, defaultPublic, key],
+  );
+  const enableChanged = enabled !== before.enabled;
+  await pool.query(
+    `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+     values ($1, $2, null, $3, $4, '', $5::jsonb)`,
+    [
+      id("bal"),
+      key,
+      actor.id,
+      enableChanged ? (enabled ? "enabled" : "disabled") : "updated",
+      JSON.stringify({ before: { name: before.name, ruleType: before.rule_type, ruleConfig: before.rule_config, enabled: before.enabled }, after: { name, ruleType, ruleConfig, enabled } }),
+    ],
+  );
+  await audit(actor.id, "badge_definition_update", "badge", key, `${actor.name} updated badge "${name}"`);
+  const fresh = await pool.query<BadgeDefinitionRow>("select * from badge_definitions where key = $1", [key]);
+  res.json(badgeDefDto(fresh.rows[0]));
+});
+
+router.delete("/badges/definitions/:key", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const key = String(req.params.key);
+  const existing = await pool.query<BadgeDefinitionRow>("select * from badge_definitions where key = $1", [key]);
+  if (!existing.rows[0]) { res.status(404).json({ message: "Badge not found" }); return; }
+  if (existing.rows[0].built_in) {
+    res.status(400).json({ message: "Built-in badges cannot be deleted; disable them instead." });
+    return;
+  }
+  await pool.query("delete from user_badges where badge_key = $1", [key]);
+  await pool.query("delete from badge_definitions where key = $1", [key]);
+  await pool.query(
+    `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+     values ($1, $2, null, $3, 'deleted', '', '{}'::jsonb)`,
+    [id("bal"), key, actor.id],
+  );
+  await audit(actor.id, "badge_definition_delete", "badge", key, `${actor.name} deleted badge "${existing.rows[0].name}"`);
+  res.status(204).end();
+});
+
+router.get("/badges/audit", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const limit = Math.min(Math.max(Number(req.query.limit ?? 100), 1), 500);
+  const r = await pool.query(
+    `select bal.*, bd.name as badge_name,
+            target.name as target_user_name,
+            actor.name as actor_name
+       from badge_audit_log bal
+       left join badge_definitions bd on bd.key = bal.badge_key
+       left join portal_users target on target.id = bal.user_id
+       left join portal_users actor on actor.id = bal.actor_id
+      order by bal.created_at desc
+      limit $1`,
+    [limit],
+  );
+  res.json(r.rows.map((row) => ({
+    id: row.id,
+    badgeKey: row.badge_key,
+    badgeName: row.badge_name ?? row.badge_key,
+    userId: row.user_id,
+    userName: row.target_user_name,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    action: row.action,
+    reason: row.reason ?? "",
+    metadata: row.metadata ?? {},
+    createdAt: iso(row.created_at) ?? today(),
+  })));
+});
+
+router.get("/users/:userId/badges", async (req: AuthedRequest, res) => {
+  await seed();
+  const viewer = req.portalUser!;
+  const targetUserId = String(req.params.userId);
+  const isSelf = viewer.id === targetUserId;
+  // Hidden badges are a per-user opt-out; only the user themselves and
+  // super_admin/admin can see hidden grants. Managers do NOT bypass this —
+  // it's a privacy setting, not a permission setting.
+  const canSeeHidden = isSelf || viewer.role === "super_admin" || viewer.role === "admin";
+  const r = await pool.query<UserBadgeRow>(
+    `${USER_BADGE_SELECT} where ub.user_id = $1 order by ub.earned_at desc`,
+    [targetUserId],
+  );
+  const items = r.rows
+    .filter((row) => canSeeHidden || !row.hidden)
+    .map(userBadgeDto);
+  res.json(items);
+});
+
+router.post("/users/:userId/badges/:badgeKey/award", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const targetUserId = String(req.params.userId);
+  const badgeKey = String(req.params.badgeKey);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.slice(0, 500) : "";
+  const def = await pool.query<BadgeDefinitionRow>("select * from badge_definitions where key = $1", [badgeKey]);
+  if (!def.rows[0]) { res.status(404).json({ message: "Badge not found" }); return; }
+  const userCheck = await pool.query("select 1 from portal_users where id = $1", [targetUserId]);
+  if (userCheck.rowCount === 0) { res.status(404).json({ message: "User not found" }); return; }
+  const granted = await grantBadge({ userId: targetUserId, badgeKey, source: "manual", actorId: actor.id, reason });
+  if (!granted) { res.status(409).json({ message: "User already has this badge" }); return; }
+  await audit(actor.id, "badge_award", "badge", badgeKey, `${actor.name} awarded badge "${def.rows[0].name}" to user ${targetUserId}`, { reason });
+  const fresh = await pool.query<UserBadgeRow>(
+    `${USER_BADGE_SELECT} where ub.user_id = $1 and ub.badge_key = $2`,
+    [targetUserId, badgeKey],
+  );
+  res.status(201).json(userBadgeDto(fresh.rows[0]));
+});
+
+router.post("/users/:userId/badges/:badgeKey/revoke", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const targetUserId = String(req.params.userId);
+  const badgeKey = String(req.params.badgeKey);
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.slice(0, 500) : "";
+  const removed = await pool.query("delete from user_badges where user_id = $1 and badge_key = $2 returning id", [targetUserId, badgeKey]);
+  if (removed.rowCount === 0) { res.status(404).json({ message: "User does not have this badge" }); return; }
+  await pool.query(
+    `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+     values ($1, $2, $3, $4, 'revoked', $5, '{}'::jsonb)`,
+    [id("bal"), badgeKey, targetUserId, actor.id, reason],
+  );
+  await audit(actor.id, "badge_revoke", "badge", badgeKey, `${actor.name} revoked badge "${badgeKey}" from user ${targetUserId}`, { reason });
+  res.status(204).end();
+});
+
+router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) => {
+  await seed();
+  const viewer = req.portalUser!;
+  const targetUserId = String(req.params.userId);
+  const badgeKey = String(req.params.badgeKey);
+  const isSelf = viewer.id === targetUserId;
+  const isAdminLike = viewer.role === "super_admin" || viewer.role === "admin";
+  if (!isSelf && !isAdminLike) { res.status(403).json({ message: "Forbidden" }); return; }
+  if (typeof req.body?.hidden !== "boolean") { res.status(400).json({ message: "hidden boolean required" }); return; }
+  const hidden = !!req.body.hidden;
+  const updated = await pool.query(
+    "update user_badges set hidden = $1 where user_id = $2 and badge_key = $3 returning id",
+    [hidden, targetUserId, badgeKey],
+  );
+  if (updated.rowCount === 0) { res.status(404).json({ message: "Badge not earned" }); return; }
+  await pool.query(
+    `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
+     values ($1, $2, $3, $4, $5, '', '{}'::jsonb)`,
+    [id("bal"), badgeKey, targetUserId, viewer.id, hidden ? "hidden" : "shown"],
+  );
+  const fresh = await pool.query<UserBadgeRow>(
+    `${USER_BADGE_SELECT} where ub.user_id = $1 and ub.badge_key = $2`,
+    [targetUserId, badgeKey],
+  );
+  res.json(userBadgeDto(fresh.rows[0]));
+});
+
+router.get("/users/:userId/badges/history", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  await seed();
+  const targetUserId = String(req.params.userId);
+  const r = await pool.query(
+    `select bal.*, bd.name as badge_name, actor.name as actor_name
+       from badge_audit_log bal
+       left join badge_definitions bd on bd.key = bal.badge_key
+       left join portal_users actor on actor.id = bal.actor_id
+      where bal.user_id = $1
+      order by bal.created_at desc`,
+    [targetUserId],
+  );
+  res.json(r.rows.map((row) => ({
+    id: row.id,
+    badgeKey: row.badge_key,
+    badgeName: row.badge_name ?? row.badge_key,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    action: row.action,
+    reason: row.reason ?? "",
+    metadata: row.metadata ?? {},
+    createdAt: iso(row.created_at) ?? today(),
+  })));
 });
 
 export default router;

@@ -9,8 +9,9 @@ import { TicketVisibilitySettingsCard } from "./ticket-visibility-settings";
 import PermissionsAdmin from "./permissions";
 import { ChecklistTemplatesCard } from "./checklist-templates";
 import { AdminProfileSettings } from "./profile-settings";
+import { BadgesAdminCard } from "./badges";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -93,6 +94,10 @@ export default function Admin() {
               <IdCard className="h-4 w-4 mr-2" />
               Profiles
             </TabsTrigger>
+            <TabsTrigger value="badges">
+              <Award className="h-4 w-4 mr-2" />
+              Badges
+            </TabsTrigger>
             <TabsTrigger value="system">
               <Settings className="h-4 w-4 mr-2" />
               System
@@ -165,6 +170,16 @@ export default function Admin() {
                 description="Toggle public profiles globally, choose which stats appear, set per-role permissions, and add per-user overrides."
               />
               <AdminProfileSettings />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="badges" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Badges & achievements"
+                description="Manage the badge catalogue, watch real-time grant activity, and award one-off badges from any user's profile."
+              />
+              <BadgesAdminCard />
             </div>
           </TabsContent>
 

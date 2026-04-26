@@ -11,7 +11,7 @@ export const NOTIFICATION_CHANNELS: readonly NotificationChannel[] = [
   "push",
 ];
 
-export type NotificationGroup = "tickets" | "tasks" | "announcements" | "sops" | "mentions" | "system";
+export type NotificationGroup = "tickets" | "tasks" | "announcements" | "sops" | "mentions" | "badges" | "system";
 
 export const NOTIFICATION_GROUPS: { key: NotificationGroup; label: string }[] = [
   { key: "tickets", label: "Tickets" },
@@ -19,6 +19,7 @@ export const NOTIFICATION_GROUPS: { key: NotificationGroup; label: string }[] = 
   { key: "announcements", label: "Announcements" },
   { key: "sops", label: "SOPs" },
   { key: "mentions", label: "Mentions" },
+  { key: "badges", label: "Badges" },
   { key: "system", label: "System" },
 ];
 
@@ -150,6 +151,14 @@ const META_LIST: CategoryMeta[] = [
     description: "Someone @mentioned you in a ticket comment or announcement.",
     critical: false,
     defaults: { in_app: true, email: true, push: true },
+  },
+  {
+    key: "badge.earned",
+    group: "badges",
+    label: "Badge earned",
+    description: "When you earn a new achievement badge.",
+    critical: false,
+    defaults: { in_app: true, email: false, push: false },
   },
   {
     key: "system",

@@ -2242,6 +2242,211 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Branding"
+  /badges/definitions:
+    get:
+      operationId: listBadgeDefinitions
+      tags: [portal]
+      summary: List badge definitions
+      parameters:
+        - name: includeDisabled
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Badge definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BadgeDefinition"
+    post:
+      operationId: createBadgeDefinition
+      tags: [portal]
+      summary: Create a custom badge (super_admin / admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeDefinitionCreate"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeDefinition"
+  /badges/definitions/{key}:
+    patch:
+      operationId: updateBadgeDefinition
+      tags: [portal]
+      summary: Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeDefinitionUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeDefinition"
+    delete:
+      operationId: deleteBadgeDefinition
+      tags: [portal]
+      summary: Delete a custom badge (built-in badges cannot be deleted)
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Deleted
+  /badges/audit:
+    get:
+      operationId: listBadgeAuditLog
+      tags: [portal]
+      summary: Cross-badge admin audit feed
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500 }
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BadgeAuditEntry"
+  /users/{userId}/badges:
+    get:
+      operationId: listUserBadges
+      tags: [portal]
+      summary: Badges earned by a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Earned badges
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserBadge"
+  /users/{userId}/badges/{badgeKey}:
+    patch:
+      operationId: updateUserBadgeVisibility
+      tags: [portal]
+      summary: Toggle hide / show on an earned badge
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: badgeKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserBadgeVisibilityUpdate"
+      responses:
+        "200":
+          description: Updated badge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserBadge"
+  /users/{userId}/badges/{badgeKey}/award:
+    post:
+      operationId: awardUserBadge
+      tags: [portal]
+      summary: Manually award a badge (admin / super_admin / manager)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: badgeKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeAwardInput"
+      responses:
+        "201":
+          description: Awarded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserBadge"
+  /users/{userId}/badges/{badgeKey}/revoke:
+    post:
+      operationId: revokeUserBadge
+      tags: [portal]
+      summary: Revoke a badge (admin / super_admin / manager)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: badgeKey
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeAwardInput"
+      responses:
+        "204":
+          description: Revoked
+  /users/{userId}/badges/history:
+    get:
+      operationId: listUserBadgeHistory
+      tags: [portal]
+      summary: Per-user badge audit history
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: History entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BadgeAuditEntry"
   /search:
     get:
       operationId: globalSearch
@@ -3683,6 +3888,108 @@ components:
         failed: { type: integer }
         removed: { type: integer }
       required: [sent, failed, removed]
+    BadgeRuleType:
+      type: string
+      enum:
+        - manual
+        - tickets_closed_total
+        - tickets_closed_in_window
+        - fast_response
+        - perfect_week
+        - no_missed_clockouts_streak
+        - assets_assigned_total
+        - sop_edits_total
+        - recurring_tasks_completed_total
+        - vault_items_added_total
+        - comments_total
+    BadgeDefinition:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
+        enabled: { type: boolean }
+        defaultPublic: { type: boolean }
+        builtIn: { type: boolean }
+        createdAt: { type: string }
+        updatedAt: { type: string }
+      required: [key, name, description, icon, category, ruleType, ruleConfig, enabled, defaultPublic, builtIn, createdAt, updatedAt]
+    BadgeDefinitionCreate:
+      type: object
+      properties:
+        key: { type: string, pattern: "^[a-z0-9-]{3,64}$" }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
+        enabled: { type: boolean }
+        defaultPublic: { type: boolean }
+      required: [key, name]
+    BadgeDefinitionUpdate:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
+        enabled: { type: boolean }
+        defaultPublic: { type: boolean }
+    UserBadge:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        badgeKey: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        earnedAt: { type: string }
+        source: { type: string, enum: [auto, manual] }
+        awardedById: { type: string, nullable: true }
+        reason: { type: string }
+        hidden: { type: boolean }
+      required: [id, userId, badgeKey, name, description, icon, category, earnedAt, source, awardedById, reason, hidden]
+    UserBadgeVisibilityUpdate:
+      type: object
+      properties:
+        hidden: { type: boolean }
+      required: [hidden]
+    BadgeAwardInput:
+      type: object
+      properties:
+        reason: { type: string }
+    BadgeAuditEntry:
+      type: object
+      properties:
+        id: { type: string }
+        badgeKey: { type: string }
+        badgeName: { type: string }
+        userId: { type: string, nullable: true }
+        userName: { type: string, nullable: true }
+        actorId: { type: string, nullable: true }
+        actorName: { type: string, nullable: true }
+        action: { type: string, enum: [created, updated, enabled, disabled, deleted, earned, awarded, revoked, hidden, shown] }
+        reason: { type: string }
+        metadata:
+          type: object
+          additionalProperties: true
+        createdAt: { type: string }
+      required: [id, badgeKey, badgeName, action, reason, metadata, createdAt]
     PtoRequest:
       type: object
       properties:

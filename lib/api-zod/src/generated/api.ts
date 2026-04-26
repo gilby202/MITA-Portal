@@ -4032,6 +4032,292 @@ export const UpdateBrandingResponse = zod.object({
 });
 
 /**
+ * @summary List badge definitions
+ */
+export const ListBadgeDefinitionsQueryParams = zod.object({
+  includeDisabled: zod.coerce.boolean().optional(),
+});
+
+export const ListBadgeDefinitionsResponseItem = zod.object({
+  key: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  icon: zod.string(),
+  category: zod.string(),
+  ruleType: zod.enum([
+    "manual",
+    "tickets_closed_total",
+    "tickets_closed_in_window",
+    "fast_response",
+    "perfect_week",
+    "no_missed_clockouts_streak",
+    "assets_assigned_total",
+    "sop_edits_total",
+    "recurring_tasks_completed_total",
+    "vault_items_added_total",
+    "comments_total",
+  ]),
+  ruleConfig: zod.record(zod.string(), zod.unknown()),
+  enabled: zod.boolean(),
+  defaultPublic: zod.boolean(),
+  builtIn: zod.boolean(),
+  createdAt: zod.string(),
+  updatedAt: zod.string(),
+});
+export const ListBadgeDefinitionsResponse = zod.array(
+  ListBadgeDefinitionsResponseItem,
+);
+
+/**
+ * @summary Create a custom badge (super_admin / admin only)
+ */
+export const createBadgeDefinitionBodyKeyRegExp = new RegExp(
+  "^[a-z0-9-]{3,64}$",
+);
+
+export const CreateBadgeDefinitionBody = zod.object({
+  key: zod.string().regex(createBadgeDefinitionBodyKeyRegExp),
+  name: zod.string(),
+  description: zod.string().optional(),
+  icon: zod.string().optional(),
+  category: zod.string().optional(),
+  ruleType: zod
+    .enum([
+      "manual",
+      "tickets_closed_total",
+      "tickets_closed_in_window",
+      "fast_response",
+      "perfect_week",
+      "no_missed_clockouts_streak",
+      "assets_assigned_total",
+      "sop_edits_total",
+      "recurring_tasks_completed_total",
+      "vault_items_added_total",
+      "comments_total",
+    ])
+    .optional(),
+  ruleConfig: zod.record(zod.string(), zod.unknown()).optional(),
+  enabled: zod.boolean().optional(),
+  defaultPublic: zod.boolean().optional(),
+});
+
+/**
+ * @summary Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+ */
+export const UpdateBadgeDefinitionParams = zod.object({
+  key: zod.coerce.string(),
+});
+
+export const UpdateBadgeDefinitionBody = zod.object({
+  name: zod.string().optional(),
+  description: zod.string().optional(),
+  icon: zod.string().optional(),
+  category: zod.string().optional(),
+  ruleType: zod
+    .enum([
+      "manual",
+      "tickets_closed_total",
+      "tickets_closed_in_window",
+      "fast_response",
+      "perfect_week",
+      "no_missed_clockouts_streak",
+      "assets_assigned_total",
+      "sop_edits_total",
+      "recurring_tasks_completed_total",
+      "vault_items_added_total",
+      "comments_total",
+    ])
+    .optional(),
+  ruleConfig: zod.record(zod.string(), zod.unknown()).optional(),
+  enabled: zod.boolean().optional(),
+  defaultPublic: zod.boolean().optional(),
+});
+
+export const UpdateBadgeDefinitionResponse = zod.object({
+  key: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  icon: zod.string(),
+  category: zod.string(),
+  ruleType: zod.enum([
+    "manual",
+    "tickets_closed_total",
+    "tickets_closed_in_window",
+    "fast_response",
+    "perfect_week",
+    "no_missed_clockouts_streak",
+    "assets_assigned_total",
+    "sop_edits_total",
+    "recurring_tasks_completed_total",
+    "vault_items_added_total",
+    "comments_total",
+  ]),
+  ruleConfig: zod.record(zod.string(), zod.unknown()),
+  enabled: zod.boolean(),
+  defaultPublic: zod.boolean(),
+  builtIn: zod.boolean(),
+  createdAt: zod.string(),
+  updatedAt: zod.string(),
+});
+
+/**
+ * @summary Delete a custom badge (built-in badges cannot be deleted)
+ */
+export const DeleteBadgeDefinitionParams = zod.object({
+  key: zod.coerce.string(),
+});
+
+/**
+ * @summary Cross-badge admin audit feed
+ */
+export const listBadgeAuditLogQueryLimitMax = 500;
+
+export const ListBadgeAuditLogQueryParams = zod.object({
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listBadgeAuditLogQueryLimitMax)
+    .optional(),
+});
+
+export const ListBadgeAuditLogResponseItem = zod.object({
+  id: zod.string(),
+  badgeKey: zod.string(),
+  badgeName: zod.string(),
+  userId: zod.string().nullish(),
+  userName: zod.string().nullish(),
+  actorId: zod.string().nullish(),
+  actorName: zod.string().nullish(),
+  action: zod.enum([
+    "created",
+    "updated",
+    "enabled",
+    "disabled",
+    "deleted",
+    "earned",
+    "awarded",
+    "revoked",
+    "hidden",
+    "shown",
+  ]),
+  reason: zod.string(),
+  metadata: zod.record(zod.string(), zod.unknown()),
+  createdAt: zod.string(),
+});
+export const ListBadgeAuditLogResponse = zod.array(
+  ListBadgeAuditLogResponseItem,
+);
+
+/**
+ * @summary Badges earned by a user
+ */
+export const ListUserBadgesParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const ListUserBadgesResponseItem = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  badgeKey: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  icon: zod.string(),
+  category: zod.string(),
+  earnedAt: zod.string(),
+  source: zod.enum(["auto", "manual"]),
+  awardedById: zod.string().nullable(),
+  reason: zod.string(),
+  hidden: zod.boolean(),
+});
+export const ListUserBadgesResponse = zod.array(ListUserBadgesResponseItem);
+
+/**
+ * @summary Toggle hide / show on an earned badge
+ */
+export const UpdateUserBadgeVisibilityParams = zod.object({
+  userId: zod.coerce.string(),
+  badgeKey: zod.coerce.string(),
+});
+
+export const UpdateUserBadgeVisibilityBody = zod.object({
+  hidden: zod.boolean(),
+});
+
+export const UpdateUserBadgeVisibilityResponse = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  badgeKey: zod.string(),
+  name: zod.string(),
+  description: zod.string(),
+  icon: zod.string(),
+  category: zod.string(),
+  earnedAt: zod.string(),
+  source: zod.enum(["auto", "manual"]),
+  awardedById: zod.string().nullable(),
+  reason: zod.string(),
+  hidden: zod.boolean(),
+});
+
+/**
+ * @summary Manually award a badge (admin / super_admin / manager)
+ */
+export const AwardUserBadgeParams = zod.object({
+  userId: zod.coerce.string(),
+  badgeKey: zod.coerce.string(),
+});
+
+export const AwardUserBadgeBody = zod.object({
+  reason: zod.string().optional(),
+});
+
+/**
+ * @summary Revoke a badge (admin / super_admin / manager)
+ */
+export const RevokeUserBadgeParams = zod.object({
+  userId: zod.coerce.string(),
+  badgeKey: zod.coerce.string(),
+});
+
+export const RevokeUserBadgeBody = zod.object({
+  reason: zod.string().optional(),
+});
+
+/**
+ * @summary Per-user badge audit history
+ */
+export const ListUserBadgeHistoryParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const ListUserBadgeHistoryResponseItem = zod.object({
+  id: zod.string(),
+  badgeKey: zod.string(),
+  badgeName: zod.string(),
+  userId: zod.string().nullish(),
+  userName: zod.string().nullish(),
+  actorId: zod.string().nullish(),
+  actorName: zod.string().nullish(),
+  action: zod.enum([
+    "created",
+    "updated",
+    "enabled",
+    "disabled",
+    "deleted",
+    "earned",
+    "awarded",
+    "revoked",
+    "hidden",
+    "shown",
+  ]),
+  reason: zod.string(),
+  metadata: zod.record(zod.string(), zod.unknown()),
+  createdAt: zod.string(),
+});
+export const ListUserBadgeHistoryResponse = zod.array(
+  ListUserBadgeHistoryResponseItem,
+);
+
+/**
  * @summary Global role-aware search
  */
 export const GlobalSearchQueryParams = zod.object({

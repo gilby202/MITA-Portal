@@ -27,6 +27,11 @@ import type {
   AssetAssignmentHistory,
   AssetInput,
   AutoClockOutInput,
+  BadgeAuditEntry,
+  BadgeAwardInput,
+  BadgeDefinition,
+  BadgeDefinitionCreate,
+  BadgeDefinitionUpdate,
   Branding,
   BrandingInput,
   BulkImportAssetsInput,
@@ -64,6 +69,8 @@ import type {
   HealthStatus,
   ListActivityParams,
   ListAdminTimesheetsParams,
+  ListBadgeAuditLogParams,
+  ListBadgeDefinitionsParams,
   ListChecklistHistoryParams,
   ListProfileActivityParams,
   ListTasksParams,
@@ -128,6 +135,8 @@ import type {
   Timesheet,
   UnreadNotificationCount,
   UpdateMyProfile200,
+  UserBadge,
+  UserBadgeVisibilityUpdate,
   UserInput,
   UserPreviewCard,
   UserProfileOverride,
@@ -11302,6 +11311,927 @@ export const useUpdateBranding = <
 > => {
   return useMutation(getUpdateBrandingMutationOptions(options));
 };
+
+/**
+ * @summary List badge definitions
+ */
+export const getListBadgeDefinitionsUrl = (
+  params?: ListBadgeDefinitionsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/badges/definitions?${stringifiedParams}`
+    : `/api/badges/definitions`;
+};
+
+export const listBadgeDefinitions = async (
+  params?: ListBadgeDefinitionsParams,
+  options?: RequestInit,
+): Promise<BadgeDefinition[]> => {
+  return customFetch<BadgeDefinition[]>(getListBadgeDefinitionsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListBadgeDefinitionsQueryKey = (
+  params?: ListBadgeDefinitionsParams,
+) => {
+  return [`/api/badges/definitions`, ...(params ? [params] : [])] as const;
+};
+
+export const getListBadgeDefinitionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBadgeDefinitions>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListBadgeDefinitionsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listBadgeDefinitions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListBadgeDefinitionsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBadgeDefinitions>>
+  > = ({ signal }) =>
+    listBadgeDefinitions(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBadgeDefinitions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListBadgeDefinitionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBadgeDefinitions>>
+>;
+export type ListBadgeDefinitionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List badge definitions
+ */
+
+export function useListBadgeDefinitions<
+  TData = Awaited<ReturnType<typeof listBadgeDefinitions>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListBadgeDefinitionsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listBadgeDefinitions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListBadgeDefinitionsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a custom badge (super_admin / admin only)
+ */
+export const getCreateBadgeDefinitionUrl = () => {
+  return `/api/badges/definitions`;
+};
+
+export const createBadgeDefinition = async (
+  badgeDefinitionCreate: BadgeDefinitionCreate,
+  options?: RequestInit,
+): Promise<BadgeDefinition> => {
+  return customFetch<BadgeDefinition>(getCreateBadgeDefinitionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeDefinitionCreate),
+  });
+};
+
+export const getCreateBadgeDefinitionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createBadgeDefinition>>,
+    TError,
+    { data: BodyType<BadgeDefinitionCreate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createBadgeDefinition>>,
+  TError,
+  { data: BodyType<BadgeDefinitionCreate> },
+  TContext
+> => {
+  const mutationKey = ["createBadgeDefinition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createBadgeDefinition>>,
+    { data: BodyType<BadgeDefinitionCreate> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createBadgeDefinition(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateBadgeDefinitionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createBadgeDefinition>>
+>;
+export type CreateBadgeDefinitionMutationBody = BodyType<BadgeDefinitionCreate>;
+export type CreateBadgeDefinitionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create a custom badge (super_admin / admin only)
+ */
+export const useCreateBadgeDefinition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createBadgeDefinition>>,
+    TError,
+    { data: BodyType<BadgeDefinitionCreate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createBadgeDefinition>>,
+  TError,
+  { data: BodyType<BadgeDefinitionCreate> },
+  TContext
+> => {
+  return useMutation(getCreateBadgeDefinitionMutationOptions(options));
+};
+
+/**
+ * @summary Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+ */
+export const getUpdateBadgeDefinitionUrl = (key: string) => {
+  return `/api/badges/definitions/${key}`;
+};
+
+export const updateBadgeDefinition = async (
+  key: string,
+  badgeDefinitionUpdate: BadgeDefinitionUpdate,
+  options?: RequestInit,
+): Promise<BadgeDefinition> => {
+  return customFetch<BadgeDefinition>(getUpdateBadgeDefinitionUrl(key), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeDefinitionUpdate),
+  });
+};
+
+export const getUpdateBadgeDefinitionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBadgeDefinition>>,
+    TError,
+    { key: string; data: BodyType<BadgeDefinitionUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateBadgeDefinition>>,
+  TError,
+  { key: string; data: BodyType<BadgeDefinitionUpdate> },
+  TContext
+> => {
+  const mutationKey = ["updateBadgeDefinition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateBadgeDefinition>>,
+    { key: string; data: BodyType<BadgeDefinitionUpdate> }
+  > = (props) => {
+    const { key, data } = props ?? {};
+
+    return updateBadgeDefinition(key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateBadgeDefinitionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateBadgeDefinition>>
+>;
+export type UpdateBadgeDefinitionMutationBody = BodyType<BadgeDefinitionUpdate>;
+export type UpdateBadgeDefinitionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+ */
+export const useUpdateBadgeDefinition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBadgeDefinition>>,
+    TError,
+    { key: string; data: BodyType<BadgeDefinitionUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateBadgeDefinition>>,
+  TError,
+  { key: string; data: BodyType<BadgeDefinitionUpdate> },
+  TContext
+> => {
+  return useMutation(getUpdateBadgeDefinitionMutationOptions(options));
+};
+
+/**
+ * @summary Delete a custom badge (built-in badges cannot be deleted)
+ */
+export const getDeleteBadgeDefinitionUrl = (key: string) => {
+  return `/api/badges/definitions/${key}`;
+};
+
+export const deleteBadgeDefinition = async (
+  key: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteBadgeDefinitionUrl(key), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteBadgeDefinitionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteBadgeDefinition>>,
+    TError,
+    { key: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteBadgeDefinition>>,
+  TError,
+  { key: string },
+  TContext
+> => {
+  const mutationKey = ["deleteBadgeDefinition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteBadgeDefinition>>,
+    { key: string }
+  > = (props) => {
+    const { key } = props ?? {};
+
+    return deleteBadgeDefinition(key, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteBadgeDefinitionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteBadgeDefinition>>
+>;
+
+export type DeleteBadgeDefinitionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Delete a custom badge (built-in badges cannot be deleted)
+ */
+export const useDeleteBadgeDefinition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteBadgeDefinition>>,
+    TError,
+    { key: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteBadgeDefinition>>,
+  TError,
+  { key: string },
+  TContext
+> => {
+  return useMutation(getDeleteBadgeDefinitionMutationOptions(options));
+};
+
+/**
+ * @summary Cross-badge admin audit feed
+ */
+export const getListBadgeAuditLogUrl = (params?: ListBadgeAuditLogParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/badges/audit?${stringifiedParams}`
+    : `/api/badges/audit`;
+};
+
+export const listBadgeAuditLog = async (
+  params?: ListBadgeAuditLogParams,
+  options?: RequestInit,
+): Promise<BadgeAuditEntry[]> => {
+  return customFetch<BadgeAuditEntry[]>(getListBadgeAuditLogUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListBadgeAuditLogQueryKey = (
+  params?: ListBadgeAuditLogParams,
+) => {
+  return [`/api/badges/audit`, ...(params ? [params] : [])] as const;
+};
+
+export const getListBadgeAuditLogQueryOptions = <
+  TData = Awaited<ReturnType<typeof listBadgeAuditLog>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListBadgeAuditLogParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listBadgeAuditLog>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListBadgeAuditLogQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listBadgeAuditLog>>
+  > = ({ signal }) => listBadgeAuditLog(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listBadgeAuditLog>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListBadgeAuditLogQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listBadgeAuditLog>>
+>;
+export type ListBadgeAuditLogQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Cross-badge admin audit feed
+ */
+
+export function useListBadgeAuditLog<
+  TData = Awaited<ReturnType<typeof listBadgeAuditLog>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListBadgeAuditLogParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listBadgeAuditLog>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListBadgeAuditLogQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Badges earned by a user
+ */
+export const getListUserBadgesUrl = (userId: string) => {
+  return `/api/users/${userId}/badges`;
+};
+
+export const listUserBadges = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<UserBadge[]> => {
+  return customFetch<UserBadge[]>(getListUserBadgesUrl(userId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListUserBadgesQueryKey = (userId: string) => {
+  return [`/api/users/${userId}/badges`] as const;
+};
+
+export const getListUserBadgesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listUserBadges>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserBadges>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListUserBadgesQueryKey(userId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listUserBadges>>> = ({
+    signal,
+  }) => listUserBadges(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listUserBadges>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListUserBadgesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listUserBadges>>
+>;
+export type ListUserBadgesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Badges earned by a user
+ */
+
+export function useListUserBadges<
+  TData = Awaited<ReturnType<typeof listUserBadges>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserBadges>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListUserBadgesQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Toggle hide / show on an earned badge
+ */
+export const getUpdateUserBadgeVisibilityUrl = (
+  userId: string,
+  badgeKey: string,
+) => {
+  return `/api/users/${userId}/badges/${badgeKey}`;
+};
+
+export const updateUserBadgeVisibility = async (
+  userId: string,
+  badgeKey: string,
+  userBadgeVisibilityUpdate: UserBadgeVisibilityUpdate,
+  options?: RequestInit,
+): Promise<UserBadge> => {
+  return customFetch<UserBadge>(
+    getUpdateUserBadgeVisibilityUrl(userId, badgeKey),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(userBadgeVisibilityUpdate),
+    },
+  );
+};
+
+export const getUpdateUserBadgeVisibilityMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateUserBadgeVisibility>>,
+    TError,
+    {
+      userId: string;
+      badgeKey: string;
+      data: BodyType<UserBadgeVisibilityUpdate>;
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateUserBadgeVisibility>>,
+  TError,
+  {
+    userId: string;
+    badgeKey: string;
+    data: BodyType<UserBadgeVisibilityUpdate>;
+  },
+  TContext
+> => {
+  const mutationKey = ["updateUserBadgeVisibility"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateUserBadgeVisibility>>,
+    {
+      userId: string;
+      badgeKey: string;
+      data: BodyType<UserBadgeVisibilityUpdate>;
+    }
+  > = (props) => {
+    const { userId, badgeKey, data } = props ?? {};
+
+    return updateUserBadgeVisibility(userId, badgeKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateUserBadgeVisibilityMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateUserBadgeVisibility>>
+>;
+export type UpdateUserBadgeVisibilityMutationBody =
+  BodyType<UserBadgeVisibilityUpdate>;
+export type UpdateUserBadgeVisibilityMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Toggle hide / show on an earned badge
+ */
+export const useUpdateUserBadgeVisibility = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateUserBadgeVisibility>>,
+    TError,
+    {
+      userId: string;
+      badgeKey: string;
+      data: BodyType<UserBadgeVisibilityUpdate>;
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateUserBadgeVisibility>>,
+  TError,
+  {
+    userId: string;
+    badgeKey: string;
+    data: BodyType<UserBadgeVisibilityUpdate>;
+  },
+  TContext
+> => {
+  return useMutation(getUpdateUserBadgeVisibilityMutationOptions(options));
+};
+
+/**
+ * @summary Manually award a badge (admin / super_admin / manager)
+ */
+export const getAwardUserBadgeUrl = (userId: string, badgeKey: string) => {
+  return `/api/users/${userId}/badges/${badgeKey}/award`;
+};
+
+export const awardUserBadge = async (
+  userId: string,
+  badgeKey: string,
+  badgeAwardInput?: BadgeAwardInput,
+  options?: RequestInit,
+): Promise<UserBadge> => {
+  return customFetch<UserBadge>(getAwardUserBadgeUrl(userId, badgeKey), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeAwardInput),
+  });
+};
+
+export const getAwardUserBadgeMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof awardUserBadge>>,
+    TError,
+    { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof awardUserBadge>>,
+  TError,
+  { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+  TContext
+> => {
+  const mutationKey = ["awardUserBadge"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof awardUserBadge>>,
+    { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> }
+  > = (props) => {
+    const { userId, badgeKey, data } = props ?? {};
+
+    return awardUserBadge(userId, badgeKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AwardUserBadgeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof awardUserBadge>>
+>;
+export type AwardUserBadgeMutationBody = BodyType<BadgeAwardInput>;
+export type AwardUserBadgeMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Manually award a badge (admin / super_admin / manager)
+ */
+export const useAwardUserBadge = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof awardUserBadge>>,
+    TError,
+    { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof awardUserBadge>>,
+  TError,
+  { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+  TContext
+> => {
+  return useMutation(getAwardUserBadgeMutationOptions(options));
+};
+
+/**
+ * @summary Revoke a badge (admin / super_admin / manager)
+ */
+export const getRevokeUserBadgeUrl = (userId: string, badgeKey: string) => {
+  return `/api/users/${userId}/badges/${badgeKey}/revoke`;
+};
+
+export const revokeUserBadge = async (
+  userId: string,
+  badgeKey: string,
+  badgeAwardInput?: BadgeAwardInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRevokeUserBadgeUrl(userId, badgeKey), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeAwardInput),
+  });
+};
+
+export const getRevokeUserBadgeMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revokeUserBadge>>,
+    TError,
+    { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof revokeUserBadge>>,
+  TError,
+  { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+  TContext
+> => {
+  const mutationKey = ["revokeUserBadge"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof revokeUserBadge>>,
+    { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> }
+  > = (props) => {
+    const { userId, badgeKey, data } = props ?? {};
+
+    return revokeUserBadge(userId, badgeKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RevokeUserBadgeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof revokeUserBadge>>
+>;
+export type RevokeUserBadgeMutationBody = BodyType<BadgeAwardInput>;
+export type RevokeUserBadgeMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Revoke a badge (admin / super_admin / manager)
+ */
+export const useRevokeUserBadge = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof revokeUserBadge>>,
+    TError,
+    { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof revokeUserBadge>>,
+  TError,
+  { userId: string; badgeKey: string; data: BodyType<BadgeAwardInput> },
+  TContext
+> => {
+  return useMutation(getRevokeUserBadgeMutationOptions(options));
+};
+
+/**
+ * @summary Per-user badge audit history
+ */
+export const getListUserBadgeHistoryUrl = (userId: string) => {
+  return `/api/users/${userId}/badges/history`;
+};
+
+export const listUserBadgeHistory = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<BadgeAuditEntry[]> => {
+  return customFetch<BadgeAuditEntry[]>(getListUserBadgeHistoryUrl(userId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListUserBadgeHistoryQueryKey = (userId: string) => {
+  return [`/api/users/${userId}/badges/history`] as const;
+};
+
+export const getListUserBadgeHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof listUserBadgeHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserBadgeHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListUserBadgeHistoryQueryKey(userId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listUserBadgeHistory>>
+  > = ({ signal }) =>
+    listUserBadgeHistory(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listUserBadgeHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListUserBadgeHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listUserBadgeHistory>>
+>;
+export type ListUserBadgeHistoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Per-user badge audit history
+ */
+
+export function useListUserBadgeHistory<
+  TData = Awaited<ReturnType<typeof listUserBadgeHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserBadgeHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListUserBadgeHistoryQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Global role-aware search

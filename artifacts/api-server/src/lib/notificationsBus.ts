@@ -18,7 +18,8 @@ export type NotificationCategory =
   | "asset.assigned"
   | "mention"
   | "system"
-  | "time_clock.clocked_in";
+  | "time_clock.clocked_in"
+  | "badge.earned";
 
 export const NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
   "ticket.assigned",
@@ -37,6 +38,7 @@ export const NOTIFICATION_CATEGORIES: readonly NotificationCategory[] = [
   "mention",
   "system",
   "time_clock.clocked_in",
+  "badge.earned",
 ];
 
 export type NotificationPayload = {

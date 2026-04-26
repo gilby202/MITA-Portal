@@ -25,7 +25,28 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/user-avatar";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks, Activity as ActivityIcon, BarChart3, Filter, ChevronDown } from "lucide-react";
+import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks, Activity as ActivityIcon, BarChart3, Filter, ChevronDown, Award, Plus, Minus, MoreVertical } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ResponsiveContainer,
   LineChart,
@@ -1075,6 +1096,252 @@ function TrendChart({
   );
 }
 
+// ----------------------------------------------------------------------------
+// Badges tab — shows earned badges, lets the user hide/show their own, and
+// lets admins/managers award/revoke from the available catalogue.
+// ----------------------------------------------------------------------------
+
+type UserBadgeDto = {
+  id: string;
+  userId: string;
+  badgeKey: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  earnedAt: string;
+  source: "auto" | "manual";
+  awardedById: string | null;
+  reason: string;
+  hidden: boolean;
+};
+
+type BadgeDefDto = {
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  ruleType: string;
+  ruleConfig: Record<string, unknown>;
+  enabled: boolean;
+  defaultPublic: boolean;
+  builtIn: boolean;
+};
+
+function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boolean; viewerRole: string }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin" || viewerRole === "manager";
+  const earnedKey = ["user-badges", userId];
+  const earnedQuery = useQuery({
+    queryKey: earnedKey,
+    queryFn: () => customFetch<UserBadgeDto[]>(`/users/${userId}/badges`),
+  });
+  const defsQuery = useQuery({
+    queryKey: ["badge-definitions"],
+    queryFn: () => customFetch<BadgeDefDto[]>(`/badges/definitions`),
+    enabled: isAdminLike,
+  });
+
+  const [awardDialog, setAwardDialog] = useState<{ open: boolean; badgeKey: string; reason: string }>({
+    open: false,
+    badgeKey: "",
+    reason: "",
+  });
+
+  const toggleHidden = useMutation({
+    mutationFn: async (vars: { badgeKey: string; hidden: boolean }) =>
+      customFetch<UserBadgeDto>(`/users/${userId}/badges/${vars.badgeKey}`, {
+        method: "PATCH",
+        body: JSON.stringify({ hidden: vars.hidden }),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: earnedKey }),
+    onError: (err: unknown) => toast({ title: "Couldn't update badge", description: err instanceof Error ? err.message : "Try again.", variant: "destructive" }),
+  });
+
+  const award = useMutation({
+    mutationFn: async (vars: { badgeKey: string; reason: string }) =>
+      customFetch<UserBadgeDto>(`/users/${userId}/badges/${vars.badgeKey}/award`, {
+        method: "POST",
+        body: JSON.stringify({ reason: vars.reason }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: earnedKey });
+      toast({ title: "Badge awarded" });
+      setAwardDialog({ open: false, badgeKey: "", reason: "" });
+    },
+    onError: (err: unknown) => toast({ title: "Couldn't award", description: err instanceof Error ? err.message : "Try again.", variant: "destructive" }),
+  });
+
+  const revoke = useMutation({
+    mutationFn: async (badgeKey: string) =>
+      customFetch<void>(`/users/${userId}/badges/${badgeKey}/revoke`, { method: "POST", body: JSON.stringify({}) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: earnedKey });
+      toast({ title: "Badge revoked" });
+    },
+    onError: (err: unknown) => toast({ title: "Couldn't revoke", description: err instanceof Error ? err.message : "Try again.", variant: "destructive" }),
+  });
+
+  const earned = earnedQuery.data ?? [];
+  const earnedKeys = new Set(earned.map((b) => b.badgeKey));
+  const availableToAward = (defsQuery.data ?? []).filter((d) => d.enabled && !earnedKeys.has(d.key));
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-2">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Award className="h-4 w-4" /> Earned badges
+            </CardTitle>
+            <CardDescription>
+              {isSelf ? "Badges you've earned. Hide any you'd rather not show on your public profile." : "Recognitions earned by this user."}
+            </CardDescription>
+          </div>
+          {isAdminLike && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setAwardDialog({ open: true, badgeKey: availableToAward[0]?.key ?? "", reason: "" })}
+              data-testid="button-award-badge"
+              disabled={availableToAward.length === 0}
+            >
+              <Plus className="h-3.5 w-3.5 mr-1.5" /> Award badge
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {earnedQuery.isLoading ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+          ) : earned.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="text-no-badges">
+              {isSelf ? "You haven't earned any badges yet — keep at it!" : "No badges earned yet."}
+            </p>
+          ) : (
+            <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3" data-testid="list-earned-badges">
+              {earned.map((b) => (
+                <li
+                  key={b.id}
+                  className={`relative rounded-lg border p-3 ${b.hidden ? "opacity-60" : ""}`}
+                  data-testid={`badge-card-${b.badgeKey}`}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
+                      <Award className="h-5 w-5 text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="font-medium text-sm truncate">{b.name}</p>
+                        {b.source === "manual" && (
+                          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4">Awarded</Badge>
+                        )}
+                        {b.hidden && (
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">Hidden</Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground line-clamp-2">{b.description}</p>
+                      <p className="text-[11px] text-muted-foreground mt-1">
+                        Earned {new Date(b.earnedAt).toLocaleDateString()}
+                      </p>
+                      {b.reason && <p className="text-[11px] italic text-muted-foreground mt-0.5">"{b.reason}"</p>}
+                    </div>
+                    {(isSelf || isAdminLike) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-7 w-7 -mr-1" data-testid={`button-badge-menu-${b.badgeKey}`}>
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {isSelf && (
+                            <DropdownMenuItem
+                              onClick={() => toggleHidden.mutate({ badgeKey: b.badgeKey, hidden: !b.hidden })}
+                              data-testid={`menu-toggle-hidden-${b.badgeKey}`}
+                            >
+                              {b.hidden ? (
+                                <><Eye className="h-3.5 w-3.5 mr-2" /> Show on profile</>
+                              ) : (
+                                <><EyeOff className="h-3.5 w-3.5 mr-2" /> Hide from profile</>
+                              )}
+                            </DropdownMenuItem>
+                          )}
+                          {isAdminLike && (
+                            <DropdownMenuItem
+                              onClick={() => {
+                                if (confirm(`Revoke "${b.name}" from this user?`)) revoke.mutate(b.badgeKey);
+                              }}
+                              data-testid={`menu-revoke-${b.badgeKey}`}
+                            >
+                              <Minus className="h-3.5 w-3.5 mr-2" /> Revoke badge
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      {isAdminLike && (
+        <Dialog open={awardDialog.open} onOpenChange={(open) => setAwardDialog((d) => ({ ...d, open }))}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Award a badge</DialogTitle>
+              <DialogDescription>Pick a badge and optionally note why this user earned it.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div>
+                <Label htmlFor="award-badge-select">Badge</Label>
+                <Select
+                  value={awardDialog.badgeKey}
+                  onValueChange={(v) => setAwardDialog((d) => ({ ...d, badgeKey: v }))}
+                >
+                  <SelectTrigger id="award-badge-select" data-testid="select-award-badge">
+                    <SelectValue placeholder="Select a badge" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableToAward.map((b) => (
+                      <SelectItem key={b.key} value={b.key}>{b.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="award-reason">Reason (optional)</Label>
+                <Textarea
+                  id="award-reason"
+                  rows={3}
+                  value={awardDialog.reason}
+                  onChange={(e) => setAwardDialog((d) => ({ ...d, reason: e.target.value }))}
+                  placeholder="e.g. Outstanding work on the Q2 migration"
+                  data-testid="input-award-reason"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setAwardDialog({ open: false, badgeKey: "", reason: "" })}>Cancel</Button>
+              <Button
+                onClick={() => award.mutate({ badgeKey: awardDialog.badgeKey, reason: awardDialog.reason })}
+                disabled={!awardDialog.badgeKey || award.isPending}
+                data-testid="button-confirm-award"
+              >
+                {award.isPending ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Award className="h-3.5 w-3.5 mr-1.5" />}
+                Award
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
 function TrendsTab({ userId }: { userId: string }) {
   const [bucket, setBucket] = useState<TrendBucket>("month");
   const [from, setFrom] = useState<string>("");
@@ -1276,11 +1543,15 @@ export default function PublicProfilePage() {
       <ProfileHeader profile={profile} isOnline={isOnline} />
 
       <Tabs defaultValue="overview" className="w-full">
-        <TabsList className="grid grid-cols-3 max-w-md">
+        <TabsList className="grid grid-cols-4 max-w-xl">
           <TabsTrigger value="overview" data-testid="section-tab-overview">Overview</TabsTrigger>
           <TabsTrigger value="activity" data-testid="section-tab-activity">
             <ActivityIcon className="h-3.5 w-3.5 mr-1.5" />
             Activity
+          </TabsTrigger>
+          <TabsTrigger value="badges" data-testid="section-tab-badges">
+            <Award className="h-3.5 w-3.5 mr-1.5" />
+            Badges
           </TabsTrigger>
           <TabsTrigger value="trends" data-testid="section-tab-trends">
             <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
@@ -1322,6 +1593,10 @@ export default function PublicProfilePage() {
 
         <TabsContent value="activity" className="mt-4">
           <ActivityTab userId={userId} />
+        </TabsContent>
+
+        <TabsContent value="badges" className="mt-4">
+          <BadgesTab userId={userId} isSelf={isSelf} viewerRole={viewerRole} />
         </TabsContent>
 
         <TabsContent value="trends" className="mt-4">

@@ -1355,6 +1355,130 @@ export interface PushTestResult {
   removed: number;
 }
 
+export type BadgeRuleType = (typeof BadgeRuleType)[keyof typeof BadgeRuleType];
+
+export const BadgeRuleType = {
+  manual: "manual",
+  tickets_closed_total: "tickets_closed_total",
+  tickets_closed_in_window: "tickets_closed_in_window",
+  fast_response: "fast_response",
+  perfect_week: "perfect_week",
+  no_missed_clockouts_streak: "no_missed_clockouts_streak",
+  assets_assigned_total: "assets_assigned_total",
+  sop_edits_total: "sop_edits_total",
+  recurring_tasks_completed_total: "recurring_tasks_completed_total",
+  vault_items_added_total: "vault_items_added_total",
+  comments_total: "comments_total",
+} as const;
+
+export type BadgeDefinitionRuleConfig = { [key: string]: unknown };
+
+export interface BadgeDefinition {
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  ruleType: BadgeRuleType;
+  ruleConfig: BadgeDefinitionRuleConfig;
+  enabled: boolean;
+  defaultPublic: boolean;
+  builtIn: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type BadgeDefinitionCreateRuleConfig = { [key: string]: unknown };
+
+export interface BadgeDefinitionCreate {
+  /** @pattern ^[a-z0-9-]{3,64}$ */
+  key: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  category?: string;
+  ruleType?: BadgeRuleType;
+  ruleConfig?: BadgeDefinitionCreateRuleConfig;
+  enabled?: boolean;
+  defaultPublic?: boolean;
+}
+
+export type BadgeDefinitionUpdateRuleConfig = { [key: string]: unknown };
+
+export interface BadgeDefinitionUpdate {
+  name?: string;
+  description?: string;
+  icon?: string;
+  category?: string;
+  ruleType?: BadgeRuleType;
+  ruleConfig?: BadgeDefinitionUpdateRuleConfig;
+  enabled?: boolean;
+  defaultPublic?: boolean;
+}
+
+export type UserBadgeSource =
+  (typeof UserBadgeSource)[keyof typeof UserBadgeSource];
+
+export const UserBadgeSource = {
+  auto: "auto",
+  manual: "manual",
+} as const;
+
+export interface UserBadge {
+  id: string;
+  userId: string;
+  badgeKey: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  earnedAt: string;
+  source: UserBadgeSource;
+  awardedById: string | null;
+  reason: string;
+  hidden: boolean;
+}
+
+export interface UserBadgeVisibilityUpdate {
+  hidden: boolean;
+}
+
+export interface BadgeAwardInput {
+  reason?: string;
+}
+
+export type BadgeAuditEntryAction =
+  (typeof BadgeAuditEntryAction)[keyof typeof BadgeAuditEntryAction];
+
+export const BadgeAuditEntryAction = {
+  created: "created",
+  updated: "updated",
+  enabled: "enabled",
+  disabled: "disabled",
+  deleted: "deleted",
+  earned: "earned",
+  awarded: "awarded",
+  revoked: "revoked",
+  hidden: "hidden",
+  shown: "shown",
+} as const;
+
+export type BadgeAuditEntryMetadata = { [key: string]: unknown };
+
+export interface BadgeAuditEntry {
+  id: string;
+  badgeKey: string;
+  badgeName: string;
+  userId?: string | null;
+  userName?: string | null;
+  actorId?: string | null;
+  actorName?: string | null;
+  action: BadgeAuditEntryAction;
+  reason: string;
+  metadata: BadgeAuditEntryMetadata;
+  createdAt: string;
+}
+
 export type PtoRequestType =
   (typeof PtoRequestType)[keyof typeof PtoRequestType];
 
@@ -1712,6 +1836,18 @@ export const ListAdminTimesheetsStatus = {
   auto_clock_out: "auto_clock_out",
   missed: "missed",
 } as const;
+
+export type ListBadgeDefinitionsParams = {
+  includeDisabled?: boolean;
+};
+
+export type ListBadgeAuditLogParams = {
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
+};
 
 export type GlobalSearchParams = {
   q: string;

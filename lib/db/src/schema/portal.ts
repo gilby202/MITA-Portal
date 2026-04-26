@@ -396,4 +396,54 @@ export const pushSubscriptionsTable = pgTable("push_subscriptions", {
   failureCount: integer("failure_count").notNull().default(0),
 });
 
+// ---------- Badges & achievements (Task #62) ----------
+// Catalog of all available badges. `key` is the human-stable identifier
+// referenced from user_badges and audit log. `ruleType` + `ruleConfig`
+// drive the auto-evaluation engine; manual-only badges set ruleType to
+// 'manual'. Built-in catalog rows ship with builtIn=true and cannot be
+// deleted (only disabled), so the audit log keeps referential integrity.
+export const badgeDefinitionsTable = pgTable("badge_definitions", {
+  key: text("key").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  icon: text("icon").notNull().default("award"),
+  category: text("category").notNull().default("general"),
+  ruleType: text("rule_type").notNull().default("manual"),
+  ruleConfig: jsonb("rule_config").$type<Record<string, unknown>>().notNull().default({}),
+  enabled: boolean("enabled").notNull().default(true),
+  defaultPublic: boolean("default_public").notNull().default(true),
+  builtIn: boolean("built_in").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// One row per (user, badge). Hidden flag is per-user opt-out from
+// displaying the badge on their public profile (admins always see it).
+// source is 'auto' (granted by the engine) or 'manual' (granted by an
+// admin via the award endpoint).
+export const userBadgesTable = pgTable("user_badges", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  badgeKey: text("badge_key").notNull(),
+  earnedAt: timestamp("earned_at", { withTimezone: true }).notNull().defaultNow(),
+  source: text("source").notNull().default("auto"),
+  awardedById: text("awarded_by_id"),
+  reason: text("reason").notNull().default(""),
+  hidden: boolean("hidden").notNull().default(false),
+});
+
+// Append-only audit trail for both definition mutations (created, edited,
+// enabled, disabled) and per-user grants (earned, awarded, revoked,
+// hidden, shown). userId is null for definition-scope events.
+export const badgeAuditLogTable = pgTable("badge_audit_log", {
+  id: text("id").primaryKey(),
+  badgeKey: text("badge_key").notNull(),
+  userId: text("user_id"),
+  actorId: text("actor_id"),
+  action: text("action").notNull(),
+  reason: text("reason").notNull().default(""),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type PortalUser = typeof portalUsersTable.$inferSelect;
