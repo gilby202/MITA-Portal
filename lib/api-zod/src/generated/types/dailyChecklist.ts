@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ChecklistCadence } from "./checklistCadence";
 import type { ChecklistItem } from "./checklistItem";
 import type { UserRole } from "./userRole";
 
@@ -12,6 +13,9 @@ export interface DailyChecklist {
   id: string;
   role: UserRole;
   date: string;
+  cadence: ChecklistCadence;
+  /** Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly. */
+  periodKey: string;
   completionPercent: number;
   items: ChecklistItem[];
 }

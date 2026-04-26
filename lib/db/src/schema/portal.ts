@@ -304,6 +304,8 @@ export const dailyChecklistsTable = pgTable("daily_checklists", {
   userId: text("user_id").notNull(),
   role: roleEnum("role").notNull(),
   date: text("date").notNull(),
+  cadence: text("cadence").notNull().default("daily"),
+  periodKey: text("period_key"),
 });
 
 export const checklistItemsTable = pgTable("checklist_items", {

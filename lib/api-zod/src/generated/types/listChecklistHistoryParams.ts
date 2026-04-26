@@ -5,7 +5,9 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ChecklistCadence } from "./checklistCadence";
 
 export type ListChecklistHistoryParams = {
   limit?: number;
+  cadence?: ChecklistCadence;
 };

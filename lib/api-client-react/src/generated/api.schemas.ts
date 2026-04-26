@@ -317,6 +317,15 @@ export interface Notification {
   entityId?: string | null;
 }
 
+export type ChecklistCadence =
+  (typeof ChecklistCadence)[keyof typeof ChecklistCadence];
+
+export const ChecklistCadence = {
+  daily: "daily",
+  weekly: "weekly",
+  monthly: "monthly",
+} as const;
+
 export interface ChecklistItem {
   id: string;
   label: string;
@@ -330,6 +339,9 @@ export interface DailyChecklist {
   id: string;
   role: UserRole;
   date: string;
+  cadence: ChecklistCadence;
+  /** Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly. */
+  periodKey: string;
   completionPercent: number;
   items: ChecklistItem[];
 }
@@ -1129,7 +1141,13 @@ export interface ChecklistTemplateItem {
 
 export interface ChecklistTemplate {
   role: UserRole;
+  cadence: ChecklistCadence;
   items: ChecklistTemplateItem[];
+}
+
+export interface ChecklistItemCreateInput {
+  /** @minLength 1 */
+  label: string;
 }
 
 export interface ChecklistTemplateUpdateInput {
@@ -1272,8 +1290,13 @@ export const ListTasksView = {
   recurring: "recurring",
 } as const;
 
+export type GetCurrentChecklistParams = {
+  cadence?: ChecklistCadence;
+};
+
 export type ListChecklistHistoryParams = {
   limit?: number;
+  cadence?: ChecklistCadence;
 };
 
 export type ListActivityParams = {

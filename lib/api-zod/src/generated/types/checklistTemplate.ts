@@ -5,10 +5,12 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ChecklistCadence } from "./checklistCadence";
 import type { ChecklistTemplateItem } from "./checklistTemplateItem";
 import type { UserRole } from "./userRole";
 
 export interface ChecklistTemplate {
   role: UserRole;
+  cadence: ChecklistCadence;
   items: ChecklistTemplateItem[];
 }

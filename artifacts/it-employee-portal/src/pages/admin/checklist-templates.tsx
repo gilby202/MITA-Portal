@@ -4,6 +4,7 @@ import {
   useUpdateChecklistTemplate,
   UserRole,
   type UserRole as UserRoleType,
+  type ChecklistCadence,
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,24 +24,37 @@ const ROLE_OPTIONS: Array<{ value: UserRoleType; label: string }> = [
   { value: UserRole.read_only, label: "Read Only" },
 ];
 
+const CADENCE_OPTIONS: Array<{ value: ChecklistCadence; label: string }> = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+];
+
+const CADENCE_HINT: Record<ChecklistCadence, string> = {
+  daily: "New daily checklists for this role will use these items starting tomorrow.",
+  weekly: "New weekly checklists for this role will use these items starting next week.",
+  monthly: "New monthly checklists for this role will use these items starting next month.",
+};
+
 export function ChecklistTemplatesCard() {
   const { toast } = useToast();
   const { data: templates, isLoading, refetch } = useListChecklistTemplates();
   const update = useUpdateChecklistTemplate();
   const [selectedRole, setSelectedRole] = useState<UserRoleType>(UserRole.technician);
+  const [selectedCadence, setSelectedCadence] = useState<ChecklistCadence>("daily");
   const [items, setItems] = useState<string[]>([]);
 
   const templateMap = useMemo(() => {
     const m: Record<string, string[]> = {};
     for (const t of templates ?? []) {
-      m[t.role] = t.items.map((i) => i.label);
+      m[`${t.role}::${t.cadence}`] = t.items.map((i) => i.label);
     }
     return m;
   }, [templates]);
 
   useEffect(() => {
-    setItems(templateMap[selectedRole] ?? []);
-  }, [selectedRole, templateMap]);
+    setItems(templateMap[`${selectedRole}::${selectedCadence}`] ?? []);
+  }, [selectedRole, selectedCadence, templateMap]);
 
   const move = (index: number, dir: -1 | 1) => {
     const target = index + dir;
@@ -65,10 +79,10 @@ export function ChecklistTemplatesCard() {
   const save = async () => {
     const cleaned = items.map((s) => s.trim()).filter((s) => s.length > 0);
     try {
-      await update.mutateAsync({ role: selectedRole, data: { items: cleaned } });
+      await update.mutateAsync({ role: selectedRole, cadence: selectedCadence, data: { items: cleaned } });
       toast({
         title: "Template saved",
-        description: "New checklists for this role will use these items starting tomorrow.",
+        description: CADENCE_HINT[selectedCadence],
       });
       refetch();
     } catch {
@@ -100,6 +114,21 @@ export function ChecklistTemplatesCard() {
                 {ROLE_OPTIONS.map((r) => (
                   <SelectItem key={r.value} value={r.value}>
                     {r.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex-1 max-w-xs">
+            <label className="text-xs font-medium text-muted-foreground mb-1 block">Cadence</label>
+            <Select value={selectedCadence} onValueChange={(v) => setSelectedCadence(v as ChecklistCadence)}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CADENCE_OPTIONS.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -167,7 +196,7 @@ export function ChecklistTemplatesCard() {
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Editing a template only affects checklists generated from now on. Today's checklists are not changed.
+          Editing a template only affects checklists generated from now on. Active checklists are not changed.
         </p>
       </CardContent>
     </Card>

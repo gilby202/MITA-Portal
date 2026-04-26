@@ -1326,17 +1326,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DailyChecklist"
+  /checklists/current:
+    get:
+      operationId: getCurrentChecklist
+      tags: [portal]
+      summary: Current checklist for the requested cadence
+      parameters:
+        - name: cadence
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
+      responses:
+        "200":
+          description: Current checklist for the period
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyChecklist"
   /checklists/history:
     get:
       operationId: listChecklistHistory
       tags: [portal]
-      summary: Past daily checklists for current user
+      summary: Past checklists for current user
       parameters:
         - name: limit
           in: query
           required: false
           schema:
             type: integer
+        - name: cadence
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
       responses:
         "200":
           description: History
@@ -1350,7 +1373,7 @@ paths:
     get:
       operationId: listChecklistTemplates
       tags: [portal]
-      summary: List checklist templates by role
+      summary: List checklist templates by role and cadence
       responses:
         "200":
           description: Templates
@@ -1360,17 +1383,22 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ChecklistTemplate"
-  /checklist-templates/{role}:
+  /checklist-templates/{role}/{cadence}:
     put:
       operationId: updateChecklistTemplate
       tags: [portal]
-      summary: Replace checklist template for a role
+      summary: Replace checklist template for a role + cadence
       parameters:
         - name: role
           in: path
           required: true
           schema:
             $ref: "#/components/schemas/UserRole"
+        - name: cadence
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
       requestBody:
         required: true
         content:
@@ -1384,6 +1412,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChecklistTemplate"
+  /checklists/{id}/items:
+    post:
+      operationId: addChecklistItem
+      tags: [portal]
+      summary: Add an ad-hoc item to a checklist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChecklistItemCreateInput"
+      responses:
+        "204":
+          description: Item added
   /checklists/{id}/items/{itemId}:
     patch:
       operationId: updateChecklistItem
@@ -1413,6 +1461,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DailyChecklist"
+    delete:
+      operationId: deleteChecklistItem
+      tags: [portal]
+      summary: Remove an item from a checklist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Item removed
   /activity:
     get:
       operationId: listActivity
@@ -2969,6 +3035,9 @@ components:
         status: { type: string, enum: [Approved, Denied] }
         notes: { type: string }
       required: [status]
+    ChecklistCadence:
+      type: string
+      enum: [daily, weekly, monthly]
     DailyChecklist:
       type: object
       properties:
@@ -2976,12 +3045,17 @@ components:
         role:
           $ref: "#/components/schemas/UserRole"
         date: { type: string }
+        cadence:
+          $ref: "#/components/schemas/ChecklistCadence"
+        periodKey:
+          type: string
+          description: Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.
         completionPercent: { type: number }
         items:
           type: array
           items:
             $ref: "#/components/schemas/ChecklistItem"
-      required: [id, role, date, completionPercent, items]
+      required: [id, role, date, cadence, periodKey, completionPercent, items]
     ChecklistItem:
       type: object
       properties:
@@ -3014,11 +3088,18 @@ components:
       properties:
         role:
           $ref: "#/components/schemas/UserRole"
+        cadence:
+          $ref: "#/components/schemas/ChecklistCadence"
         items:
           type: array
           items:
             $ref: "#/components/schemas/ChecklistTemplateItem"
-      required: [role, items]
+      required: [role, cadence, items]
+    ChecklistItemCreateInput:
+      type: object
+      properties:
+        label: { type: string, minLength: 1 }
+      required: [label]
     ChecklistTemplateItem:
       type: object
       properties:

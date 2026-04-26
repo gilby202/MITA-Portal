@@ -29,6 +29,8 @@ import type {
   AutoClockOutInput,
   Branding,
   BrandingInput,
+  ChecklistCadence,
+  ChecklistItemCreateInput,
   ChecklistItemUpdateInput,
   ChecklistTemplate,
   ChecklistTemplateUpdateInput,
@@ -45,6 +47,7 @@ import type {
   DashboardResponse,
   ExportLogInput,
   Feature,
+  GetCurrentChecklistParams,
   GetDashboardParams,
   GetMyTimesheetParams,
   GetReportAuditParams,
@@ -7098,7 +7101,107 @@ export function useGetTodayChecklist<
 }
 
 /**
- * @summary Past daily checklists for current user
+ * @summary Current checklist for the requested cadence
+ */
+export const getGetCurrentChecklistUrl = (
+  params?: GetCurrentChecklistParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/checklists/current?${stringifiedParams}`
+    : `/api/checklists/current`;
+};
+
+export const getCurrentChecklist = async (
+  params?: GetCurrentChecklistParams,
+  options?: RequestInit,
+): Promise<DailyChecklist> => {
+  return customFetch<DailyChecklist>(getGetCurrentChecklistUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetCurrentChecklistQueryKey = (
+  params?: GetCurrentChecklistParams,
+) => {
+  return [`/api/checklists/current`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetCurrentChecklistQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCurrentChecklist>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetCurrentChecklistParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCurrentChecklist>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCurrentChecklistQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getCurrentChecklist>>
+  > = ({ signal }) =>
+    getCurrentChecklist(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCurrentChecklist>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetCurrentChecklistQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCurrentChecklist>>
+>;
+export type GetCurrentChecklistQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Current checklist for the requested cadence
+ */
+
+export function useGetCurrentChecklist<
+  TData = Awaited<ReturnType<typeof getCurrentChecklist>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetCurrentChecklistParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getCurrentChecklist>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetCurrentChecklistQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Past checklists for current user
  */
 export const getListChecklistHistoryUrl = (
   params?: ListChecklistHistoryParams,
@@ -7171,7 +7274,7 @@ export type ListChecklistHistoryQueryResult = NonNullable<
 export type ListChecklistHistoryQueryError = ErrorType<unknown>;
 
 /**
- * @summary Past daily checklists for current user
+ * @summary Past checklists for current user
  */
 
 export function useListChecklistHistory<
@@ -7198,7 +7301,7 @@ export function useListChecklistHistory<
 }
 
 /**
- * @summary List checklist templates by role
+ * @summary List checklist templates by role and cadence
  */
 export const getListChecklistTemplatesUrl = () => {
   return `/api/checklist-templates`;
@@ -7250,7 +7353,7 @@ export type ListChecklistTemplatesQueryResult = NonNullable<
 export type ListChecklistTemplatesQueryError = ErrorType<unknown>;
 
 /**
- * @summary List checklist templates by role
+ * @summary List checklist templates by role and cadence
  */
 
 export function useListChecklistTemplates<
@@ -7274,23 +7377,30 @@ export function useListChecklistTemplates<
 }
 
 /**
- * @summary Replace checklist template for a role
+ * @summary Replace checklist template for a role + cadence
  */
-export const getUpdateChecklistTemplateUrl = (role: UserRole) => {
-  return `/api/checklist-templates/${role}`;
+export const getUpdateChecklistTemplateUrl = (
+  role: UserRole,
+  cadence: ChecklistCadence,
+) => {
+  return `/api/checklist-templates/${role}/${cadence}`;
 };
 
 export const updateChecklistTemplate = async (
   role: UserRole,
+  cadence: ChecklistCadence,
   checklistTemplateUpdateInput: ChecklistTemplateUpdateInput,
   options?: RequestInit,
 ): Promise<ChecklistTemplate> => {
-  return customFetch<ChecklistTemplate>(getUpdateChecklistTemplateUrl(role), {
-    ...options,
-    method: "PUT",
-    headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(checklistTemplateUpdateInput),
-  });
+  return customFetch<ChecklistTemplate>(
+    getUpdateChecklistTemplateUrl(role, cadence),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(checklistTemplateUpdateInput),
+    },
+  );
 };
 
 export const getUpdateChecklistTemplateMutationOptions = <
@@ -7300,14 +7410,22 @@ export const getUpdateChecklistTemplateMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateChecklistTemplate>>,
     TError,
-    { role: UserRole; data: BodyType<ChecklistTemplateUpdateInput> },
+    {
+      role: UserRole;
+      cadence: ChecklistCadence;
+      data: BodyType<ChecklistTemplateUpdateInput>;
+    },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateChecklistTemplate>>,
   TError,
-  { role: UserRole; data: BodyType<ChecklistTemplateUpdateInput> },
+  {
+    role: UserRole;
+    cadence: ChecklistCadence;
+    data: BodyType<ChecklistTemplateUpdateInput>;
+  },
   TContext
 > => {
   const mutationKey = ["updateChecklistTemplate"];
@@ -7321,11 +7439,15 @@ export const getUpdateChecklistTemplateMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateChecklistTemplate>>,
-    { role: UserRole; data: BodyType<ChecklistTemplateUpdateInput> }
+    {
+      role: UserRole;
+      cadence: ChecklistCadence;
+      data: BodyType<ChecklistTemplateUpdateInput>;
+    }
   > = (props) => {
-    const { role, data } = props ?? {};
+    const { role, cadence, data } = props ?? {};
 
-    return updateChecklistTemplate(role, data, requestOptions);
+    return updateChecklistTemplate(role, cadence, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -7339,7 +7461,7 @@ export type UpdateChecklistTemplateMutationBody =
 export type UpdateChecklistTemplateMutationError = ErrorType<unknown>;
 
 /**
- * @summary Replace checklist template for a role
+ * @summary Replace checklist template for a role + cadence
  */
 export const useUpdateChecklistTemplate = <
   TError = ErrorType<unknown>,
@@ -7348,17 +7470,112 @@ export const useUpdateChecklistTemplate = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof updateChecklistTemplate>>,
     TError,
-    { role: UserRole; data: BodyType<ChecklistTemplateUpdateInput> },
+    {
+      role: UserRole;
+      cadence: ChecklistCadence;
+      data: BodyType<ChecklistTemplateUpdateInput>;
+    },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof updateChecklistTemplate>>,
   TError,
-  { role: UserRole; data: BodyType<ChecklistTemplateUpdateInput> },
+  {
+    role: UserRole;
+    cadence: ChecklistCadence;
+    data: BodyType<ChecklistTemplateUpdateInput>;
+  },
   TContext
 > => {
   return useMutation(getUpdateChecklistTemplateMutationOptions(options));
+};
+
+/**
+ * @summary Add an ad-hoc item to a checklist
+ */
+export const getAddChecklistItemUrl = (id: string) => {
+  return `/api/checklists/${id}/items`;
+};
+
+export const addChecklistItem = async (
+  id: string,
+  checklistItemCreateInput: ChecklistItemCreateInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getAddChecklistItemUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(checklistItemCreateInput),
+  });
+};
+
+export const getAddChecklistItemMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addChecklistItem>>,
+    TError,
+    { id: string; data: BodyType<ChecklistItemCreateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addChecklistItem>>,
+  TError,
+  { id: string; data: BodyType<ChecklistItemCreateInput> },
+  TContext
+> => {
+  const mutationKey = ["addChecklistItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addChecklistItem>>,
+    { id: string; data: BodyType<ChecklistItemCreateInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return addChecklistItem(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddChecklistItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addChecklistItem>>
+>;
+export type AddChecklistItemMutationBody = BodyType<ChecklistItemCreateInput>;
+export type AddChecklistItemMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Add an ad-hoc item to a checklist
+ */
+export const useAddChecklistItem = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addChecklistItem>>,
+    TError,
+    { id: string; data: BodyType<ChecklistItemCreateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addChecklistItem>>,
+  TError,
+  { id: string; data: BodyType<ChecklistItemCreateInput> },
+  TContext
+> => {
+  return useMutation(getAddChecklistItemMutationOptions(options));
 };
 
 /**
@@ -7448,6 +7665,91 @@ export const useUpdateChecklistItem = <
   TContext
 > => {
   return useMutation(getUpdateChecklistItemMutationOptions(options));
+};
+
+/**
+ * @summary Remove an item from a checklist
+ */
+export const getDeleteChecklistItemUrl = (id: string, itemId: string) => {
+  return `/api/checklists/${id}/items/${itemId}`;
+};
+
+export const deleteChecklistItem = async (
+  id: string,
+  itemId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteChecklistItemUrl(id, itemId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteChecklistItemMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteChecklistItem>>,
+    TError,
+    { id: string; itemId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteChecklistItem>>,
+  TError,
+  { id: string; itemId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteChecklistItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteChecklistItem>>,
+    { id: string; itemId: string }
+  > = (props) => {
+    const { id, itemId } = props ?? {};
+
+    return deleteChecklistItem(id, itemId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteChecklistItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteChecklistItem>>
+>;
+
+export type DeleteChecklistItemMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Remove an item from a checklist
+ */
+export const useDeleteChecklistItem = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteChecklistItem>>,
+    TError,
+    { id: string; itemId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteChecklistItem>>,
+  TError,
+  { id: string; itemId: string },
+  TContext
+> => {
+  return useMutation(getDeleteChecklistItemMutationOptions(options));
 };
 
 /**

@@ -251,6 +251,12 @@ export const GetDashboardResponse = zod.object({
       "read_only",
     ]),
     date: zod.string(),
+    cadence: zod.enum(["daily", "weekly", "monthly"]),
+    periodKey: zod
+      .string()
+      .describe(
+        "Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.",
+      ),
     completionPercent: zod.number(),
     items: zod.array(
       zod.object({
@@ -2556,6 +2562,12 @@ export const GetTodayChecklistResponse = zod.object({
     "read_only",
   ]),
   date: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+  periodKey: zod
+    .string()
+    .describe(
+      "Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.",
+    ),
   completionPercent: zod.number(),
   items: zod.array(
     zod.object({
@@ -2574,10 +2586,54 @@ export const GetTodayChecklistResponse = zod.object({
 });
 
 /**
- * @summary Past daily checklists for current user
+ * @summary Current checklist for the requested cadence
+ */
+export const GetCurrentChecklistQueryParams = zod.object({
+  cadence: zod.enum(["daily", "weekly", "monthly"]).optional(),
+});
+
+export const GetCurrentChecklistResponse = zod.object({
+  id: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  date: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+  periodKey: zod
+    .string()
+    .describe(
+      "Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.",
+    ),
+  completionPercent: zod.number(),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      completed: zod.boolean(),
+      notes: zod.string(),
+      taskId: zod
+        .string()
+        .nullish()
+        .describe(
+          "When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task.",
+        ),
+    }),
+  ),
+});
+
+/**
+ * @summary Past checklists for current user
  */
 export const ListChecklistHistoryQueryParams = zod.object({
   limit: zod.coerce.number().optional(),
+  cadence: zod.enum(["daily", "weekly", "monthly"]).optional(),
 });
 
 export const ListChecklistHistoryResponseItem = zod.object({
@@ -2593,6 +2649,12 @@ export const ListChecklistHistoryResponseItem = zod.object({
     "read_only",
   ]),
   date: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+  periodKey: zod
+    .string()
+    .describe(
+      "Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.",
+    ),
   completionPercent: zod.number(),
   items: zod.array(
     zod.object({
@@ -2614,7 +2676,7 @@ export const ListChecklistHistoryResponse = zod.array(
 );
 
 /**
- * @summary List checklist templates by role
+ * @summary List checklist templates by role and cadence
  */
 export const ListChecklistTemplatesResponseItem = zod.object({
   role: zod.enum([
@@ -2627,6 +2689,7 @@ export const ListChecklistTemplatesResponseItem = zod.object({
     "billing",
     "read_only",
   ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
   items: zod.array(
     zod.object({
       id: zod.string(),
@@ -2640,7 +2703,7 @@ export const ListChecklistTemplatesResponse = zod.array(
 );
 
 /**
- * @summary Replace checklist template for a role
+ * @summary Replace checklist template for a role + cadence
  */
 export const UpdateChecklistTemplateParams = zod.object({
   role: zod.enum([
@@ -2653,6 +2716,7 @@ export const UpdateChecklistTemplateParams = zod.object({
     "billing",
     "read_only",
   ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
 });
 
 export const UpdateChecklistTemplateBody = zod.object({
@@ -2670,6 +2734,7 @@ export const UpdateChecklistTemplateResponse = zod.object({
     "billing",
     "read_only",
   ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
   items: zod.array(
     zod.object({
       id: zod.string(),
@@ -2677,6 +2742,17 @@ export const UpdateChecklistTemplateResponse = zod.object({
       sortOrder: zod.number(),
     }),
   ),
+});
+
+/**
+ * @summary Add an ad-hoc item to a checklist
+ */
+export const AddChecklistItemParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const AddChecklistItemBody = zod.object({
+  label: zod.string().min(1),
 });
 
 /**
@@ -2705,6 +2781,12 @@ export const UpdateChecklistItemResponse = zod.object({
     "read_only",
   ]),
   date: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+  periodKey: zod
+    .string()
+    .describe(
+      "Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.",
+    ),
   completionPercent: zod.number(),
   items: zod.array(
     zod.object({
@@ -2720,6 +2802,14 @@ export const UpdateChecklistItemResponse = zod.object({
         ),
     }),
   ),
+});
+
+/**
+ * @summary Remove an item from a checklist
+ */
+export const DeleteChecklistItemParams = zod.object({
+  id: zod.coerce.string(),
+  itemId: zod.coerce.string(),
 });
 
 /**

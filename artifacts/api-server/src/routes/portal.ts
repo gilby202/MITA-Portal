@@ -819,6 +819,12 @@ async function seed() {
     )
   `);
   await pool.query("create index if not exists checklist_templates_role_idx on checklist_templates (role, sort_order)");
+  await pool.query("alter table checklist_templates add column if not exists cadence text not null default 'daily'");
+  await pool.query("create index if not exists checklist_templates_role_cadence_idx on checklist_templates (role, cadence, sort_order)");
+  await pool.query("alter table daily_checklists add column if not exists cadence text not null default 'daily'");
+  await pool.query("alter table daily_checklists add column if not exists period_key text");
+  await pool.query("update daily_checklists set period_key = date where period_key is null");
+  await pool.query("create unique index if not exists daily_checklists_user_cadence_period_uniq on daily_checklists (user_id, cadence, period_key)");
   await pool.query(`
     create table if not exists sop_revisions (
       id text primary key,
@@ -1284,26 +1290,76 @@ async function checklistFromRow(row: any) {
     id: row.id,
     role: row.role,
     date: row.date,
+    cadence: (row.cadence as Cadence) ?? "daily",
+    periodKey: (row.period_key as string) ?? row.date,
     completionPercent: items.length ? Math.round((done / items.length) * 100) : 0,
     items,
   };
 }
 
-async function todayChecklist(user: PortalUser) {
-  let result = await pool.query("select * from daily_checklists where user_id = $1 and date = $2", [user.id, dateOnly()]);
+type Cadence = "daily" | "weekly" | "monthly";
+const CADENCES: readonly Cadence[] = ["daily", "weekly", "monthly"] as const;
+
+function isCadence(value: unknown): value is Cadence {
+  return value === "daily" || value === "weekly" || value === "monthly";
+}
+
+function periodKeyFor(cadence: Cadence, dateStr: string): string {
+  if (cadence === "daily") return dateStr;
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  if (cadence === "monthly") {
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    return `${y}-${m}`;
+  }
+  // ISO week (Mon-Sun). Algorithm per ISO 8601.
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const dayNum = (target.getUTCDay() + 6) % 7;
+  target.setUTCDate(target.getUTCDate() - dayNum + 3);
+  const firstThursday = new Date(Date.UTC(target.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((target.getTime() - firstThursday.getTime()) / 86400000 - 3 + ((firstThursday.getUTCDay() + 6) % 7)) / 7);
+  return `${target.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+async function currentChecklist(user: PortalUser, cadence: Cadence) {
+  const periodKey = periodKeyFor(cadence, dateOnly());
+  let result = await pool.query(
+    "select * from daily_checklists where user_id = $1 and cadence = $2 and period_key = $3",
+    [user.id, cadence, periodKey],
+  );
   if (!result.rows[0]) {
     const checklistId = id("cl");
-    await pool.query("insert into daily_checklists (id, user_id, role, date) values ($1,$2,$3,$4)", [checklistId, user.id, user.role, dateOnly()]);
-    const tplResult = await pool.query("select label from checklist_templates where role = $1 order by sort_order, id", [user.role]);
-    const labels = tplResult.rows.length > 0
-      ? tplResult.rows.map((r) => r.label as string)
-      : ["Review assigned work", "Update notes before handoff", "Check notifications"];
-    for (let i = 0; i < labels.length; i++) {
-      await pool.query("insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)", [id("cli"), checklistId, labels[i], i]);
+    await pool.query(
+      "insert into daily_checklists (id, user_id, role, date, cadence, period_key) values ($1,$2,$3,$4,$5,$6) on conflict (user_id, cadence, period_key) do nothing",
+      [checklistId, user.id, user.role, dateOnly(), cadence, periodKey],
+    );
+    result = await pool.query(
+      "select * from daily_checklists where user_id = $1 and cadence = $2 and period_key = $3",
+      [user.id, cadence, periodKey],
+    );
+    if (result.rows[0]?.id === checklistId) {
+      const tplResult = await pool.query(
+        "select label from checklist_templates where role = $1 and cadence = $2 order by sort_order, id",
+        [user.role, cadence],
+      );
+      const labels = tplResult.rows.length > 0
+        ? tplResult.rows.map((r) => r.label as string)
+        : cadence === "daily"
+          ? ["Review assigned work", "Update notes before handoff", "Check notifications"]
+          : [];
+      for (let i = 0; i < labels.length; i++) {
+        await pool.query(
+          "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)",
+          [id("cli"), checklistId, labels[i], i],
+        );
+      }
     }
-    result = await pool.query("select * from daily_checklists where id = $1", [checklistId]);
   }
   return checklistFromRow(result.rows[0]);
+}
+
+async function todayChecklist(user: PortalUser) {
+  return currentChecklist(user, "daily");
 }
 
 /**
@@ -1321,22 +1377,37 @@ async function addTaskToTodayChecklist(
   if (!userRow.rows[0]) return null;
   const role = userRow.rows[0].role as string;
   const date = dateOnly();
+  const periodKey = periodKeyFor("daily", date);
 
-  // Look up or lazily create today's checklist for the assignee. Mirrors
-  // todayChecklist() but bypasses the PortalUser shape since we don't have
-  // a session for the assignee here.
-  let checklist = await pool.query("select id from daily_checklists where user_id = $1 and date = $2", [assigneeId, date]);
+  let checklist = await pool.query(
+    "select id from daily_checklists where user_id = $1 and cadence = 'daily' and period_key = $2",
+    [assigneeId, periodKey],
+  );
   if (!checklist.rows[0]) {
-    const checklistId = id("cl");
-    await pool.query("insert into daily_checklists (id, user_id, role, date) values ($1,$2,$3,$4)", [checklistId, assigneeId, role, date]);
-    const tplResult = await pool.query("select label from checklist_templates where role = $1 order by sort_order, id", [role]);
-    const labels = tplResult.rows.length > 0
-      ? tplResult.rows.map((r) => r.label as string)
-      : ["Review assigned work", "Update notes before handoff", "Check notifications"];
-    for (let i = 0; i < labels.length; i++) {
-      await pool.query("insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)", [id("cli"), checklistId, labels[i], i]);
+    const newId = id("cl");
+    await pool.query(
+      "insert into daily_checklists (id, user_id, role, date, cadence, period_key) values ($1,$2,$3,$4,'daily',$5) on conflict (user_id, cadence, period_key) do nothing",
+      [newId, assigneeId, role, date, periodKey],
+    );
+    checklist = await pool.query(
+      "select id from daily_checklists where user_id = $1 and cadence = 'daily' and period_key = $2",
+      [assigneeId, periodKey],
+    );
+    if (checklist.rows[0]?.id === newId) {
+      const tplResult = await pool.query(
+        "select label from checklist_templates where role = $1 and cadence = 'daily' order by sort_order, id",
+        [role],
+      );
+      const labels = tplResult.rows.length > 0
+        ? tplResult.rows.map((r) => r.label as string)
+        : ["Review assigned work", "Update notes before handoff", "Check notifications"];
+      for (let i = 0; i < labels.length; i++) {
+        await pool.query(
+          "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)",
+          [id("cli"), newId, labels[i], i],
+        );
+      }
     }
-    checklist = await pool.query("select id from daily_checklists where id = $1", [checklistId]);
   }
   const checklistId = checklist.rows[0].id as string;
 
@@ -1369,11 +1440,28 @@ async function addTaskToTodayChecklist(
   return { checklistId, itemId: winner.rows[0]?.id ?? itemId, created: false };
 }
 
-async function checklistHistory(user: PortalUser, limit: number) {
-  const result = await pool.query(
-    "select * from daily_checklists where user_id = $1 and date < $2 order by date desc limit $3",
-    [user.id, dateOnly(), limit]
-  );
+async function checklistHistory(user: PortalUser, limit: number, cadence: Cadence | null) {
+  const today = dateOnly();
+  const currentByCadence: Record<Cadence, string> = {
+    daily: periodKeyFor("daily", today),
+    weekly: periodKeyFor("weekly", today),
+    monthly: periodKeyFor("monthly", today),
+  };
+  const result = cadence
+    ? await pool.query(
+        "select * from daily_checklists where user_id = $1 and cadence = $2 and (period_key is null or period_key <> $3) order by date desc, id desc limit $4",
+        [user.id, cadence, currentByCadence[cadence], limit],
+      )
+    : await pool.query(
+        `select * from daily_checklists
+         where user_id = $1
+           and (period_key is null
+             or not ((cadence = 'daily' and period_key = $2)
+                  or (cadence = 'weekly' and period_key = $3)
+                  or (cadence = 'monthly' and period_key = $4)))
+         order by date desc, id desc limit $5`,
+        [user.id, currentByCadence.daily, currentByCadence.weekly, currentByCadence.monthly, limit],
+      );
   return Promise.all(result.rows.map(checklistFromRow));
 }
 
@@ -4642,11 +4730,16 @@ router.get("/checklists/today", async (req: AuthedRequest, res) => {
   res.json(api.GetTodayChecklistResponse.parse(await todayChecklist(req.portalUser!)));
 });
 
+router.get("/checklists/current", async (req: AuthedRequest, res) => {
+  const raw = req.query.cadence;
+  const cadence: Cadence = isCadence(raw) ? raw : "daily";
+  res.json(api.GetCurrentChecklistResponse.parse(await currentChecklist(req.portalUser!, cadence)));
+});
+
 router.patch("/checklists/:id/items/:itemId", async (req: AuthedRequest, res) => {
   const params = api.UpdateChecklistItemParams.parse(req.params);
   const body = api.UpdateChecklistItemBody.parse(req.body);
-  // Verify the checklist belongs to the current user before mutating items.
-  const owner = await pool.query("select user_id from daily_checklists where id = $1", [params.id]);
+  const owner = await pool.query("select user_id, cadence from daily_checklists where id = $1", [params.id]);
   if (!owner.rows[0] || owner.rows[0].user_id !== req.portalUser!.id) {
     res.status(404).json({ message: "Checklist not found" });
     return;
@@ -4660,38 +4753,104 @@ router.patch("/checklists/:id/items/:itemId", async (req: AuthedRequest, res) =>
     return;
   }
   await audit(req.portalUser!.id, "checklist_update", "checklist", params.id, `${req.portalUser!.name} updated checklist item`);
-  res.json(api.UpdateChecklistItemResponse.parse(await todayChecklist(req.portalUser!)));
+  const cadence = (owner.rows[0].cadence as Cadence) ?? "daily";
+  res.json(api.UpdateChecklistItemResponse.parse(await currentChecklist(req.portalUser!, cadence)));
+});
+
+router.post("/checklists/:id/items", async (req: AuthedRequest, res) => {
+  const params = api.AddChecklistItemParams.parse(req.params);
+  const body = api.AddChecklistItemBody.parse(req.body);
+  const owner = await pool.query("select user_id, cadence from daily_checklists where id = $1", [params.id]);
+  if (!owner.rows[0]) {
+    res.status(404).json({ message: "Checklist not found" });
+    return;
+  }
+  const isOwner = owner.rows[0].user_id === req.portalUser!.id;
+  const isManager = can(req.portalUser!.role, "manage_users") || can(req.portalUser!.role, "manage_team");
+  if (!isOwner && !isManager) {
+    res.status(403).json({ message: "Not allowed" });
+    return;
+  }
+  const label = body.label.trim();
+  if (!label) {
+    res.status(400).json({ message: "Label cannot be empty" });
+    return;
+  }
+  const nextSort = await pool.query(
+    "select coalesce(max(sort_order), -1) + 1 as next from checklist_items where checklist_id = $1",
+    [params.id],
+  );
+  const itemId = id("cli");
+  await pool.query(
+    "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)",
+    [itemId, params.id, label, nextSort.rows[0].next as number],
+  );
+  await audit(req.portalUser!.id, "checklist_item_add", "checklist", params.id, `${req.portalUser!.name} added "${label}" to a checklist`);
+  res.status(204).end();
+});
+
+router.delete("/checklists/:id/items/:itemId", async (req: AuthedRequest, res) => {
+  const params = api.DeleteChecklistItemParams.parse(req.params);
+  const owner = await pool.query("select user_id from daily_checklists where id = $1", [params.id]);
+  if (!owner.rows[0]) {
+    res.status(404).json({ message: "Checklist not found" });
+    return;
+  }
+  const isOwner = owner.rows[0].user_id === req.portalUser!.id;
+  const isManager = can(req.portalUser!.role, "manage_users") || can(req.portalUser!.role, "manage_team");
+  if (!isOwner && !isManager) {
+    res.status(403).json({ message: "Not allowed" });
+    return;
+  }
+  const result = await pool.query(
+    "delete from checklist_items where id = $1 and checklist_id = $2 returning id",
+    [params.itemId, params.id],
+  );
+  if (result.rowCount === 0) {
+    res.status(404).json({ message: "Checklist item not found" });
+    return;
+  }
+  await audit(req.portalUser!.id, "checklist_item_remove", "checklist", params.id, `${req.portalUser!.name} removed a checklist item`);
+  res.status(204).end();
 });
 
 router.get("/checklists/history", async (req: AuthedRequest, res) => {
   const limit = Math.min(Math.max(parseInt((req.query.limit as string) ?? "30", 10) || 30, 1), 90);
-  res.json(api.ListChecklistHistoryResponse.parse(await checklistHistory(req.portalUser!, limit)));
+  const rawCadence = req.query.cadence;
+  const cadence: Cadence | null = isCadence(rawCadence) ? rawCadence : null;
+  res.json(api.ListChecklistHistoryResponse.parse(await checklistHistory(req.portalUser!, limit, cadence)));
 });
 
 router.get("/checklist-templates", requirePermission("manage_users"), async (_req: AuthedRequest, res) => {
-  const result = await pool.query("select * from checklist_templates order by role, sort_order, id");
+  const result = await pool.query("select * from checklist_templates order by role, cadence, sort_order, id");
   const grouped: Record<string, Array<{ id: string; label: string; sortOrder: number }>> = {};
   for (const row of result.rows) {
-    if (!grouped[row.role]) grouped[row.role] = [];
-    grouped[row.role].push({ id: row.id, label: row.label, sortOrder: row.sort_order });
+    const cadence = (row.cadence as Cadence) ?? "daily";
+    const key = `${row.role}::${cadence}`;
+    if (!grouped[key]) grouped[key] = [];
+    grouped[key].push({ id: row.id, label: row.label, sortOrder: row.sort_order });
   }
-  const templates = Object.entries(grouped).map(([role, items]) => ({ role, items }));
+  const templates = Object.entries(grouped).map(([key, items]) => {
+    const [role, cadence] = key.split("::");
+    return { role, cadence: cadence as Cadence, items };
+  });
   res.json(api.ListChecklistTemplatesResponse.parse(templates));
 });
 
-router.put("/checklist-templates/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.put("/checklist-templates/:role/:cadence", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const params = api.UpdateChecklistTemplateParams.parse(req.params);
   const body = api.UpdateChecklistTemplateBody.parse(req.body);
-  await pool.query("delete from checklist_templates where role = $1", [params.role]);
+  await pool.query("delete from checklist_templates where role = $1 and cadence = $2", [params.role, params.cadence]);
   for (let i = 0; i < body.items.length; i++) {
     const label = body.items[i].trim();
     if (!label) continue;
-    await pool.query("insert into checklist_templates (id, role, label, sort_order) values ($1,$2,$3,$4)", [id("clt"), params.role, label, i]);
+    await pool.query("insert into checklist_templates (id, role, label, sort_order, cadence) values ($1,$2,$3,$4,$5)", [id("clt"), params.role, label, i, params.cadence]);
   }
-  await audit(req.portalUser!.id, "checklist_template_update", "checklist_template", params.role, `${req.portalUser!.name} updated checklist template for ${params.role}`);
-  const result = await pool.query("select * from checklist_templates where role = $1 order by sort_order, id", [params.role]);
+  await audit(req.portalUser!.id, "checklist_template_update", "checklist_template", `${params.role}:${params.cadence}`, `${req.portalUser!.name} updated ${params.cadence} checklist template for ${params.role}`);
+  const result = await pool.query("select * from checklist_templates where role = $1 and cadence = $2 order by sort_order, id", [params.role, params.cadence]);
   res.json(api.UpdateChecklistTemplateResponse.parse({
     role: params.role,
+    cadence: params.cadence,
     items: result.rows.map((r) => ({ id: r.id, label: r.label, sortOrder: r.sort_order })),
   }));
 });

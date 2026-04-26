@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  useGetTodayChecklist,
+  useGetCurrentChecklist,
   useUpdateChecklistItem,
+  useAddChecklistItem,
+  useDeleteChecklistItem,
   useListChecklistHistory,
-  getGetTodayChecklistQueryKey,
+  useGetSession,
+  getGetCurrentChecklistQueryKey,
   type DailyChecklist,
   type ChecklistItem,
+  type ChecklistCadence,
   type UserRole,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,9 +20,12 @@ import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   CalendarDays,
+  CalendarRange,
+  CalendarCheck,
   ListChecks,
   CheckCircle2,
   Loader2,
@@ -26,6 +33,9 @@ import {
   PartyPopper,
   ChevronDown,
   ChevronRight,
+  Plus,
+  X,
+  Trash2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -40,6 +50,24 @@ const ROLE_LABELS: Record<UserRole | string, string> = {
   read_only: "Read Only",
 };
 
+const CADENCE_LABEL: Record<ChecklistCadence, string> = {
+  daily: "Today",
+  weekly: "This Week",
+  monthly: "This Month",
+};
+
+const CADENCE_EMPTY: Record<ChecklistCadence, string> = {
+  daily: "No checklist items for today.",
+  weekly: "No checklist items for this week.",
+  monthly: "No checklist items for this month.",
+};
+
+const CADENCE_DONE: Record<ChecklistCadence, string> = {
+  daily: "All done for today — nice work!",
+  weekly: "All done for the week — nice work!",
+  monthly: "All done for the month — nice work!",
+};
+
 function formatDate(d: string) {
   try {
     const date = new Date(`${d}T00:00:00`);
@@ -49,16 +77,29 @@ function formatDate(d: string) {
   }
 }
 
+function formatPeriod(cl: DailyChecklist) {
+  if (cl.cadence === "weekly" && cl.periodKey?.includes("-W")) return `Week of ${cl.periodKey}`;
+  if (cl.cadence === "monthly" && /^\d{4}-\d{2}$/.test(cl.periodKey)) {
+    const [y, m] = cl.periodKey.split("-").map(Number);
+    return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  }
+  return formatDate(cl.date);
+}
+
 function ChecklistItemRow({
   checklistId,
   item,
   readOnly = false,
   optimisticUpdate,
+  canRemove = false,
+  onRemoved,
 }: {
   checklistId: string;
   item: ChecklistItem;
   readOnly?: boolean;
   optimisticUpdate?: (next: ChecklistItem) => void;
+  canRemove?: boolean;
+  onRemoved?: () => void;
 }) {
   const { toast } = useToast();
   const [notes, setNotes] = useState(item.notes ?? "");
@@ -66,16 +107,14 @@ function ChecklistItemRow({
   const [savingNotes, setSavingNotes] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const update = useUpdateChecklistItem();
+  const remove = useDeleteChecklistItem();
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialNotesRef = useRef(item.notes ?? "");
-  // Always reflects the latest known completed state so debounced notes
-  // saves never overwrite a newer checkbox toggle with stale data.
   const completedRef = useRef(item.completed);
   useEffect(() => {
     completedRef.current = item.completed;
   }, [item.completed]);
 
-  // Reset local state when the underlying item changes (e.g. after refetch).
   useEffect(() => {
     setNotes(item.notes ?? "");
     initialNotesRef.current = item.notes ?? "";
@@ -89,7 +128,6 @@ function ChecklistItemRow({
         data: { completed: nextCompleted, notes: nextNotes },
       });
     } catch {
-      // Roll back optimistic UI on failure.
       optimisticUpdate?.({ ...item });
       toast({ title: "Could not update item", variant: "destructive" });
     }
@@ -140,6 +178,15 @@ function ChecklistItemRow({
     if (debounceRef.current) clearTimeout(debounceRef.current);
   }, []);
 
+  const handleRemove = async () => {
+    try {
+      await remove.mutateAsync({ id: checklistId, itemId: item.id });
+      onRemoved?.();
+    } catch {
+      toast({ title: "Could not remove item", variant: "destructive" });
+    }
+  };
+
   const checkboxId = `checklist-item-${item.id}`;
   const notesId = `checklist-item-notes-${item.id}`;
   const labelText = item.label;
@@ -162,18 +209,32 @@ function ChecklistItemRow({
           >
             {labelText}
           </label>
-          {!readOnly && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowNotes((s) => !s)}
-              className="h-7 text-xs"
-              aria-expanded={showNotes}
-              aria-controls={notesId}
-            >
-              {showNotes ? "Hide notes" : item.notes ? "Edit notes" : "Add notes"}
-            </Button>
-          )}
+          <div className="flex items-center gap-1">
+            {!readOnly && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowNotes((s) => !s)}
+                className="h-7 text-xs"
+                aria-expanded={showNotes}
+                aria-controls={notesId}
+              >
+                {showNotes ? "Hide notes" : item.notes ? "Edit notes" : "Add notes"}
+              </Button>
+            )}
+            {!readOnly && canRemove && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleRemove}
+                disabled={remove.isPending}
+                className="h-7 w-7"
+                aria-label={`Remove "${labelText}"`}
+              >
+                <Trash2 className="h-3.5 w-3.5 text-destructive" />
+              </Button>
+            )}
+          </div>
         </div>
         {readOnly && item.notes && (
           <div className="mt-1 text-xs text-muted-foreground whitespace-pre-wrap break-words">{item.notes}</div>
@@ -210,13 +271,67 @@ function ChecklistItemRow({
   );
 }
 
-function TodayPanel() {
-  const { data: serverChecklist, isLoading } = useGetTodayChecklist();
-  const queryClient = useQueryClient();
-  const queryKey = getGetTodayChecklistQueryKey();
+function AddItemForm({ checklistId, onAdded }: { checklistId: string; onAdded: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [label, setLabel] = useState("");
+  const add = useAddChecklistItem();
+  const { toast } = useToast();
 
-  // Local optimistic copy so checkbox state updates immediately and the percent
-  // bar moves with the user before the server round-trip completes.
+  const submit = async () => {
+    const trimmed = label.trim();
+    if (!trimmed) return;
+    try {
+      await add.mutateAsync({ id: checklistId, data: { label: trimmed } });
+      setLabel("");
+      setOpen(false);
+      onAdded();
+    } catch {
+      toast({ title: "Could not add item", variant: "destructive" });
+    }
+  };
+
+  if (!open) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)} className="w-full">
+        <Plus className="h-4 w-4 mr-1" /> Add item
+      </Button>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        autoFocus
+        value={label}
+        onChange={(e) => setLabel(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void submit();
+          }
+          if (e.key === "Escape") {
+            setOpen(false);
+            setLabel("");
+          }
+        }}
+        placeholder="New item label"
+        className="flex-1"
+      />
+      <Button size="sm" onClick={submit} disabled={add.isPending || !label.trim()}>
+        {add.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Add"}
+      </Button>
+      <Button variant="ghost" size="icon" onClick={() => { setOpen(false); setLabel(""); }} aria-label="Cancel">
+        <X className="h-4 w-4" />
+      </Button>
+    </div>
+  );
+}
+
+function ChecklistPanel({ cadence, canManage }: { cadence: ChecklistCadence; canManage: boolean }) {
+  const { data: serverChecklist, isLoading, refetch } = useGetCurrentChecklist({ cadence });
+  const queryClient = useQueryClient();
+  const queryKey = getGetCurrentChecklistQueryKey({ cadence });
+
   const [optimistic, setOptimistic] = useState<DailyChecklist | null>(null);
 
   useEffect(() => {
@@ -235,11 +350,11 @@ function TodayPanel() {
     );
   }
 
-  if (!checklist || checklist.items.length === 0) {
+  if (!checklist) {
     return (
       <Card>
         <CardContent className="p-8 text-center text-sm text-muted-foreground">
-          No checklist items for today.
+          {CADENCE_EMPTY[cadence]}
         </CardContent>
       </Card>
     );
@@ -260,11 +375,13 @@ function TodayPanel() {
         items,
         completionPercent: items.length ? Math.round((localDone / items.length) * 100) : 0,
       };
-      // Mirror into the query cache so other widgets reading getTodayChecklist
-      // (e.g. the dashboard widget) stay consistent until the next refetch.
       queryClient.setQueryData(queryKey, updated);
       return updated;
     });
+  };
+
+  const refresh = () => {
+    void refetch();
   };
 
   return (
@@ -274,10 +391,10 @@ function TodayPanel() {
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <CalendarDays className="h-4 w-4 text-primary" />
-              {formatDate(checklist.date)}
+              {formatPeriod(checklist)}
             </CardTitle>
             <div className="text-xs text-muted-foreground mt-1">
-              {ROLE_LABELS[checklist.role] ?? checklist.role} checklist
+              {ROLE_LABELS[checklist.role] ?? checklist.role} {cadence} checklist
             </div>
           </div>
           <Badge variant={allDone ? "default" : "secondary"}>
@@ -290,23 +407,32 @@ function TodayPanel() {
           <div className="text-xs text-muted-foreground mt-1">{percent}%</div>
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
         {allDone && (
-          <div className="mb-4 flex items-center gap-3 rounded-md border border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/40 px-3 py-2 text-sm text-green-800 dark:text-green-200">
+          <div className="flex items-center gap-3 rounded-md border border-green-200 bg-green-50 dark:border-green-900 dark:bg-green-950/40 px-3 py-2 text-sm text-green-800 dark:text-green-200">
             <PartyPopper className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>All done for today — nice work!</span>
+            <span>{CADENCE_DONE[cadence]}</span>
           </div>
         )}
-        <div className="divide-y">
-          {checklist.items.map((item) => (
-            <ChecklistItemRow
-              key={item.id}
-              checklistId={checklist.id}
-              item={item}
-              optimisticUpdate={updateItemLocally}
-            />
-          ))}
-        </div>
+        {total === 0 ? (
+          <div className="text-center text-sm text-muted-foreground py-6 border border-dashed rounded">
+            {CADENCE_EMPTY[cadence]}
+          </div>
+        ) : (
+          <div className="divide-y">
+            {checklist.items.map((item) => (
+              <ChecklistItemRow
+                key={item.id}
+                checklistId={checklist.id}
+                item={item}
+                optimisticUpdate={updateItemLocally}
+                canRemove={canManage}
+                onRemoved={refresh}
+              />
+            ))}
+          </div>
+        )}
+        {canManage && <AddItemForm checklistId={checklist.id} onAdded={refresh} />}
       </CardContent>
     </Card>
   );
@@ -336,7 +462,10 @@ function HistoryRow({ cl }: { cl: DailyChecklist }) {
                   ) : (
                     <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
                   )}
-                  <CardTitle className="text-sm font-semibold">{formatDate(cl.date)}</CardTitle>
+                  <CardTitle className="text-sm font-semibold">{formatPeriod(cl)}</CardTitle>
+                  <Badge variant="outline" className="ml-1 capitalize">
+                    {cl.cadence}
+                  </Badge>
                   <Badge variant="outline" className="ml-1">
                     {ROLE_LABELS[cl.role] ?? cl.role}
                   </Badge>
@@ -363,38 +492,53 @@ function HistoryRow({ cl }: { cl: DailyChecklist }) {
 }
 
 function HistoryPanel() {
-  const { data: history, isLoading } = useListChecklistHistory({ limit: 30 });
-
-  if (isLoading) {
-    return (
-      <Card>
-        <CardContent className="p-8 flex justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading history" />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  if (!history || history.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-8 text-center text-sm text-muted-foreground">
-          No past checklists yet. Your daily checklists will show up here.
-        </CardContent>
-      </Card>
-    );
-  }
+  const [cadence, setCadence] = useState<ChecklistCadence | "all">("all");
+  const { data: history, isLoading } = useListChecklistHistory(
+    cadence === "all" ? { limit: 30 } : { limit: 30, cadence },
+  );
 
   return (
     <div className="space-y-3">
-      {history.map((cl) => (
-        <HistoryRow key={cl.id} cl={cl} />
-      ))}
+      <div className="flex items-center gap-1">
+        {(["all", "daily", "weekly", "monthly"] as const).map((c) => (
+          <Button
+            key={c}
+            variant={cadence === c ? "default" : "outline"}
+            size="sm"
+            onClick={() => setCadence(c)}
+            className="capitalize"
+          >
+            {c === "all" ? "All" : c}
+          </Button>
+        ))}
+      </div>
+      {isLoading ? (
+        <Card>
+          <CardContent className="p-8 flex justify-center">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading history" />
+          </CardContent>
+        </Card>
+      ) : !history || history.length === 0 ? (
+        <Card>
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">
+            No past checklists yet.
+          </CardContent>
+        </Card>
+      ) : (
+        history.map((cl) => <HistoryRow key={cl.id} cl={cl} />)
+      )}
     </div>
   );
 }
 
 export default function Checklists() {
+  const { data: session } = useGetSession();
+  const permissions = session?.permissions ?? [];
+  const canManage =
+    permissions.includes("*") ||
+    permissions.includes("manage_users") ||
+    permissions.includes("manage_team");
+
   return (
     <div className="space-y-6">
       <div className="flex items-start gap-4 pb-2 border-b">
@@ -402,26 +546,40 @@ export default function Checklists() {
           <ListChecks className="h-5 w-5" aria-hidden="true" />
         </div>
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Daily Checklist</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Checklists</h1>
           <p className="text-sm text-muted-foreground mt-0.5 max-w-xl">
-            Work through today's items, leave notes for handoff, and review past days.
+            Work through your daily, weekly, and monthly items. Leave notes for handoff and review past periods.
           </p>
         </div>
       </div>
 
-      <Tabs defaultValue="today">
+      <Tabs defaultValue="daily">
         <TabsList>
-          <TabsTrigger value="today">
-            <ListChecks className="h-4 w-4 mr-2" aria-hidden="true" />
-            Today
+          <TabsTrigger value="daily">
+            <CalendarDays className="h-4 w-4 mr-2" aria-hidden="true" />
+            {CADENCE_LABEL.daily}
+          </TabsTrigger>
+          <TabsTrigger value="weekly">
+            <CalendarRange className="h-4 w-4 mr-2" aria-hidden="true" />
+            {CADENCE_LABEL.weekly}
+          </TabsTrigger>
+          <TabsTrigger value="monthly">
+            <CalendarCheck className="h-4 w-4 mr-2" aria-hidden="true" />
+            {CADENCE_LABEL.monthly}
           </TabsTrigger>
           <TabsTrigger value="history">
             <History className="h-4 w-4 mr-2" aria-hidden="true" />
             History
           </TabsTrigger>
         </TabsList>
-        <TabsContent value="today" className="mt-4">
-          <TodayPanel />
+        <TabsContent value="daily" className="mt-4">
+          <ChecklistPanel cadence="daily" canManage={canManage} />
+        </TabsContent>
+        <TabsContent value="weekly" className="mt-4">
+          <ChecklistPanel cadence="weekly" canManage={canManage} />
+        </TabsContent>
+        <TabsContent value="monthly" className="mt-4">
+          <ChecklistPanel cadence="monthly" canManage={canManage} />
         </TabsContent>
         <TabsContent value="history" className="mt-4">
           <HistoryPanel />
