@@ -820,6 +820,89 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ProfileAuditEntry"
+  /users/{userId}/profile/activity:
+    get:
+      operationId: listProfileActivity
+      tags: [portal]
+      summary: Filterable activity timeline for a user's public profile
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: types
+          in: query
+          required: false
+          description: Comma-separated event types (subset of allowedTypes)
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 50, default: 30 }
+        - name: cursor
+          in: query
+          required: false
+          description: >-
+            Composite cursor "<isoTs>|<eventId>" returned as `nextCursor` from
+            the previous page. Disambiguates same-timestamp ties so events
+            sharing a millisecond at a page boundary are not dropped. A bare
+            ISO timestamp is also accepted for backwards compatibility.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Activity page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileActivityPage"
+        "403":
+          description: Profile is not visible to the viewer
+        "404":
+          description: User not found
+  /users/{userId}/profile/trends:
+    get:
+      operationId: getProfileTrends
+      tags: [portal]
+      summary: Performance trend charts for a user's public profile
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: bucket
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [week, month, quarter, year]
+            default: month
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Trends bundle
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileTrendsResponse"
+        "403":
+          description: Profile is not visible to the viewer
+        "404":
+          description: User not found
   /clients/{id}/notes:
     post:
       operationId: createClientNote
@@ -2951,6 +3034,82 @@ components:
         summary: { type: string }
         createdAt: { type: string }
       required: [id, actorId, actorRole, scope, field, summary, createdAt]
+    ProfileActivityType:
+      type: string
+      enum:
+        - ticket_assigned
+        - ticket_closed
+        - clock_in
+        - clock_out
+        - asset_assigned
+        - asset_returned
+        - task_completed
+        - profile_update
+        - manager_note
+    ProfileActivityItem:
+      type: object
+      properties:
+        id: { type: string }
+        type: { $ref: "#/components/schemas/ProfileActivityType" }
+        ts: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, nullable: true }
+        summary: { type: string }
+        meta:
+          type: object
+          additionalProperties: true
+      required: [id, type, ts, entityType, summary, meta]
+    ProfileActivityPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ProfileActivityItem" }
+        nextCursor: { type: string, nullable: true }
+        allowedTypes:
+          type: array
+          items: { $ref: "#/components/schemas/ProfileActivityType" }
+      required: [items, allowedTypes]
+    ProfileTrendPoint:
+      type: object
+      properties:
+        period: { type: string }
+        value: { type: number, nullable: true }
+      required: [period]
+    ProfileTrendMetric:
+      type: object
+      properties:
+        key: { type: string }
+        stat: { type: string }
+        visible: { type: boolean }
+        hiddenInPublic: { type: boolean }
+        series:
+          type: array
+          nullable: true
+          items: { $ref: "#/components/schemas/ProfileTrendPoint" }
+      required: [key, stat, visible, hiddenInPublic]
+    ProfileTrendsResponse:
+      type: object
+      properties:
+        bucket:
+          type: string
+          enum: [week, month, quarter, year]
+        from: { type: string }
+        to: { type: string }
+        spine:
+          type: array
+          items: { type: string }
+        metrics:
+          type: object
+          properties:
+            ticketsClosed: { $ref: "#/components/schemas/ProfileTrendMetric" }
+            hoursWorked: { $ref: "#/components/schemas/ProfileTrendMetric" }
+            avgResolutionHours: { $ref: "#/components/schemas/ProfileTrendMetric" }
+            tasksCompleted: { $ref: "#/components/schemas/ProfileTrendMetric" }
+            attendanceConsistency: { $ref: "#/components/schemas/ProfileTrendMetric" }
+            firstResponseHours: { $ref: "#/components/schemas/ProfileTrendMetric" }
+          required: [ticketsClosed, hoursWorked, avgResolutionHours, tasksCompleted, attendanceConsistency, firstResponseHours]
+      required: [bucket, from, to, spine, metrics]
     ClientNote:
       type: object
       properties:

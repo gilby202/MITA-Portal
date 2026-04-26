@@ -1601,6 +1601,184 @@ export const ListProfileAuditLogResponse = zod.array(
 );
 
 /**
+ * @summary Filterable activity timeline for a user's public profile
+ */
+export const ListProfileActivityParamsPathParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const listProfileActivityQueryLimitDefault = 30;
+export const listProfileActivityQueryLimitMax = 50;
+
+export const ListProfileActivityQueryParams = zod.object({
+  from: zod.date().optional(),
+  to: zod.date().optional(),
+  types: zod.coerce
+    .string()
+    .optional()
+    .describe("Comma-separated event types (subset of allowedTypes)"),
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listProfileActivityQueryLimitMax)
+    .default(listProfileActivityQueryLimitDefault),
+  cursor: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      'Composite cursor \"<isoTs>|<eventId>\" returned as `nextCursor` from the previous page. Disambiguates same-timestamp ties so events sharing a millisecond at a page boundary are not dropped. A bare ISO timestamp is also accepted for backwards compatibility.',
+    ),
+});
+
+export const ListProfileActivityResponse = zod.object({
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      type: zod.enum([
+        "ticket_assigned",
+        "ticket_closed",
+        "clock_in",
+        "clock_out",
+        "asset_assigned",
+        "asset_returned",
+        "task_completed",
+        "profile_update",
+        "manager_note",
+      ]),
+      ts: zod.string(),
+      entityType: zod.string(),
+      entityId: zod.string().nullish(),
+      summary: zod.string(),
+      meta: zod.record(zod.string(), zod.unknown()),
+    }),
+  ),
+  nextCursor: zod.string().nullish(),
+  allowedTypes: zod.array(
+    zod.enum([
+      "ticket_assigned",
+      "ticket_closed",
+      "clock_in",
+      "clock_out",
+      "asset_assigned",
+      "asset_returned",
+      "task_completed",
+      "profile_update",
+      "manager_note",
+    ]),
+  ),
+});
+
+/**
+ * @summary Performance trend charts for a user's public profile
+ */
+export const GetProfileTrendsParamsPathParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const getProfileTrendsQueryBucketDefault = `month`;
+
+export const GetProfileTrendsQueryParams = zod.object({
+  bucket: zod
+    .enum(["week", "month", "quarter", "year"])
+    .default(getProfileTrendsQueryBucketDefault),
+  from: zod.date().optional(),
+  to: zod.date().optional(),
+});
+
+export const GetProfileTrendsResponse = zod.object({
+  bucket: zod.enum(["week", "month", "quarter", "year"]),
+  from: zod.string(),
+  to: zod.string(),
+  spine: zod.array(zod.string()),
+  metrics: zod.object({
+    ticketsClosed: zod.object({
+      key: zod.string(),
+      stat: zod.string(),
+      visible: zod.boolean(),
+      hiddenInPublic: zod.boolean(),
+      series: zod
+        .array(
+          zod.object({
+            period: zod.string(),
+            value: zod.number().nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+    hoursWorked: zod.object({
+      key: zod.string(),
+      stat: zod.string(),
+      visible: zod.boolean(),
+      hiddenInPublic: zod.boolean(),
+      series: zod
+        .array(
+          zod.object({
+            period: zod.string(),
+            value: zod.number().nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+    avgResolutionHours: zod.object({
+      key: zod.string(),
+      stat: zod.string(),
+      visible: zod.boolean(),
+      hiddenInPublic: zod.boolean(),
+      series: zod
+        .array(
+          zod.object({
+            period: zod.string(),
+            value: zod.number().nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+    tasksCompleted: zod.object({
+      key: zod.string(),
+      stat: zod.string(),
+      visible: zod.boolean(),
+      hiddenInPublic: zod.boolean(),
+      series: zod
+        .array(
+          zod.object({
+            period: zod.string(),
+            value: zod.number().nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+    attendanceConsistency: zod.object({
+      key: zod.string(),
+      stat: zod.string(),
+      visible: zod.boolean(),
+      hiddenInPublic: zod.boolean(),
+      series: zod
+        .array(
+          zod.object({
+            period: zod.string(),
+            value: zod.number().nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+    firstResponseHours: zod.object({
+      key: zod.string(),
+      stat: zod.string(),
+      visible: zod.boolean(),
+      hiddenInPublic: zod.boolean(),
+      series: zod
+        .array(
+          zod.object({
+            period: zod.string(),
+            value: zod.number().nullish(),
+          }),
+        )
+        .nullish(),
+    }),
+  }),
+});
+
+/**
  * @summary Add client note
  */
 export const CreateClientNoteParams = zod.object({

@@ -50,6 +50,7 @@ import type {
   GetCurrentChecklistParams,
   GetDashboardParams,
   GetMyTimesheetParams,
+  GetProfileTrendsParams,
   GetReportAuditParams,
   GetReportClientsParams,
   GetReportPtoParams,
@@ -61,6 +62,7 @@ import type {
   ListActivityParams,
   ListAdminTimesheetsParams,
   ListChecklistHistoryParams,
+  ListProfileActivityParams,
   ListTasksParams,
   ListTicketsParams,
   MyProfileInput,
@@ -72,10 +74,12 @@ import type {
   NotificationPreferencesUpdate,
   PermissionEntry,
   PortalUser,
+  ProfileActivityPage,
   ProfileAuditEntry,
   ProfileSettings,
   ProfileSettingsInput,
   ProfileSettingsResponse,
+  ProfileTrendsResponse,
   PtoRequest,
   PtoRequestInput,
   PtoUpdateInput,
@@ -4307,6 +4311,242 @@ export function useListProfileAuditLog<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getListProfileAuditLogQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Filterable activity timeline for a user's public profile
+ */
+export const getListProfileActivityUrl = (
+  userId: string,
+  params?: ListProfileActivityParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/users/${userId}/profile/activity?${stringifiedParams}`
+    : `/api/users/${userId}/profile/activity`;
+};
+
+export const listProfileActivity = async (
+  userId: string,
+  params?: ListProfileActivityParams,
+  options?: RequestInit,
+): Promise<ProfileActivityPage> => {
+  return customFetch<ProfileActivityPage>(
+    getListProfileActivityUrl(userId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListProfileActivityQueryKey = (
+  userId: string,
+  params?: ListProfileActivityParams,
+) => {
+  return [
+    `/api/users/${userId}/profile/activity`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListProfileActivityQueryOptions = <
+  TData = Awaited<ReturnType<typeof listProfileActivity>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: ListProfileActivityParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listProfileActivity>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListProfileActivityQueryKey(userId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listProfileActivity>>
+  > = ({ signal }) =>
+    listProfileActivity(userId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listProfileActivity>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListProfileActivityQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listProfileActivity>>
+>;
+export type ListProfileActivityQueryError = ErrorType<void>;
+
+/**
+ * @summary Filterable activity timeline for a user's public profile
+ */
+
+export function useListProfileActivity<
+  TData = Awaited<ReturnType<typeof listProfileActivity>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: ListProfileActivityParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listProfileActivity>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListProfileActivityQueryOptions(
+    userId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Performance trend charts for a user's public profile
+ */
+export const getGetProfileTrendsUrl = (
+  userId: string,
+  params?: GetProfileTrendsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/users/${userId}/profile/trends?${stringifiedParams}`
+    : `/api/users/${userId}/profile/trends`;
+};
+
+export const getProfileTrends = async (
+  userId: string,
+  params?: GetProfileTrendsParams,
+  options?: RequestInit,
+): Promise<ProfileTrendsResponse> => {
+  return customFetch<ProfileTrendsResponse>(
+    getGetProfileTrendsUrl(userId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetProfileTrendsQueryKey = (
+  userId: string,
+  params?: GetProfileTrendsParams,
+) => {
+  return [
+    `/api/users/${userId}/profile/trends`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetProfileTrendsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProfileTrends>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: GetProfileTrendsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getProfileTrends>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetProfileTrendsQueryKey(userId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getProfileTrends>>
+  > = ({ signal }) =>
+    getProfileTrends(userId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getProfileTrends>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetProfileTrendsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getProfileTrends>>
+>;
+export type GetProfileTrendsQueryError = ErrorType<void>;
+
+/**
+ * @summary Performance trend charts for a user's public profile
+ */
+
+export function useGetProfileTrends<
+  TData = Awaited<ReturnType<typeof getProfileTrends>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: GetProfileTrendsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getProfileTrends>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetProfileTrendsQueryOptions(userId, params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

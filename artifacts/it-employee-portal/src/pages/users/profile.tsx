@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useRoute, Link } from "wouter";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import {
   useGetSession,
   useGetUserPublicProfile,
@@ -8,6 +8,11 @@ import {
   customFetch,
   type PublicProfile,
   type ProfileAuditEntry,
+  type ProfileActivityPage,
+  type ProfileActivityItem,
+  type ProfileActivityType,
+  type ProfileTrendsResponse,
+  type ProfileTrendMetric,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +25,18 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/user-avatar";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks } from "lucide-react";
+import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks, Activity as ActivityIcon, BarChart3, Filter, ChevronDown } from "lucide-react";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+} from "recharts";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -560,6 +576,520 @@ function AuditCard({ userId }: { userId: string }) {
   );
 }
 
+// --- activity tab ---------------------------------------------------------
+
+const ACTIVITY_TYPE_LABELS: Record<ProfileActivityType, string> = {
+  ticket_assigned: "Ticket assigned",
+  ticket_closed: "Ticket closed",
+  clock_in: "Clock-in",
+  clock_out: "Clock-out",
+  asset_assigned: "Asset assigned",
+  asset_returned: "Asset returned",
+  task_completed: "Task completed",
+  profile_update: "Profile update",
+  manager_note: "Admin note",
+};
+
+const ACTIVITY_TYPE_ORDER: ProfileActivityType[] = [
+  "ticket_assigned",
+  "ticket_closed",
+  "clock_in",
+  "clock_out",
+  "asset_assigned",
+  "asset_returned",
+  "task_completed",
+  "profile_update",
+  "manager_note",
+];
+
+function ActivityIconForType({ type }: { type: ProfileActivityType }) {
+  const cls = "h-4 w-4";
+  switch (type) {
+    case "ticket_assigned":
+    case "ticket_closed":
+      return <TicketIcon className={cls} />;
+    case "clock_in":
+    case "clock_out":
+      return <Clock className={cls} />;
+    case "asset_assigned":
+    case "asset_returned":
+      return <Briefcase className={cls} />;
+    case "task_completed":
+      return <ListChecks className={cls} />;
+    case "profile_update":
+      return <Pencil className={cls} />;
+    case "manager_note":
+      return <Shield className={cls} />;
+  }
+}
+
+function activityHrefFor(item: ProfileActivityItem): string | null {
+  if (!item.entityId) return null;
+  if (item.entityType === "ticket") return `/tickets/${item.entityId}`;
+  if (item.entityType === "asset") return `/assets`;
+  if (item.entityType === "task") return `/tasks`;
+  return null;
+}
+
+function ActivityTab({ userId }: { userId: string }) {
+  const [from, setFrom] = useState<string>("");
+  const [to, setTo] = useState<string>("");
+  const [selectedTypes, setSelectedTypes] = useState<Set<ProfileActivityType>>(new Set());
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
+  // We pass the filter set as a stable string so the queryKey is sortable.
+  const typesParam = useMemo(
+    () => [...selectedTypes].sort().join(","),
+    [selectedTypes],
+  );
+
+  const query = useInfiniteQuery<ProfileActivityPage>({
+    queryKey: ["/api/users", userId, "profile/activity", { from, to, typesParam }],
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const qs = new URLSearchParams();
+      if (from) qs.set("from", new Date(from).toISOString());
+      if (to) qs.set("to", new Date(to + "T23:59:59").toISOString());
+      if (typesParam) qs.set("types", typesParam);
+      qs.set("limit", "30");
+      if (pageParam) qs.set("cursor", String(pageParam));
+      return customFetch<ProfileActivityPage>(
+        `/api/users/${userId}/profile/activity?${qs.toString()}`,
+      );
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: !!userId,
+  });
+
+  const allowedTypes = (query.data?.pages[0]?.allowedTypes ?? []) as ProfileActivityType[];
+  const items = useMemo(
+    () => (query.data?.pages ?? []).flatMap((p) => p.items),
+    [query.data],
+  );
+
+  const toggleType = (t: ProfileActivityType) => {
+    setSelectedTypes((s) => {
+      const next = new Set(s);
+      if (next.has(t)) next.delete(t);
+      else next.add(t);
+      return next;
+    });
+  };
+
+  const clearFilters = () => {
+    setFrom("");
+    setTo("");
+    setSelectedTypes(new Set());
+  };
+
+  const visibleAllowed = ACTIVITY_TYPE_ORDER.filter((t) => allowedTypes.includes(t));
+
+  return (
+    <Card data-testid="activity-tab">
+      <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+        <div>
+          <CardTitle className="text-base flex items-center gap-2">
+            <ActivityIcon className="h-4 w-4" />
+            Activity timeline
+          </CardTitle>
+          <CardDescription>
+            Recent events you can see based on this user's profile visibility.
+          </CardDescription>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setFiltersOpen((v) => !v)}
+          data-testid="toggle-activity-filters"
+        >
+          <Filter className="h-3.5 w-3.5 mr-1" />
+          Filters
+          <ChevronDown className={`h-3.5 w-3.5 ml-1 transition-transform ${filtersOpen ? "rotate-180" : ""}`} />
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {filtersOpen && (
+          <div className="rounded-lg border p-3 space-y-3 bg-muted/30">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs">From</Label>
+                <Input
+                  type="date"
+                  value={from}
+                  onChange={(e) => setFrom(e.target.value)}
+                  data-testid="activity-from"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">To</Label>
+                <Input
+                  type="date"
+                  value={to}
+                  onChange={(e) => setTo(e.target.value)}
+                  data-testid="activity-to"
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Event types {selectedTypes.size === 0 && <span className="text-muted-foreground">(all visible)</span>}</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {visibleAllowed.map((t) => {
+                  const active = selectedTypes.has(t);
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => toggleType(t)}
+                      data-testid={`activity-type-${t}`}
+                      className={`text-xs rounded-full border px-2.5 py-1 transition-colors ${
+                        active
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background hover:bg-muted"
+                      }`}
+                    >
+                      {ACTIVITY_TYPE_LABELS[t]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button variant="ghost" size="sm" onClick={clearFilters} data-testid="activity-clear-filters">
+                Clear
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {query.isLoading ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-6">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading activity…
+          </div>
+        ) : items.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-6 text-center">
+            No activity to show in this range.
+          </p>
+        ) : (
+          <ol className="relative border-l border-border ml-2 space-y-3" data-testid="activity-list">
+            {items.map((item) => {
+              const href = activityHrefFor(item);
+              const ts = new Date(item.ts);
+              const body = (
+                <div className="flex items-start gap-3 -ml-[9px]">
+                  <span className="mt-1 flex h-4 w-4 items-center justify-center rounded-full bg-background border border-border text-muted-foreground">
+                    <ActivityIconForType type={item.type} />
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm">{item.summary}</div>
+                    <div className="text-xs text-muted-foreground mt-0.5">
+                      <Badge variant="outline" className="mr-1.5 text-[10px] py-0 px-1.5 font-normal">
+                        {ACTIVITY_TYPE_LABELS[item.type]}
+                      </Badge>
+                      {ts.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              );
+              return (
+                <li key={item.id} className="pl-4" data-testid={`activity-item-${item.type}`}>
+                  {href ? (
+                    <Link href={href} className="block hover:bg-muted/50 rounded-md py-1.5 -my-1.5 -mx-2 px-2 transition-colors">
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className="py-1.5">{body}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {query.hasNextPage && (
+          <div className="flex justify-center">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => query.fetchNextPage()}
+              disabled={query.isFetchingNextPage}
+              data-testid="activity-load-more"
+            >
+              {query.isFetchingNextPage ? <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" /> : null}
+              Load more
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// --- trends tab -----------------------------------------------------------
+
+type TrendBucket = "week" | "month" | "quarter" | "year";
+
+const BUCKET_LABELS: Record<TrendBucket, string> = {
+  week: "Weekly",
+  month: "Monthly",
+  quarter: "Quarterly",
+  year: "Yearly",
+};
+
+function formatPeriodLabel(iso: string, bucket: TrendBucket): string {
+  const d = new Date(iso);
+  if (bucket === "week") {
+    return `Wk ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  }
+  if (bucket === "month") {
+    return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
+  }
+  if (bucket === "quarter") {
+    const q = Math.floor(d.getUTCMonth() / 3) + 1;
+    return `Q${q} '${String(d.getUTCFullYear()).slice(-2)}`;
+  }
+  return String(d.getUTCFullYear());
+}
+
+const METRIC_DISPLAY: Record<
+  string,
+  {
+    label: string;
+    chart: "line" | "bar";
+    valueFormat: (n: number | null) => string;
+    yAxisFormatter?: (n: number) => string;
+  }
+> = {
+  ticketsClosed: {
+    label: "Tickets closed",
+    chart: "bar",
+    valueFormat: (n) => (n == null ? "—" : String(Math.round(n))),
+  },
+  hoursWorked: {
+    label: "Hours worked",
+    chart: "bar",
+    valueFormat: (n) => (n == null ? "—" : `${n.toFixed(1)}h`),
+  },
+  avgResolutionHours: {
+    label: "Avg resolution time",
+    chart: "line",
+    valueFormat: (n) => (n == null ? "—" : `${n.toFixed(1)}h`),
+  },
+  tasksCompleted: {
+    label: "Tasks completed",
+    chart: "bar",
+    valueFormat: (n) => (n == null ? "—" : String(Math.round(n))),
+  },
+  attendanceConsistency: {
+    label: "Attendance consistency",
+    chart: "line",
+    valueFormat: (n) => (n == null ? "—" : `${n.toFixed(0)}%`),
+    yAxisFormatter: (n) => `${n}%`,
+  },
+  firstResponseHours: {
+    label: "First-response time",
+    chart: "line",
+    valueFormat: (n) => (n == null ? "—" : `${n.toFixed(1)}h`),
+  },
+};
+
+const METRIC_ORDER = [
+  "ticketsClosed",
+  "hoursWorked",
+  "avgResolutionHours",
+  "tasksCompleted",
+  "attendanceConsistency",
+  "firstResponseHours",
+] as const;
+
+function TrendChart({
+  metric,
+  bucket,
+}: {
+  metric: ProfileTrendMetric;
+  bucket: TrendBucket;
+}) {
+  const def = METRIC_DISPLAY[metric.key];
+  if (!def) return null;
+  if (!metric.visible) {
+    return (
+      <Card data-testid={`trend-${metric.key}`}>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm flex items-center gap-2">
+            {def.label}
+            <EyeOff className="h-3 w-3 text-muted-foreground" />
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-xs text-muted-foreground py-8 text-center">
+            Hidden by this user's profile settings.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+  const data = (metric.series ?? []).map((p) => ({
+    period: p.period,
+    label: formatPeriodLabel(p.period, bucket),
+    value: p.value,
+  }));
+  const hasAnyValue = data.some((d) => d.value != null && d.value !== 0);
+  return (
+    <Card data-testid={`trend-${metric.key}`}>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-sm flex items-center gap-2">
+          {def.label}
+          {metric.hiddenInPublic && (
+            <EyeOff className="h-3 w-3 text-muted-foreground" aria-label="Hidden in public view" />
+          )}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {!hasAnyValue ? (
+          <p className="text-xs text-muted-foreground py-8 text-center">No data in this range.</p>
+        ) : (
+          <div className="h-48 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              {def.chart === "line" ? (
+                <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
+                  <YAxis
+                    tick={{ fontSize: 11 }}
+                    width={36}
+                    tickFormatter={def.yAxisFormatter}
+                  />
+                  <RechartsTooltip
+                    formatter={(v: number | string) => def.valueFormat(typeof v === "number" ? v : null)}
+                    labelClassName="text-xs"
+                    contentStyle={{ fontSize: 12 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="value"
+                    stroke="hsl(221, 83%, 53%)"
+                    strokeWidth={2}
+                    dot={{ r: 2 }}
+                    connectNulls
+                  />
+                </LineChart>
+              ) : (
+                <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" className="stroke-border" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} interval="preserveStartEnd" />
+                  <YAxis tick={{ fontSize: 11 }} width={36} />
+                  <RechartsTooltip
+                    formatter={(v: number | string) => def.valueFormat(typeof v === "number" ? v : null)}
+                    labelClassName="text-xs"
+                    contentStyle={{ fontSize: 12 }}
+                  />
+                  <Bar dataKey="value" fill="hsl(221, 83%, 53%)" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              )}
+            </ResponsiveContainer>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TrendsTab({ userId }: { userId: string }) {
+  const [bucket, setBucket] = useState<TrendBucket>("month");
+  const [from, setFrom] = useState<string>("");
+  const [to, setTo] = useState<string>("");
+  const [customOpen, setCustomOpen] = useState(false);
+
+  const query = useQuery<ProfileTrendsResponse>({
+    queryKey: ["/api/users", userId, "profile/trends", { bucket, from, to }],
+    queryFn: async () => {
+      const qs = new URLSearchParams();
+      qs.set("bucket", bucket);
+      if (from) qs.set("from", new Date(from).toISOString());
+      if (to) qs.set("to", new Date(to + "T23:59:59").toISOString());
+      return customFetch<ProfileTrendsResponse>(
+        `/api/users/${userId}/profile/trends?${qs.toString()}`,
+      );
+    },
+    enabled: !!userId,
+  });
+
+  return (
+    <Card data-testid="trends-tab">
+      <CardHeader>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <CardTitle className="text-base flex items-center gap-2">
+              <BarChart3 className="h-4 w-4" />
+              Performance trends
+            </CardTitle>
+            <CardDescription>
+              Aggregated over time. Some metrics may be hidden by visibility settings.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Tabs value={bucket} onValueChange={(v) => setBucket(v as TrendBucket)}>
+              <TabsList className="h-8">
+                {(Object.keys(BUCKET_LABELS) as TrendBucket[]).map((b) => (
+                  <TabsTrigger key={b} value={b} className="h-7 text-xs px-2.5" data-testid={`bucket-${b}`}>
+                    {BUCKET_LABELS[b]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8"
+              onClick={() => setCustomOpen((v) => !v)}
+              data-testid="toggle-trends-custom-range"
+            >
+              Custom range
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {customOpen && (
+          <div className="rounded-lg border p-3 grid sm:grid-cols-3 gap-3 items-end bg-muted/30">
+            <div className="space-y-1">
+              <Label className="text-xs">From</Label>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="trends-from" />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">To</Label>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} data-testid="trends-to" />
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => { setFrom(""); setTo(""); }}
+              data-testid="trends-clear-range"
+            >
+              Reset to defaults
+            </Button>
+          </div>
+        )}
+
+        {query.isLoading ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-8">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading trends…
+          </div>
+        ) : query.data ? (
+          <div className="grid md:grid-cols-2 gap-3">
+            {METRIC_ORDER.map((key) => {
+              const metric = (query.data!.metrics as Record<string, ProfileTrendMetric>)[key];
+              if (!metric) return null;
+              return <TrendChart key={key} metric={metric} bucket={bucket} />;
+            })}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Could not load trends.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function PublicProfilePage() {
   const [, params] = useRoute("/users/:userId");
   const userId = params?.userId ?? "";
@@ -663,35 +1193,59 @@ export default function PublicProfilePage() {
 
       <ProfileHeader profile={profile} isOnline={isOnline} />
 
-      <div className="grid md:grid-cols-3 gap-4">
-        <div className="md:col-span-2 space-y-4">
-          <AboutCard profile={profile} />
-          <StatsCard profile={profile} />
-          {mode === "internal" && profile.adminNotes !== undefined && profile.adminNotes !== "" && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Shield className="h-4 w-4" /> Private admin notes
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm whitespace-pre-wrap">{profile.adminNotes}</CardContent>
-            </Card>
-          )}
-          {mode === "internal" && canSeeInternal && (
-            <InternalWorkloadCard profile={profile} />
-          )}
-          {mode === "internal" && canSeeInternal && <AuditCard userId={userId} />}
-        </div>
-        <div className="space-y-4">
-          <ContactCard profile={profile} />
-          {isSelf && (
-            <>
-              <Separator />
-              <FieldVisibilityCard profile={profile} canEdit={true} onSaved={refresh} />
-            </>
-          )}
-        </div>
-      </div>
+      <Tabs defaultValue="overview" className="w-full">
+        <TabsList className="grid grid-cols-3 max-w-md">
+          <TabsTrigger value="overview" data-testid="section-tab-overview">Overview</TabsTrigger>
+          <TabsTrigger value="activity" data-testid="section-tab-activity">
+            <ActivityIcon className="h-3.5 w-3.5 mr-1.5" />
+            Activity
+          </TabsTrigger>
+          <TabsTrigger value="trends" data-testid="section-tab-trends">
+            <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
+            Trends
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview" className="mt-4">
+          <div className="grid md:grid-cols-3 gap-4">
+            <div className="md:col-span-2 space-y-4">
+              <AboutCard profile={profile} />
+              <StatsCard profile={profile} />
+              {mode === "internal" && profile.adminNotes !== undefined && profile.adminNotes !== "" && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Shield className="h-4 w-4" /> Private admin notes
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="text-sm whitespace-pre-wrap">{profile.adminNotes}</CardContent>
+                </Card>
+              )}
+              {mode === "internal" && canSeeInternal && (
+                <InternalWorkloadCard profile={profile} />
+              )}
+              {mode === "internal" && canSeeInternal && <AuditCard userId={userId} />}
+            </div>
+            <div className="space-y-4">
+              <ContactCard profile={profile} />
+              {isSelf && (
+                <>
+                  <Separator />
+                  <FieldVisibilityCard profile={profile} canEdit={true} onSaved={refresh} />
+                </>
+              )}
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="activity" className="mt-4">
+          <ActivityTab userId={userId} />
+        </TabsContent>
+
+        <TabsContent value="trends" className="mt-4">
+          <TrendsTab userId={userId} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

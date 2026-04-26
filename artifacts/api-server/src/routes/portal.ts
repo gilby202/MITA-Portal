@@ -3811,6 +3811,679 @@ router.get("/users/:userId/profile/audit", async (req: AuthedRequest, res) => {
   res.json(r.rows.map((row) => ({ ...row, createdAt: iso(row.createdAt) })));
 });
 
+// --- profile activity timeline & trends -----------------------------------
+
+const ACTIVITY_TYPES = [
+  "ticket_assigned",
+  "ticket_closed",
+  "clock_in",
+  "clock_out",
+  "asset_assigned",
+  "asset_returned",
+  "task_completed",
+  "profile_update",
+  "manager_note",
+] as const;
+type ActivityType = typeof ACTIVITY_TYPES[number];
+
+// Map each activity event type to the visibility gate it inherits from. Most
+// inherit from one or more profile stat-visibility flags so that a hidden
+// stat (per the profile-foundation settings) also hides the corresponding
+// timeline events for non-privileged viewers.
+const ACTIVITY_TYPE_GATES: Record<
+  ActivityType,
+  { stats?: StatKey[]; alwaysVisible?: boolean; adminOnly?: boolean }
+> = {
+  ticket_assigned: { stats: ["activeTickets", "ticketsClosed", "completedTickets"] },
+  ticket_closed: { stats: ["ticketsClosed", "completedTickets", "avgResolutionTime"] },
+  clock_in: { stats: ["totalTimeWorked"] },
+  clock_out: { stats: ["totalTimeWorked"] },
+  asset_assigned: { stats: ["totalAssignedAssets"] },
+  asset_returned: { stats: ["totalAssignedAssets"] },
+  task_completed: { stats: ["completedTickets"] },
+  profile_update: { alwaysVisible: true },
+  manager_note: { adminOnly: true },
+};
+
+function buildProfileVisibilityCtx(opts: {
+  viewer: PortalUser;
+  targetUserId: string;
+  settings: ProfileSettings;
+  rolePerms: Record<string, RoleProfilePerms>;
+}) {
+  const isSelf = opts.viewer.id === opts.targetUserId;
+  const isAdminViewer =
+    opts.viewer.role === "super_admin" ||
+    opts.viewer.role === "admin" ||
+    opts.viewer.role === "manager";
+  const canSeeHidden =
+    isAdminViewer || opts.rolePerms[opts.viewer.role]?.canViewHiddenStats === true;
+  const canSeeStat = (k: StatKey) =>
+    isSelf || canSeeHidden || opts.settings.statVisibility[k] !== false;
+  const allowedActivityTypes = new Set<ActivityType>();
+  for (const t of ACTIVITY_TYPES) {
+    const gate = ACTIVITY_TYPE_GATES[t];
+    if (gate.adminOnly) {
+      if (isAdminViewer) allowedActivityTypes.add(t);
+    } else if (gate.alwaysVisible) {
+      allowedActivityTypes.add(t);
+    } else if (gate.stats) {
+      if (gate.stats.some((s) => canSeeStat(s))) allowedActivityTypes.add(t);
+    }
+  }
+  return { isSelf, isAdminViewer, canSeeHidden, canSeeStat, allowedActivityTypes };
+}
+
+type ActivityEvent = {
+  id: string;
+  type: ActivityType;
+  ts: Date;
+  entityType: string;
+  entityId: string | null;
+  summary: string;
+  meta: Record<string, unknown>;
+};
+
+async function loadActivityEvents(opts: {
+  userId: string;
+  from: Date;
+  to: Date;
+  cursor: { ts: Date; id: string } | null;
+  types: Set<ActivityType>;
+  perSourceLimit: number;
+}): Promise<ActivityEvent[]> {
+  const { userId, from, to, cursor, types, perSourceLimit } = opts;
+  // Inclusive on the cursor timestamp so we can pick up same-timestamp ties;
+  // the route applies the precise (ts,id) keyset filter after the merge.
+  const cursorTs = cursor?.ts ?? null;
+  const out: ActivityEvent[] = [];
+
+  const tasks: Promise<void>[] = [];
+
+  // helper to push a query result safely without exploding parameter math
+  const fire = async (
+    sql: string,
+    params: unknown[],
+    map: (row: any) => ActivityEvent | null,
+  ) => {
+    const r = await pool.query(sql, params);
+    for (const row of r.rows) {
+      const ev = map(row);
+      if (ev) out.push(ev);
+    }
+  };
+
+  if (types.has("ticket_assigned")) {
+    let sql = `select id, title, status, priority, created_at as ts
+               from tickets
+               where assigned_to_id = $1 and created_at >= $2 and created_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and created_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by created_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `tassign:${row.id}`,
+      type: "ticket_assigned",
+      ts: new Date(row.ts),
+      entityType: "ticket",
+      entityId: row.id,
+      summary: `Assigned to ticket "${row.title}"`,
+      meta: { ticketId: row.id, title: row.title, status: row.status, priority: row.priority },
+    })));
+  }
+
+  if (types.has("ticket_closed")) {
+    let sql = `select id, title, status, resolved_at as ts
+               from tickets
+               where assigned_to_id = $1 and resolved_at is not null
+                 and resolved_at >= $2 and resolved_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and resolved_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by resolved_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `tclose:${row.id}`,
+      type: "ticket_closed",
+      ts: new Date(row.ts),
+      entityType: "ticket",
+      entityId: row.id,
+      summary: `Closed ticket "${row.title}"`,
+      meta: { ticketId: row.id, title: row.title, status: row.status },
+    })));
+  }
+
+  if (types.has("clock_in")) {
+    let sql = `select id, clock_in_at as ts, entry_type, note
+               from time_entries
+               where user_id = $1 and clock_in_at >= $2 and clock_in_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and clock_in_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by clock_in_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `cin:${row.id}`,
+      type: "clock_in",
+      ts: new Date(row.ts),
+      entityType: "time_entry",
+      entityId: row.id,
+      summary: row.entry_type === "auto" ? "Clocked in (auto)" : "Clocked in",
+      meta: { entryId: row.id, entryType: row.entry_type ?? "normal", note: row.note ?? "" },
+    })));
+  }
+
+  if (types.has("clock_out")) {
+    let sql = `select id, clock_out_at as ts, clock_in_at, auto_clock_out_reason
+               from time_entries
+               where user_id = $1 and clock_out_at is not null
+                 and clock_out_at >= $2 and clock_out_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and clock_out_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by clock_out_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => {
+      const inAt = new Date(row.clock_in_at);
+      const outAt = new Date(row.ts);
+      const minutes = Math.max(0, Math.round((outAt.getTime() - inAt.getTime()) / 60_000));
+      return {
+        id: `cout:${row.id}`,
+        type: "clock_out",
+        ts: outAt,
+        entityType: "time_entry",
+        entityId: row.id,
+        summary: row.auto_clock_out_reason
+          ? `Clocked out (${row.auto_clock_out_reason})`
+          : `Clocked out after ${Math.floor(minutes / 60)}h ${minutes % 60}m`,
+        meta: { entryId: row.id, durationMinutes: minutes, autoReason: row.auto_clock_out_reason ?? null },
+      };
+    }));
+  }
+
+  if (types.has("asset_assigned")) {
+    let sql = `select h.id, h.asset_id, a.asset_tag, h.changed_at as ts
+               from asset_assignment_history h
+               join assets a on a.id = h.asset_id
+               where h.new_user_id = $1 and h.changed_at >= $2 and h.changed_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and h.changed_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by h.changed_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `aassign:${row.id}`,
+      type: "asset_assigned",
+      ts: new Date(row.ts),
+      entityType: "asset",
+      entityId: row.asset_id,
+      summary: `Assigned asset ${row.asset_tag}`,
+      meta: { assetId: row.asset_id, assetTag: row.asset_tag },
+    })));
+  }
+
+  if (types.has("asset_returned")) {
+    // A return is recorded as a history row where the user used to hold the
+    // asset (prev_user_id) but no longer does (new_user_id is null or someone
+    // else). We only count the rows where prev was the target user.
+    let sql = `select h.id, h.asset_id, a.asset_tag, h.changed_at as ts
+               from asset_assignment_history h
+               join assets a on a.id = h.asset_id
+               where h.prev_user_id = $1 and (h.new_user_id is null or h.new_user_id <> $1)
+                 and h.changed_at >= $2 and h.changed_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and h.changed_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by h.changed_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `areturn:${row.id}`,
+      type: "asset_returned",
+      ts: new Date(row.ts),
+      entityType: "asset",
+      entityId: row.asset_id,
+      summary: `Returned asset ${row.asset_tag}`,
+      meta: { assetId: row.asset_id, assetTag: row.asset_tag },
+    })));
+  }
+
+  if (types.has("task_completed")) {
+    let sql = `select t.id, t.title, t.priority, t.recurring, t.updated_at as ts
+               from tasks t
+               where t.assigned_to_id = $1 and t.status = 'Completed'
+                 and t.updated_at >= $2 and t.updated_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and t.updated_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by t.updated_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `tdone:${row.id}`,
+      type: "task_completed",
+      ts: new Date(row.ts),
+      entityType: "task",
+      entityId: row.id,
+      summary: `Completed ${row.recurring ? "recurring " : ""}task "${row.title}"`,
+      meta: { taskId: row.id, title: row.title, priority: row.priority, recurring: !!row.recurring },
+    })));
+  }
+
+  if (types.has("profile_update")) {
+    let sql = `select pal.id, pal.summary, pal.field, pal.scope, pal.created_at as ts,
+                      pal.actor_id, pu.name as actor_name
+               from profile_audit_log pal
+               left join portal_users pu on pu.id = pal.actor_id
+               where pal.target_user_id = $1
+                 and pal.scope in ('field_edit', 'visibility')
+                 and pal.created_at >= $2 and pal.created_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and pal.created_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by pal.created_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `pupd:${row.id}`,
+      type: "profile_update",
+      ts: new Date(row.ts),
+      entityType: "profile",
+      entityId: userId,
+      summary: row.summary || `Updated ${row.field}`,
+      meta: { field: row.field, scope: row.scope, actorId: row.actor_id, actorName: row.actor_name ?? null },
+    })));
+  }
+
+  if (types.has("manager_note")) {
+    let sql = `select pal.id, pal.summary, pal.created_at as ts,
+                      pal.actor_id, pu.name as actor_name
+               from profile_audit_log pal
+               left join portal_users pu on pu.id = pal.actor_id
+               where pal.target_user_id = $1
+                 and pal.scope = 'user_override'
+                 and pal.field = 'adminNotes'
+                 and pal.created_at >= $2 and pal.created_at <= $3`;
+    const params: unknown[] = [userId, from, to];
+    if (cursorTs) {
+      params.push(cursorTs);
+      sql += ` and pal.created_at <= $${params.length}`;
+    }
+    params.push(perSourceLimit);
+    sql += ` order by pal.created_at desc limit $${params.length}`;
+    tasks.push(fire(sql, params, (row) => ({
+      id: `mnote:${row.id}`,
+      type: "manager_note",
+      ts: new Date(row.ts),
+      entityType: "profile",
+      entityId: userId,
+      summary: row.summary || `${row.actor_name ?? "Admin"} updated admin notes`,
+      meta: { actorId: row.actor_id, actorName: row.actor_name ?? null },
+    })));
+  }
+
+  await Promise.all(tasks);
+  return out;
+}
+
+router.get("/users/:userId/profile/activity", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const userId = String(req.params.userId);
+  const [row, settings, rolePerms, override] = await Promise.all([
+    loadProfileUser(userId),
+    getProfileSettings(),
+    getRoleProfilePerms(),
+    getUserProfileOverride(userId),
+  ]);
+  if (!row) { res.status(404).json({ message: "User not found" }); return; }
+  const visibility = isProfileVisibleToViewer({
+    viewerId: viewer.id, viewerRole: viewer.role, targetUserId: userId,
+    globalEnabled: settings.enabled, override,
+  });
+  if (!visibility.visible) {
+    res.status(403).json({ message: "Profile is not publicly visible", reason: visibility.reason });
+    return;
+  }
+  const ctx = buildProfileVisibilityCtx({ viewer, targetUserId: userId, settings, rolePerms });
+
+  const requestedTypesRaw = String(req.query.types ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const requestedSet: Set<ActivityType> = requestedTypesRaw.length > 0
+    ? new Set(requestedTypesRaw.filter((t): t is ActivityType => (ACTIVITY_TYPES as readonly string[]).includes(t)))
+    : new Set(ctx.allowedActivityTypes);
+  // Server-side intersection so a viewer can never widen beyond what they're
+  // permitted to see, even by passing additional `types` in the query string.
+  const finalTypes = new Set([...requestedSet].filter((t) => ctx.allowedActivityTypes.has(t)));
+
+  const fromMs = req.query.from ? new Date(String(req.query.from)).getTime() : NaN;
+  const toMs = req.query.to ? new Date(String(req.query.to)).getTime() : NaN;
+  const from = new Date(isNaN(fromMs) ? 0 : fromMs);
+  const to = new Date(isNaN(toMs) ? Date.now() : toMs);
+  // Composite cursor "<isoTs>|<eventId>" disambiguates same-timestamp ties so
+  // events sharing a millisecond at a page boundary are not silently dropped.
+  // Backwards-compatible: a bare ISO timestamp (no `|`) still works.
+  let cursor: { ts: Date; id: string } | null = null;
+  if (req.query.cursor) {
+    const raw = String(req.query.cursor);
+    const [isoPart, idPart] = raw.includes("|") ? raw.split("|", 2) : [raw, ""];
+    const d = new Date(isoPart);
+    if (!isNaN(d.getTime())) cursor = { ts: d, id: idPart };
+  }
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit ?? 30)));
+
+  const events = await loadActivityEvents({
+    userId,
+    from,
+    to,
+    cursor,
+    types: finalTypes,
+    perSourceLimit: 200,
+  });
+  // Stable order: ts desc, then id desc as a deterministic tie-breaker.
+  events.sort((a, b) => {
+    const dt = b.ts.getTime() - a.ts.getTime();
+    return dt !== 0 ? dt : b.id.localeCompare(a.id);
+  });
+  // Apply the precise keyset filter for the composite cursor: keep events
+  // strictly older than the cursor, plus same-timestamp events whose id
+  // sorts before the cursor id under the same desc order.
+  const filtered = cursor
+    ? events.filter((e) => {
+        const dt = e.ts.getTime() - cursor!.ts.getTime();
+        if (dt < 0) return true;
+        if (dt > 0) return false;
+        return cursor!.id ? e.id.localeCompare(cursor!.id) < 0 : false;
+      })
+    : events;
+  const sliced = filtered.slice(0, limit);
+  const last = sliced[sliced.length - 1];
+  const nextCursor =
+    sliced.length === limit && filtered.length > limit && last
+      ? `${last.ts.toISOString()}|${last.id}`
+      : null;
+
+  res.json({
+    items: sliced.map((e) => ({
+      id: e.id,
+      type: e.type,
+      ts: e.ts.toISOString(),
+      entityType: e.entityType,
+      entityId: e.entityId,
+      summary: e.summary,
+      meta: e.meta,
+    })),
+    nextCursor,
+    allowedTypes: [...ctx.allowedActivityTypes],
+  });
+});
+
+// ---- trends -------------------------------------------------------------
+
+type TrendBucket = "week" | "month" | "quarter" | "year";
+
+const BUCKET_INTERVALS: Record<TrendBucket, { sql: string; defaultPeriods: number }> = {
+  week: { sql: "week", defaultPeriods: 12 },
+  month: { sql: "month", defaultPeriods: 12 },
+  quarter: { sql: "quarter", defaultPeriods: 8 },
+  year: { sql: "year", defaultPeriods: 5 },
+};
+
+function truncateToBucket(date: Date, bucket: TrendBucket): Date {
+  const d = new Date(date);
+  d.setUTCHours(0, 0, 0, 0);
+  if (bucket === "week") {
+    // ISO week: shift to Monday
+    const day = d.getUTCDay(); // 0=Sun..6=Sat
+    const offset = (day + 6) % 7; // Mon=0
+    d.setUTCDate(d.getUTCDate() - offset);
+    return d;
+  }
+  if (bucket === "month") {
+    d.setUTCDate(1);
+    return d;
+  }
+  if (bucket === "quarter") {
+    const q = Math.floor(d.getUTCMonth() / 3) * 3;
+    d.setUTCMonth(q, 1);
+    return d;
+  }
+  // year
+  d.setUTCMonth(0, 1);
+  return d;
+}
+
+function addBucket(date: Date, bucket: TrendBucket): Date {
+  const d = new Date(date);
+  if (bucket === "week") d.setUTCDate(d.getUTCDate() + 7);
+  else if (bucket === "month") d.setUTCMonth(d.getUTCMonth() + 1);
+  else if (bucket === "quarter") d.setUTCMonth(d.getUTCMonth() + 3);
+  else d.setUTCFullYear(d.getUTCFullYear() + 1);
+  return d;
+}
+
+function bucketSpine(from: Date, to: Date, bucket: TrendBucket): string[] {
+  const out: string[] = [];
+  let cur = truncateToBucket(from, bucket);
+  const end = truncateToBucket(to, bucket);
+  // hard cap to keep series sizes bounded even with goofy custom ranges
+  for (let i = 0; i < 200 && cur.getTime() <= end.getTime(); i++) {
+    out.push(cur.toISOString());
+    cur = addBucket(cur, bucket);
+  }
+  return out;
+}
+
+function defaultRangeForBucket(bucket: TrendBucket): { from: Date; to: Date } {
+  const to = new Date();
+  const from = new Date(to);
+  // Subtract (periods - 1) so the inclusive [from..to] spine emits exactly
+  // `defaultPeriods` buckets after truncation (e.g. 12 months, not 13).
+  const periods = BUCKET_INTERVALS[bucket].defaultPeriods - 1;
+  if (bucket === "week") from.setUTCDate(from.getUTCDate() - periods * 7);
+  else if (bucket === "month") from.setUTCMonth(from.getUTCMonth() - periods);
+  else if (bucket === "quarter") from.setUTCMonth(from.getUTCMonth() - periods * 3);
+  else from.setUTCFullYear(from.getUTCFullYear() - periods);
+  return { from, to };
+}
+
+type TrendPoint = { period: string; value: number | null };
+
+function fillSpine(spine: string[], rows: { period: Date | string; value: number | string | null }[], opts: { defaultZero: boolean }): TrendPoint[] {
+  const map = new Map<string, number | null>();
+  for (const r of rows) {
+    const key = new Date(r.period).toISOString();
+    const v = r.value == null ? null : Number(r.value);
+    map.set(key, v);
+  }
+  return spine.map((p) => {
+    if (map.has(p)) return { period: p, value: map.get(p)! };
+    return { period: p, value: opts.defaultZero ? 0 : null };
+  });
+}
+
+router.get("/users/:userId/profile/trends", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const userId = String(req.params.userId);
+  const [row, settings, rolePerms, override] = await Promise.all([
+    loadProfileUser(userId),
+    getProfileSettings(),
+    getRoleProfilePerms(),
+    getUserProfileOverride(userId),
+  ]);
+  if (!row) { res.status(404).json({ message: "User not found" }); return; }
+  const visibility = isProfileVisibleToViewer({
+    viewerId: viewer.id, viewerRole: viewer.role, targetUserId: userId,
+    globalEnabled: settings.enabled, override,
+  });
+  if (!visibility.visible) {
+    res.status(403).json({ message: "Profile is not publicly visible", reason: visibility.reason });
+    return;
+  }
+  const ctx = buildProfileVisibilityCtx({ viewer, targetUserId: userId, settings, rolePerms });
+
+  const bucketRaw = String(req.query.bucket ?? "month");
+  const bucket: TrendBucket = (["week", "month", "quarter", "year"] as TrendBucket[]).includes(bucketRaw as TrendBucket)
+    ? (bucketRaw as TrendBucket)
+    : "month";
+
+  const fromQ = req.query.from ? new Date(String(req.query.from)) : null;
+  const toQ = req.query.to ? new Date(String(req.query.to)) : null;
+  let from: Date, to: Date;
+  if (fromQ && toQ && !isNaN(fromQ.getTime()) && !isNaN(toQ.getTime()) && fromQ <= toQ) {
+    from = fromQ; to = toQ;
+  } else {
+    const def = defaultRangeForBucket(bucket);
+    from = def.from; to = def.to;
+  }
+  const spine = bucketSpine(from, to, bucket);
+  const truncSql = BUCKET_INTERVALS[bucket].sql;
+
+  // Pull each metric in parallel. We don't gate the query itself by viewer
+  // permission — we always compute the data, then strip it from the response
+  // for viewers who aren't permitted to see the corresponding stat. This
+  // keeps the SQL simple and the visibility logic in one place.
+  const sched = await pool.query<{ days_of_week: number[] | null }>(
+    "select days_of_week from user_schedules where user_id = $1",
+    [userId],
+  );
+  const daysOfWeek = sched.rows[0]?.days_of_week ?? [1, 2, 3, 4, 5];
+
+  const [
+    ticketsClosedRows,
+    hoursWorkedRows,
+    avgResolutionRows,
+    tasksCompletedRows,
+    attendanceRows,
+    firstResponseRows,
+  ] = await Promise.all([
+    pool.query<{ period: Date; value: string }>(
+      `select date_trunc('${truncSql}', resolved_at) as period, count(*)::int as value
+       from tickets
+       where assigned_to_id = $1 and resolved_at is not null
+         and resolved_at >= $2 and resolved_at <= $3
+       group by 1`,
+      [userId, from, to],
+    ),
+    pool.query<{ period: Date; value: string }>(
+      `select date_trunc('${truncSql}', clock_in_at) as period,
+              round(sum(extract(epoch from (coalesce(clock_out_at, clock_in_at) - clock_in_at)) / 3600.0)::numeric, 2) as value
+       from time_entries
+       where user_id = $1 and clock_in_at >= $2 and clock_in_at <= $3
+       group by 1`,
+      [userId, from, to],
+    ),
+    pool.query<{ period: Date; value: string }>(
+      `select date_trunc('${truncSql}', resolved_at) as period,
+              round(avg(extract(epoch from (resolved_at - created_at)) / 3600.0)::numeric, 2) as value
+       from tickets
+       where assigned_to_id = $1 and resolved_at is not null
+         and resolved_at >= $2 and resolved_at <= $3
+       group by 1`,
+      [userId, from, to],
+    ),
+    pool.query<{ period: Date; value: string }>(
+      `select date_trunc('${truncSql}', updated_at) as period, count(*)::int as value
+       from tasks
+       where assigned_to_id = $1 and status = 'Completed'
+         and updated_at >= $2 and updated_at <= $3
+       group by 1`,
+      [userId, from, to],
+    ),
+    // attendance_consistency: actual distinct work-days clocked in / scheduled
+    // work-days in the bucket, expressed as percent (0-100). Capped at 100 so
+    // weekend overtime doesn't push someone over.
+    pool.query<{ period: Date; value: string }>(
+      `with days as (
+         select generate_series($2::date, $3::date, '1 day'::interval) as day
+       ),
+       expected as (
+         select date_trunc('${truncSql}', day) as period, count(*)::int as expected_days
+         from days
+         where extract(dow from day)::int = any($4::int[])
+         group by 1
+       ),
+       actual as (
+         select date_trunc('${truncSql}', clock_in_at) as period,
+                count(distinct (clock_in_at at time zone 'UTC')::date)::int as actual_days
+         from time_entries
+         where user_id = $1 and clock_in_at >= $2 and clock_in_at <= $3
+         group by 1
+       )
+       select e.period,
+              least(100, round(coalesce(a.actual_days, 0)::numeric / nullif(e.expected_days, 0) * 100, 1)) as value
+       from expected e left join actual a on a.period = e.period`,
+      [userId, from, to, daysOfWeek],
+    ),
+    pool.query<{ period: Date; value: string }>(
+      `select date_trunc('${truncSql}', t.created_at) as period,
+              round(avg(extract(epoch from (fc.first_at - t.created_at)) / 3600.0)::numeric, 2) as value
+       from tickets t
+       join lateral (
+         select min(created_at) as first_at
+         from ticket_comments
+         where ticket_id = t.id and author_id = $1 and created_at >= t.created_at
+       ) fc on fc.first_at is not null
+       where t.assigned_to_id = $1 and t.created_at >= $2 and t.created_at <= $3
+       group by 1`,
+      [userId, from, to],
+    ),
+  ]);
+
+  // Per-metric -> stat key mapping for visibility filtering.
+  const metricStat: Record<string, StatKey> = {
+    ticketsClosed: "ticketsClosed",
+    hoursWorked: "totalTimeWorked",
+    avgResolutionHours: "avgResolutionTime",
+    tasksCompleted: "completedTickets",
+    attendanceConsistency: "totalTimeWorked",
+    firstResponseHours: "avgResolutionTime",
+  };
+
+  function metric(key: string, rows: { period: Date | string; value: string | number | null }[], defaultZero: boolean) {
+    const stat = metricStat[key];
+    const visible = ctx.canSeeStat(stat);
+    const hiddenInPublic = settings.statVisibility[stat] === false;
+    return {
+      key,
+      stat,
+      visible,
+      hiddenInPublic,
+      series: visible ? fillSpine(spine, rows, { defaultZero }) : null,
+    };
+  }
+
+  res.json({
+    bucket,
+    from: from.toISOString(),
+    to: to.toISOString(),
+    spine,
+    metrics: {
+      ticketsClosed: metric("ticketsClosed", ticketsClosedRows.rows, true),
+      hoursWorked: metric("hoursWorked", hoursWorkedRows.rows, true),
+      avgResolutionHours: metric("avgResolutionHours", avgResolutionRows.rows, false),
+      tasksCompleted: metric("tasksCompleted", tasksCompletedRows.rows, true),
+      attendanceConsistency: metric("attendanceConsistency", attendanceRows.rows, false),
+      firstResponseHours: metric("firstResponseHours", firstResponseRows.rows, false),
+    },
+  });
+});
+
 // ============================================================
 // end public profile system
 // ============================================================

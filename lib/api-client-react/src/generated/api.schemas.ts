@@ -787,6 +787,79 @@ export interface ProfileAuditEntry {
   createdAt: string;
 }
 
+export type ProfileActivityType =
+  (typeof ProfileActivityType)[keyof typeof ProfileActivityType];
+
+export const ProfileActivityType = {
+  ticket_assigned: "ticket_assigned",
+  ticket_closed: "ticket_closed",
+  clock_in: "clock_in",
+  clock_out: "clock_out",
+  asset_assigned: "asset_assigned",
+  asset_returned: "asset_returned",
+  task_completed: "task_completed",
+  profile_update: "profile_update",
+  manager_note: "manager_note",
+} as const;
+
+export type ProfileActivityItemMeta = { [key: string]: unknown };
+
+export interface ProfileActivityItem {
+  id: string;
+  type: ProfileActivityType;
+  ts: string;
+  entityType: string;
+  entityId?: string | null;
+  summary: string;
+  meta: ProfileActivityItemMeta;
+}
+
+export interface ProfileActivityPage {
+  items: ProfileActivityItem[];
+  nextCursor?: string | null;
+  allowedTypes: ProfileActivityType[];
+}
+
+export interface ProfileTrendPoint {
+  period: string;
+  value?: number | null;
+}
+
+export interface ProfileTrendMetric {
+  key: string;
+  stat: string;
+  visible: boolean;
+  hiddenInPublic: boolean;
+  series?: ProfileTrendPoint[] | null;
+}
+
+export type ProfileTrendsResponseBucket =
+  (typeof ProfileTrendsResponseBucket)[keyof typeof ProfileTrendsResponseBucket];
+
+export const ProfileTrendsResponseBucket = {
+  week: "week",
+  month: "month",
+  quarter: "quarter",
+  year: "year",
+} as const;
+
+export type ProfileTrendsResponseMetrics = {
+  ticketsClosed: ProfileTrendMetric;
+  hoursWorked: ProfileTrendMetric;
+  avgResolutionHours: ProfileTrendMetric;
+  tasksCompleted: ProfileTrendMetric;
+  attendanceConsistency: ProfileTrendMetric;
+  firstResponseHours: ProfileTrendMetric;
+};
+
+export interface ProfileTrendsResponse {
+  bucket: ProfileTrendsResponseBucket;
+  from: string;
+  to: string;
+  spine: string[];
+  metrics: ProfileTrendsResponseMetrics;
+}
+
 export interface ClientNoteInput {
   body: string;
   visibility: NoteVisibility;
@@ -1462,6 +1535,40 @@ export const ListTicketsView = {
 } as const;
 
 export type UpdateMyProfile200 = { [key: string]: unknown };
+
+export type ListProfileActivityParams = {
+  from?: string;
+  to?: string;
+  /**
+   * Comma-separated event types (subset of allowedTypes)
+   */
+  types?: string;
+  /**
+   * @minimum 1
+   * @maximum 50
+   */
+  limit?: number;
+  /**
+   * Composite cursor "<isoTs>|<eventId>" returned as `nextCursor` from the previous page. Disambiguates same-timestamp ties so events sharing a millisecond at a page boundary are not dropped. A bare ISO timestamp is also accepted for backwards compatibility.
+   */
+  cursor?: string;
+};
+
+export type GetProfileTrendsParams = {
+  bucket?: GetProfileTrendsBucket;
+  from?: string;
+  to?: string;
+};
+
+export type GetProfileTrendsBucket =
+  (typeof GetProfileTrendsBucket)[keyof typeof GetProfileTrendsBucket];
+
+export const GetProfileTrendsBucket = {
+  week: "week",
+  month: "month",
+  quarter: "quarter",
+  year: "year",
+} as const;
 
 export type ListTasksParams = {
   view?: ListTasksView;
