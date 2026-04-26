@@ -671,6 +671,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/RoleProfilePermissions"
   /admin/profile-overrides/{userId}:
+    get:
+      operationId: getUserProfileOverride
+      tags: [portal]
+      summary: Read the per-user profile override (returns defaults if none set)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Override record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileOverride"
     patch:
       operationId: updateUserProfileOverride
       tags: [portal]

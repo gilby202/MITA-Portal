@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { UserLink } from "@/components/user-link";
 import {
   useListAdminTimesheets,
   useListUsers,
@@ -426,7 +427,9 @@ export function AdminTimesheetsCard() {
                   className="border rounded-md p-3 bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900"
                   data-testid={`live-clocked-in-${e.userId}`}
                 >
-                  <div className="font-medium text-sm">{e.userName}</div>
+                  <div className="font-medium text-sm">
+                    <UserLink userId={e.userId} name={e.userName} showAvatar avatarSize="xs" />
+                  </div>
                   <div className="text-xs text-muted-foreground mt-0.5">
                     Since {fmtTime(e.clockInAt)} ·{" "}
                     <span className="text-emerald-700 dark:text-emerald-400 font-medium">
@@ -804,7 +807,9 @@ function EntryRow({
       )}
       data-testid={`row-admin-entry-${entry.id}`}
     >
-      <div className="font-medium truncate">{entry.userName}</div>
+      <div className="font-medium truncate">
+        <UserLink userId={entry.userId} name={entry.userName} showAvatar avatarSize="xs" />
+      </div>
       <div className="font-mono text-xs text-muted-foreground mt-1 md:mt-0">
         {fmtTime(entry.clockInAt)} →{" "}
         {entry.clockOutAt ? (

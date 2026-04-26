@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { UserLink } from "@/components/user-link";
 import {
   useListAssets,
   useCreateAsset,
@@ -937,8 +938,10 @@ export default function Assets() {
                         <Badge className={`border ${STATUS_COLORS[a.status] ?? ""}`}>{a.status}</Badge>
                       </td>
                       <td className="px-4 py-2.5">
-                        {a.assignedUserName ? (
-                          <span>{a.assignedUserName}</span>
+                        {a.assignedUserName && a.assignedUserId ? (
+                          <span onClick={(e) => e.stopPropagation()}>
+                            <UserLink userId={a.assignedUserId} name={a.assignedUserName} showAvatar avatarSize="xs" />
+                          </span>
                         ) : a.assignedClientName ? (
                           <span className="text-muted-foreground">{a.assignedClientName}</span>
                         ) : (
@@ -990,9 +993,13 @@ export default function Assets() {
                     <div className="text-xs text-muted-foreground space-y-0.5">
                       <div>
                         Assigned to:{" "}
-                        <span className="text-foreground">
-                          {a.assignedUserName ?? a.assignedClientName ?? "—"}
-                        </span>
+                        {a.assignedUserName && a.assignedUserId ? (
+                          <span className="text-foreground" onClick={(e) => e.stopPropagation()}>
+                            <UserLink userId={a.assignedUserId} name={a.assignedUserName} />
+                          </span>
+                        ) : (
+                          <span className="text-foreground">{a.assignedClientName ?? "—"}</span>
+                        )}
                       </div>
                       <div>Location: <span className="text-foreground">{a.location || "—"}</span></div>
                       <div className={warranty.className}>{warranty.label}</div>

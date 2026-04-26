@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChevronDown } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
+import { UserLink } from "@/components/user-link";
 import { MentionText } from "@/components/mention-text";
 import { formatDistanceToNow, format, isToday, isYesterday, startOfDay, subDays } from "date-fns";
 import {
@@ -649,8 +650,14 @@ export default function Activity() {
                             </div>
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <UserAvatar name={item.actorName} avatarUrl={item.actorAvatarUrl ?? undefined} size="xs" />
-                                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">{item.actorName}</span>
+                                <UserLink
+                                  userId={item.actorId}
+                                  name={item.actorName}
+                                  avatarUrl={item.actorAvatarUrl}
+                                  showAvatar
+                                  avatarSize="xs"
+                                  className="text-sm font-medium text-gray-900 dark:text-gray-100"
+                                />
                                 <Badge variant="secondary" className="text-[10px] uppercase tracking-wide">{actionLabel(item.action)}</Badge>
                                 {item.entityType && (
                                   <Badge variant="outline" className="text-[10px] uppercase tracking-wide">{entityLabel(item.entityType)}</Badge>

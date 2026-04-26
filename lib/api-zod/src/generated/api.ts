@@ -1329,6 +1329,19 @@ export const UpdateRoleProfilePermissionsResponse = zod.object({
 });
 
 /**
+ * @summary Read the per-user profile override (returns defaults if none set)
+ */
+export const GetUserProfileOverrideParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetUserProfileOverrideResponse = zod.object({
+  publicEnabled: zod.boolean().nullish(),
+  fieldOverrides: zod.record(zod.string(), zod.enum(["visible", "hidden"])),
+  adminNotes: zod.string(),
+});
+
+/**
  * @summary Set per-user profile override (force-enable/disable, field overrides, admin notes)
  */
 export const UpdateUserProfileOverrideParams = zod.object({

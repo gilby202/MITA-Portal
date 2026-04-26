@@ -3183,8 +3183,38 @@ async function profileAudit(opts: {
   );
 }
 
-async function loadProfileUser(userId: string) {
-  const r = await pool.query(
+interface ProfileUserRow {
+  id: string;
+  clerk_id: string | null;
+  name: string;
+  email: string;
+  role: string;
+  department: string | null;
+  manager_id: string | null;
+  status: string;
+  last_login_at: Date | string | null;
+  last_seen_at: Date | string | null;
+  pto_balance_hours: number | string | null;
+  avatar_url: string | null;
+  job_title: string | null;
+  bio: string | null;
+  skills: string[] | null;
+  contact_phone: string | null;
+  contact_links: { label: string; url: string }[] | null;
+  profile_visibility: Record<string, "visible" | "hidden"> | null;
+  created_at: Date | string | null;
+}
+
+const PROFILE_FIELD_TO_COLUMN = {
+  jobTitle: "job_title",
+  bio: "bio",
+  skills: "skills",
+  contactPhone: "contact_phone",
+  contactLinks: "contact_links",
+} as const satisfies Record<typeof EDITABLE_PROFILE_FIELDS[number], keyof ProfileUserRow>;
+
+async function loadProfileUser(userId: string): Promise<ProfileUserRow | null> {
+  const r = await pool.query<ProfileUserRow>(
     `select id, clerk_id, name, email, role, department, manager_id, status,
             last_login_at, last_seen_at, pto_balance_hours, avatar_url,
             job_title, bio, skills, contact_phone, contact_links, profile_visibility, created_at
@@ -3324,6 +3354,18 @@ router.patch("/admin/profile-permissions/:role", requirePermission("manage_users
   res.json(nextRow);
 });
 
+router.get("/admin/profile-overrides/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const override = await getUserProfileOverride(req.params.userId);
+  res.json(
+    override ?? {
+      userId: req.params.userId,
+      publicEnabled: null,
+      fieldOverrides: {},
+      adminNotes: "",
+    },
+  );
+});
+
 router.patch("/admin/profile-overrides/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const actor = req.portalUser!;
   const targetUserId = req.params.userId;
@@ -3403,11 +3445,9 @@ router.patch("/profile/me", async (req: AuthedRequest, res) => {
   params.push(actor.id);
   await pool.query(`update portal_users set ${updates.join(", ")}, updated_at = now() where id = $${params.length}`, params);
   for (const f of EDITABLE_PROFILE_FIELDS) {
-    const camel = f;
-    const snake = ({ jobTitle: "job_title", bio: "bio", skills: "skills", contactPhone: "contact_phone", contactLinks: "contact_links" } as const)[f];
-    if (body[camel as never] === undefined) continue;
-    const prevVal = (before as any)[snake];
-    const nextVal = (body as any)[camel];
+    if (body[f] === undefined) continue;
+    const prevVal = before[PROFILE_FIELD_TO_COLUMN[f]] as unknown;
+    const nextVal = body[f] as unknown;
     const prevStr = typeof prevVal === "string" ? prevVal : JSON.stringify(prevVal);
     const nextStr = typeof nextVal === "string" ? nextVal : JSON.stringify(nextVal);
     if (prevStr !== nextStr) {
@@ -3454,7 +3494,7 @@ router.patch("/profile/me/visibility", async (req: AuthedRequest, res) => {
 });
 
 function buildPublicProfile(opts: {
-  row: any;
+  row: ProfileUserRow;
   stats: Awaited<ReturnType<typeof computeUserStats>>;
   settings: ProfileSettings;
   rolePerms: Record<string, RoleProfilePerms>;
@@ -3549,7 +3589,11 @@ router.get("/users/:userId/profile", async (req: AuthedRequest, res) => {
 
 router.get("/users/:userId/profile/internal", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
-  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager" || viewer.id === req.params.userId;
+  // Internal view is the admin/manager-only mode that surfaces additional
+  // privileged context (manager id, PTO balance, status, admin notes when the
+  // viewer is admin). Self does NOT get internal mode — the user's own page
+  // already exposes everything they're entitled to via the regular profile.
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
   if (!isAdminish) { res.status(403).json({ message: "Internal profile view requires admin or manager role" }); return; }
   const [row, settings, rolePerms, override] = await Promise.all([
     loadProfileUser(req.params.userId),

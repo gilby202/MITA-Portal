@@ -3603,6 +3603,98 @@ export const useUpdateRoleProfilePermissions = <
 };
 
 /**
+ * @summary Read the per-user profile override (returns defaults if none set)
+ */
+export const getGetUserProfileOverrideUrl = (userId: string) => {
+  return `/api/admin/profile-overrides/${userId}`;
+};
+
+export const getUserProfileOverride = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<UserProfileOverride> => {
+  return customFetch<UserProfileOverride>(
+    getGetUserProfileOverrideUrl(userId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetUserProfileOverrideQueryKey = (userId: string) => {
+  return [`/api/admin/profile-overrides/${userId}`] as const;
+};
+
+export const getGetUserProfileOverrideQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUserProfileOverride>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserProfileOverride>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetUserProfileOverrideQueryKey(userId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getUserProfileOverride>>
+  > = ({ signal }) =>
+    getUserProfileOverride(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUserProfileOverride>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUserProfileOverrideQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUserProfileOverride>>
+>;
+export type GetUserProfileOverrideQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Read the per-user profile override (returns defaults if none set)
+ */
+
+export function useGetUserProfileOverride<
+  TData = Awaited<ReturnType<typeof getUserProfileOverride>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserProfileOverride>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUserProfileOverrideQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary Set per-user profile override (force-enable/disable, field overrides, admin notes)
  */
 export const getUpdateUserProfileOverrideUrl = (userId: string) => {

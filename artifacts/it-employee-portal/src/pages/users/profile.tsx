@@ -415,6 +415,11 @@ export default function PublicProfilePage() {
   const viewerRole = session?.user.role ?? "";
   const isAdminish = viewerRole === "super_admin" || viewerRole === "admin" || viewerRole === "manager";
   const isSelf = session?.user.id === userId;
+  // Internal mode is admin/manager-only by design — it surfaces the full
+  // privileged record (manager id, status, admin notes for admins). Self users
+  // already see their own editable profile via the public view; they do not
+  // get the internal mode toggle.
+  const canSeeInternal = isAdminish && !isSelf;
   const [mode, setMode] = useState<ProfileMode>("public");
   const qc = useQueryClient();
 
@@ -424,7 +429,7 @@ export default function PublicProfilePage() {
   const internalQuery = useQuery<PublicProfile>({
     queryKey: ["/api/users", userId, "profile/internal"],
     queryFn: () => customFetch<PublicProfile>(`/api/users/${userId}/profile/internal`),
-    enabled: !!userId && (isAdminish || isSelf) && mode === "internal",
+    enabled: !!userId && canSeeInternal && mode === "internal",
     retry: false,
   });
 
@@ -483,7 +488,7 @@ export default function PublicProfilePage() {
           ← Back to team
         </Link>
         <div className="flex items-center gap-2">
-          {isAdminish && !isSelf && (
+          {canSeeInternal && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Shield className="h-3.5 w-3.5" />
               <Tabs value={mode} onValueChange={(v) => setMode(v as ProfileMode)}>
@@ -520,7 +525,7 @@ export default function PublicProfilePage() {
               <CardContent className="text-sm whitespace-pre-wrap">{profile.adminNotes}</CardContent>
             </Card>
           )}
-          {mode === "internal" && (isAdminish || isSelf) && <AuditCard userId={userId} />}
+          {((mode === "internal" && canSeeInternal) || isSelf) && <AuditCard userId={userId} />}
         </div>
         <div className="space-y-4">
           <ContactCard profile={profile} />

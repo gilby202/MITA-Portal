@@ -4,11 +4,12 @@ import {
   useUpdateProfileSettings,
   useUpdateRoleProfilePermissions,
   useUpdateUserProfileOverride,
+  useGetUserProfileOverride,
+  getGetUserProfileOverrideQueryKey,
   useListUsers,
   customFetch,
   type RoleProfilePermissions,
   type ProfileSettings,
-  type UserProfileOverride,
   type ProfileAuditEntry,
 } from "@workspace/api-client-react";
 import { useQuery } from "@tanstack/react-query";
@@ -193,24 +194,12 @@ function PerUserOverrideCard() {
   const { data: users = [] } = useListUsers();
   const [userId, setUserId] = useState<string>("");
   const update = useUpdateUserProfileOverride();
-  const { data: override, refetch } = useQuery<UserProfileOverride | null>({
-    queryKey: ["/api/users", userId, "override"],
-    queryFn: async () => {
-      if (!userId) return null;
-      try {
-        const internal = await customFetch<{ publicEnabledOverride: boolean | null; fieldVisibility: Record<string, "visible" | "hidden">; adminNotes?: string }>(
-          `/api/users/${userId}/profile/internal`,
-        );
-        return {
-          publicEnabled: internal.publicEnabledOverride,
-          fieldOverrides: {},
-          adminNotes: internal.adminNotes ?? "",
-        };
-      } catch {
-        return null;
-      }
+  const { data: override, refetch } = useGetUserProfileOverride(userId, {
+    query: {
+      queryKey: getGetUserProfileOverrideQueryKey(userId),
+      enabled: !!userId,
+      retry: false,
     },
-    enabled: !!userId,
   });
   const [pubEnabled, setPubEnabled] = useState<"default" | "on" | "off">("default");
   const [fieldOverrides, setFieldOverrides] = useState<Record<string, "visible" | "hidden" | "default">>({});

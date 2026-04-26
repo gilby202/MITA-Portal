@@ -602,9 +602,13 @@ export default function TicketDetail() {
                 <div className="flex justify-between">
                   <span className="text-gray-500 flex items-center gap-1.5"><User className="h-3.5 w-3.5" /> Assigned To</span>
                   {ticket.assignedToId && ticket.assignedToName ? (
-                    <UserLink userId={ticket.assignedToId} name={ticket.assignedToName}>
-                      <span className="font-medium">{ticket.assignedToName}</span>
-                    </UserLink>
+                    <UserLink
+                      userId={ticket.assignedToId}
+                      name={ticket.assignedToName}
+                      showAvatar
+                      avatarSize="xs"
+                      className="font-medium"
+                    />
                   ) : (
                     <span className="font-medium">Unassigned</span>
                   )}

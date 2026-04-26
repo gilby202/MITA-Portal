@@ -38,6 +38,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { UserAvatar } from "@/components/user-avatar";
+import { UserLink } from "@/components/user-link";
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: "Super Admin",
@@ -199,10 +200,13 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs">
           <div className="flex items-center gap-2">
-            <UserAvatar name={a.publishedByName} size="xs" />
-            <span className="text-gray-600 dark:text-gray-400">
-              {a.publishedByName}
-            </span>
+            <UserLink
+              userId={a.publishedById}
+              name={a.publishedByName}
+              showAvatar
+              avatarSize="xs"
+              className="text-gray-600 dark:text-gray-400"
+            />
             <span className="text-gray-400">·</span>
             <span className="text-gray-500">{formatPublished(a.publishedAt)}</span>
             {a.updatedAt && (
@@ -598,10 +602,13 @@ function HistoryDialog({ announcement, onClose }: HistoryDialogProps) {
                 >
                   <div className="flex items-center justify-between gap-3 mb-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <UserAvatar name={edit.editorName} size="xs" />
-                      <span className="font-medium text-gray-900 dark:text-gray-100 truncate">
-                        {edit.editorName}
-                      </span>
+                      <UserLink
+                        userId={edit.editorId}
+                        name={edit.editorName}
+                        showAvatar
+                        avatarSize="xs"
+                        className="font-medium text-gray-900 dark:text-gray-100 truncate"
+                      />
                       <span className="text-gray-500">
                         changed {HISTORY_FIELD_LABELS[edit.field] ?? edit.field}
                       </span>
