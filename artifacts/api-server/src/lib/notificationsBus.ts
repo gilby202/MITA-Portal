@@ -101,6 +101,11 @@ type Client = {
   userId: string;
   connectedAt: number;
   onForceClose: () => void;
+  // De-dupe: ids of notifications already written to this socket (e.g. during
+  // the ?since= replay). Live fan-out checks this before delivering a
+  // notification.created event so the user can't receive the same payload
+  // twice when a bus event interleaves with replay.
+  deliveredIds: Set<string>;
 };
 
 // JS Sets preserve insertion order, so iterating gives us oldest-first which
@@ -110,6 +115,9 @@ let totalClients = 0;
 
 export type RegisterResult = {
   unsubscribe: () => void;
+  /** Record that a notification with this id has already been delivered to
+   *  this client (e.g. via the replay path). Live fan-out will skip duplicates. */
+  markDelivered: (id: string) => void;
   evictedOldestForUser: boolean;
   totalForUser: number;
   totalClients: number;
@@ -149,7 +157,13 @@ export function registerSseClient(
     byUser.set(userId, bucket);
   }
 
-  const client: Client = { userId, res, connectedAt: Date.now(), onForceClose };
+  const client: Client = {
+    userId,
+    res,
+    connectedAt: Date.now(),
+    onForceClose,
+    deliveredIds: new Set<string>(),
+  };
   bucket.add(client);
   totalClients += 1;
 
@@ -161,6 +175,9 @@ export function registerSseClient(
         totalClients = Math.max(0, totalClients - 1);
       }
       if (set.size === 0) byUser.delete(userId);
+    },
+    markDelivered: (id: string) => {
+      client.deliveredIds.add(id);
     },
     evictedOldestForUser: evicted,
     totalForUser: bucket.size,
@@ -196,7 +213,13 @@ subscribe((event) => {
   if (!bucket || bucket.size === 0) return;
   for (const client of bucket) {
     if (event.kind === "notification.created") {
-      writeEvent(client, "notification.created", event.notification);
+      // Skip if this client already received this notification via the
+      // ?since= replay path (covers the rare race when a bus event fires
+      // mid-replay).
+      if (client.deliveredIds.has(event.notification.id)) continue;
+      if (writeEvent(client, "notification.created", event.notification)) {
+        client.deliveredIds.add(event.notification.id);
+      }
     } else if (event.kind === "notification.read") {
       writeEvent(client, "notification.read", { id: event.id });
     }

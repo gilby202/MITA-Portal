@@ -3426,6 +3426,7 @@ router.get("/notifications/stream", async (req: AuthedRequest, res) => {
   // open many tabs that all sit in `await pool.query(...)` and exceed the cap.
   const reg = registerSseClient(user.id, res, () => cleanup("evicted_by_newer_tab"));
   unsubscribe = reg.unsubscribe;
+  const markDelivered = reg.markDelivered;
 
   logger.info(
     {
@@ -3454,6 +3455,10 @@ router.get("/notifications/stream", async (req: AuthedRequest, res) => {
         try {
           res.write(`event: notification.created\n`);
           res.write(`data: ${JSON.stringify(payload)}\n\n`);
+          // Tell the bus this id has been delivered so the live fan-out
+          // doesn't re-send the same notification if a publish event
+          // happened to fire during this replay.
+          markDelivered(payload.id);
         } catch {
           cleanup("replay_write_failed");
           break;
