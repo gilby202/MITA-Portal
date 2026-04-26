@@ -3282,29 +3282,39 @@ router.get("/assets/:id/assignment-history", async (req: AuthedRequest, res) => 
 router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: AuthedRequest, res) => {
   const params = api.UpdateAssetParams.parse(req.params);
   const body = api.UpdateAssetBody.parse(req.body);
-  const existing = await pool.query(
-    "select id, asset_tag, assigned_user_id, assigned_client_id from assets where id = $1",
-    [params.id],
-  );
-  if (!existing.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
   const actor = req.portalUser!;
-  const prevUserId: string | null = existing.rows[0].assigned_user_id ?? null;
-  const prevClientId: string | null = existing.rows[0].assigned_client_id ?? null;
   const newUserId = body.assignedUserId ?? null;
   const newClientId = body.assignedClientId ?? null;
-  const assignmentChanged = prevUserId !== newUserId || prevClientId !== newClientId;
+  let prevUserId: string | null = null;
+  let prevClientId: string | null = null;
+  let assignmentChanged = false;
+  let notFound = false;
   const client = await pool.connect();
   try {
     await client.query("begin");
-    await client.query(
-      "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
-      [body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? "", params.id],
+    // Read the current assignment inside the transaction with `FOR UPDATE`
+    // so a concurrent PATCH can't slip in between the read and our update,
+    // which would otherwise let us record a stale `prev_*` in the history.
+    const existing = await client.query(
+      "select assigned_user_id, assigned_client_id from assets where id = $1 for update",
+      [params.id],
     );
-    if (assignmentChanged) {
+    if (!existing.rows[0]) {
+      notFound = true;
+    } else {
+      prevUserId = existing.rows[0].assigned_user_id ?? null;
+      prevClientId = existing.rows[0].assigned_client_id ?? null;
+      assignmentChanged = prevUserId !== newUserId || prevClientId !== newClientId;
       await client.query(
-        "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,$3,$4,$5,$6,$7)",
-        [id("aah"), params.id, prevUserId, prevClientId, newUserId, newClientId, actor.id],
+        "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
+        [body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? "", params.id],
       );
+      if (assignmentChanged) {
+        await client.query(
+          "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,$3,$4,$5,$6,$7)",
+          [id("aah"), params.id, prevUserId, prevClientId, newUserId, newClientId, actor.id],
+        );
+      }
     }
     await client.query("commit");
   } catch (err) {
@@ -3313,6 +3323,7 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
   } finally {
     client.release();
   }
+  if (notFound) { res.status(404).json({ message: "Asset not found" }); return; }
   await audit(actor.id, "asset_update", "asset", params.id, `${actor.name} updated asset ${body.assetTag}`);
   // Only ping the assignee when the user actually changed to a non-null id —
   // a no-op patch (same user) shouldn't re-spam them, and reassignments
