@@ -1,4 +1,4 @@
-import MDEditor from "@uiw/react-md-editor";
+import MDEditor, { commands } from "@uiw/react-md-editor";
 import { useTheme } from "./theme-provider";
 import "@uiw/react-md-editor/markdown-editor.css";
 import ReactMarkdown from "react-markdown";
@@ -218,6 +218,13 @@ export function MarkdownEditor({ value, onChange, height = 360, id, preview = "e
             onChange={(v) => onChange(v ?? "")}
             height={height}
             preview="edit"
+            // The bundled toolbar's right-hand cluster ships its own
+            // edit/live/preview toggle that drives MDEditor's built-in
+            // markdown-it renderer. We replace that with our own
+            // Write/Split/Preview ToggleGroup above (which uses MarkdownView
+            // for true reader-fidelity), so hide the duplicate set here.
+            // Keep `fullscreen` — it's still useful and unrelated.
+            extraCommands={[commands.fullscreen]}
             textareaProps={{
               id,
               placeholder:
