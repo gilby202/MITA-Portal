@@ -1232,8 +1232,8 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
   });
 
   const revoke = useMutation({
-    mutationFn: async (badgeKey: string) =>
-      customFetch<void>(`/users/${userId}/badges/${badgeKey}/revoke`, { method: "POST", body: JSON.stringify({}) }),
+    mutationFn: async (args: { badgeKey: string; reason: string }) =>
+      customFetch<void>(`/users/${userId}/badges/${args.badgeKey}/revoke`, { method: "POST", body: JSON.stringify({ reason: args.reason }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: earnedKey });
       toast({ title: "Badge revoked" });
@@ -1327,7 +1327,8 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                           {isAdminLike && (
                             <DropdownMenuItem
                               onClick={() => {
-                                if (confirm(`Revoke "${b.name}" from this user?`)) revoke.mutate(b.badgeKey);
+                                const reason = prompt(`Revoke "${b.name}" from this user? Optional reason for the audit log:`, "");
+                                if (reason !== null) revoke.mutate({ badgeKey: b.badgeKey, reason: reason.trim() });
                               }}
                               data-testid={`menu-revoke-${b.badgeKey}`}
                             >
