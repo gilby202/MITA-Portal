@@ -602,6 +602,157 @@ export interface PermissionEntry {
   allowed: boolean;
 }
 
+export interface ProfileStatVisibility {
+  ticketsClosed: boolean;
+  activeTickets: boolean;
+  completedTickets: boolean;
+  totalTimeWorked: boolean;
+  totalAssignedAssets: boolean;
+  avgResolutionTime: boolean;
+}
+
+export interface ProfileSettings {
+  enabled: boolean;
+  statVisibility: ProfileStatVisibility;
+}
+
+export type ProfileSettingsInputStatVisibility = { [key: string]: boolean };
+
+export interface ProfileSettingsInput {
+  enabled?: boolean;
+  statVisibility?: ProfileSettingsInputStatVisibility;
+}
+
+export interface RoleProfilePermissions {
+  role: string;
+  canEditOwn: boolean;
+  canViewHiddenStats: boolean;
+  canAppearOnLeaderboard: boolean;
+  canExportReport: boolean;
+}
+
+export interface RoleProfilePermissionsInput {
+  canEditOwn?: boolean;
+  canViewHiddenStats?: boolean;
+  canAppearOnLeaderboard?: boolean;
+  canExportReport?: boolean;
+}
+
+export interface ProfileSettingsResponse {
+  settings: ProfileSettings;
+  rolePerms: RoleProfilePermissions[];
+}
+
+export type UserProfileOverrideFieldOverrides = {
+  [key: string]: "visible" | "hidden";
+};
+
+export interface UserProfileOverride {
+  publicEnabled?: boolean | null;
+  fieldOverrides: UserProfileOverrideFieldOverrides;
+  adminNotes: string;
+}
+
+export type UserProfileOverrideInputFieldOverrides = {
+  [key: string]: "visible" | "hidden";
+};
+
+export interface UserProfileOverrideInput {
+  publicEnabled?: boolean | null;
+  fieldOverrides?: UserProfileOverrideInputFieldOverrides;
+  adminNotes?: string;
+}
+
+export interface ContactLink {
+  label: string;
+  url: string;
+}
+
+export interface MyProfileInput {
+  jobTitle?: string;
+  bio?: string;
+  skills?: string[];
+  contactPhone?: string;
+  contactLinks?: ContactLink[];
+}
+
+export type MyProfileVisibilityInputVisibility = {
+  [key: string]: "visible" | "hidden";
+};
+
+export interface MyProfileVisibilityInput {
+  visibility: MyProfileVisibilityInputVisibility;
+}
+
+export type MyProfileVisibilityResponseVisibility = {
+  [key: string]: "visible" | "hidden";
+};
+
+export interface MyProfileVisibilityResponse {
+  visibility: MyProfileVisibilityResponseVisibility;
+}
+
+export type PublicProfileFieldVisibility = {
+  [key: string]: "visible" | "hidden";
+};
+
+export type PublicProfileStats = { [key: string]: number | null };
+
+export type PublicProfileStatVisibilitySettings = { [key: string]: boolean };
+
+export interface PublicProfile {
+  id: string;
+  name: string;
+  role: string;
+  avatarUrl?: string | null;
+  isOnline: boolean;
+  lastSeenAt?: string | null;
+  createdAt?: string | null;
+  publicEnabledOverride?: boolean | null;
+  jobTitle?: string;
+  department?: string;
+  email?: string;
+  bio?: string;
+  skills?: string[];
+  contactPhone?: string;
+  contactLinks?: ContactLink[];
+  fieldVisibility: PublicProfileFieldVisibility;
+  stats: PublicProfileStats;
+  statVisibilitySettings: PublicProfileStatVisibilitySettings;
+  adminNotes?: string;
+  managerId?: string | null;
+  status?: string;
+  ptoBalanceHours?: number;
+}
+
+export interface UserPreviewCard {
+  id: string;
+  name: string;
+  role: string;
+  department?: string | null;
+  jobTitle?: string | null;
+  avatarUrl?: string | null;
+  isOnline: boolean;
+  isClockedIn: boolean;
+  profileVisible: boolean;
+  ticketsClosed?: number | null;
+  activeTickets?: number | null;
+}
+
+export interface ProfileAuditEntry {
+  id: string;
+  actorId: string;
+  actorName?: string | null;
+  actorRole: string;
+  targetUserId?: string | null;
+  scope: string;
+  field: string;
+  oldValue?: string | null;
+  newValue?: string | null;
+  summary: string;
+  createdAt: string;
+}
+
 export interface ClientNoteInput {
   body: string;
   visibility: NoteVisibility;
@@ -1275,6 +1426,8 @@ export const ListTicketsView = {
   recent: "recent",
   working: "working",
 } as const;
+
+export type UpdateMyProfile200 = { [key: string]: unknown };
 
 export type ListTasksParams = {
   view?: ListTasksView;

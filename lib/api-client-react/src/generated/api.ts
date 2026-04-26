@@ -63,15 +63,23 @@ import type {
   ListChecklistHistoryParams,
   ListTasksParams,
   ListTicketsParams,
+  MyProfileInput,
+  MyProfileVisibilityInput,
+  MyProfileVisibilityResponse,
   NoteInput,
   Notification,
   NotificationPreferences,
   NotificationPreferencesUpdate,
   PermissionEntry,
   PortalUser,
+  ProfileAuditEntry,
+  ProfileSettings,
+  ProfileSettingsInput,
+  ProfileSettingsResponse,
   PtoRequest,
   PtoRequestInput,
   PtoUpdateInput,
+  PublicProfile,
   PushSubscription,
   PushSubscriptionInput,
   PushTestResult,
@@ -86,6 +94,8 @@ import type {
   ReportTickets,
   ReportTime,
   ReportsOverview,
+  RoleProfilePermissions,
+  RoleProfilePermissionsInput,
   SearchResult,
   SessionResponse,
   SlaLevel,
@@ -110,7 +120,11 @@ import type {
   TimeEntryEditInput,
   Timesheet,
   UnreadNotificationCount,
+  UpdateMyProfile200,
   UserInput,
+  UserPreviewCard,
+  UserProfileOverride,
+  UserProfileOverrideInput,
   UserRole,
   UserSchedule,
   UserScheduleInput,
@@ -3335,6 +3349,879 @@ export const useUpdateUserPermissionOverrides = <
 > => {
   return useMutation(getUpdateUserPermissionOverridesMutationOptions(options));
 };
+
+/**
+ * @summary Get global profile settings + per-role profile permissions
+ */
+export const getGetProfileSettingsUrl = () => {
+  return `/api/profile-settings`;
+};
+
+export const getProfileSettings = async (
+  options?: RequestInit,
+): Promise<ProfileSettingsResponse> => {
+  return customFetch<ProfileSettingsResponse>(getGetProfileSettingsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetProfileSettingsQueryKey = () => {
+  return [`/api/profile-settings`] as const;
+};
+
+export const getGetProfileSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getProfileSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getProfileSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetProfileSettingsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getProfileSettings>>
+  > = ({ signal }) => getProfileSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getProfileSettings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetProfileSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getProfileSettings>>
+>;
+export type GetProfileSettingsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get global profile settings + per-role profile permissions
+ */
+
+export function useGetProfileSettings<
+  TData = Awaited<ReturnType<typeof getProfileSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getProfileSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetProfileSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update global profile settings (master toggle, per-stat visibility)
+ */
+export const getUpdateProfileSettingsUrl = () => {
+  return `/api/admin/profile-settings`;
+};
+
+export const updateProfileSettings = async (
+  profileSettingsInput: ProfileSettingsInput,
+  options?: RequestInit,
+): Promise<ProfileSettings> => {
+  return customFetch<ProfileSettings>(getUpdateProfileSettingsUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(profileSettingsInput),
+  });
+};
+
+export const getUpdateProfileSettingsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateProfileSettings>>,
+    TError,
+    { data: BodyType<ProfileSettingsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateProfileSettings>>,
+  TError,
+  { data: BodyType<ProfileSettingsInput> },
+  TContext
+> => {
+  const mutationKey = ["updateProfileSettings"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateProfileSettings>>,
+    { data: BodyType<ProfileSettingsInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateProfileSettings(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateProfileSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateProfileSettings>>
+>;
+export type UpdateProfileSettingsMutationBody = BodyType<ProfileSettingsInput>;
+export type UpdateProfileSettingsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update global profile settings (master toggle, per-stat visibility)
+ */
+export const useUpdateProfileSettings = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateProfileSettings>>,
+    TError,
+    { data: BodyType<ProfileSettingsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateProfileSettings>>,
+  TError,
+  { data: BodyType<ProfileSettingsInput> },
+  TContext
+> => {
+  return useMutation(getUpdateProfileSettingsMutationOptions(options));
+};
+
+/**
+ * @summary Update profile permissions for a role
+ */
+export const getUpdateRoleProfilePermissionsUrl = (role: string) => {
+  return `/api/admin/profile-permissions/${role}`;
+};
+
+export const updateRoleProfilePermissions = async (
+  role: string,
+  roleProfilePermissionsInput: RoleProfilePermissionsInput,
+  options?: RequestInit,
+): Promise<RoleProfilePermissions> => {
+  return customFetch<RoleProfilePermissions>(
+    getUpdateRoleProfilePermissionsUrl(role),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(roleProfilePermissionsInput),
+    },
+  );
+};
+
+export const getUpdateRoleProfilePermissionsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateRoleProfilePermissions>>,
+    TError,
+    { role: string; data: BodyType<RoleProfilePermissionsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateRoleProfilePermissions>>,
+  TError,
+  { role: string; data: BodyType<RoleProfilePermissionsInput> },
+  TContext
+> => {
+  const mutationKey = ["updateRoleProfilePermissions"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateRoleProfilePermissions>>,
+    { role: string; data: BodyType<RoleProfilePermissionsInput> }
+  > = (props) => {
+    const { role, data } = props ?? {};
+
+    return updateRoleProfilePermissions(role, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateRoleProfilePermissionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateRoleProfilePermissions>>
+>;
+export type UpdateRoleProfilePermissionsMutationBody =
+  BodyType<RoleProfilePermissionsInput>;
+export type UpdateRoleProfilePermissionsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update profile permissions for a role
+ */
+export const useUpdateRoleProfilePermissions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateRoleProfilePermissions>>,
+    TError,
+    { role: string; data: BodyType<RoleProfilePermissionsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateRoleProfilePermissions>>,
+  TError,
+  { role: string; data: BodyType<RoleProfilePermissionsInput> },
+  TContext
+> => {
+  return useMutation(getUpdateRoleProfilePermissionsMutationOptions(options));
+};
+
+/**
+ * @summary Set per-user profile override (force-enable/disable, field overrides, admin notes)
+ */
+export const getUpdateUserProfileOverrideUrl = (userId: string) => {
+  return `/api/admin/profile-overrides/${userId}`;
+};
+
+export const updateUserProfileOverride = async (
+  userId: string,
+  userProfileOverrideInput: UserProfileOverrideInput,
+  options?: RequestInit,
+): Promise<UserProfileOverride> => {
+  return customFetch<UserProfileOverride>(
+    getUpdateUserProfileOverrideUrl(userId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(userProfileOverrideInput),
+    },
+  );
+};
+
+export const getUpdateUserProfileOverrideMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateUserProfileOverride>>,
+    TError,
+    { userId: string; data: BodyType<UserProfileOverrideInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateUserProfileOverride>>,
+  TError,
+  { userId: string; data: BodyType<UserProfileOverrideInput> },
+  TContext
+> => {
+  const mutationKey = ["updateUserProfileOverride"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateUserProfileOverride>>,
+    { userId: string; data: BodyType<UserProfileOverrideInput> }
+  > = (props) => {
+    const { userId, data } = props ?? {};
+
+    return updateUserProfileOverride(userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateUserProfileOverrideMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateUserProfileOverride>>
+>;
+export type UpdateUserProfileOverrideMutationBody =
+  BodyType<UserProfileOverrideInput>;
+export type UpdateUserProfileOverrideMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Set per-user profile override (force-enable/disable, field overrides, admin notes)
+ */
+export const useUpdateUserProfileOverride = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateUserProfileOverride>>,
+    TError,
+    { userId: string; data: BodyType<UserProfileOverrideInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateUserProfileOverride>>,
+  TError,
+  { userId: string; data: BodyType<UserProfileOverrideInput> },
+  TContext
+> => {
+  return useMutation(getUpdateUserProfileOverrideMutationOptions(options));
+};
+
+/**
+ * @summary Update own profile fields (bio, skills, job title, contact)
+ */
+export const getUpdateMyProfileUrl = () => {
+  return `/api/profile/me`;
+};
+
+export const updateMyProfile = async (
+  myProfileInput: MyProfileInput,
+  options?: RequestInit,
+): Promise<UpdateMyProfile200> => {
+  return customFetch<UpdateMyProfile200>(getUpdateMyProfileUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(myProfileInput),
+  });
+};
+
+export const getUpdateMyProfileMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyProfile>>,
+    TError,
+    { data: BodyType<MyProfileInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMyProfile>>,
+  TError,
+  { data: BodyType<MyProfileInput> },
+  TContext
+> => {
+  const mutationKey = ["updateMyProfile"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMyProfile>>,
+    { data: BodyType<MyProfileInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateMyProfile(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMyProfileMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMyProfile>>
+>;
+export type UpdateMyProfileMutationBody = BodyType<MyProfileInput>;
+export type UpdateMyProfileMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update own profile fields (bio, skills, job title, contact)
+ */
+export const useUpdateMyProfile = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyProfile>>,
+    TError,
+    { data: BodyType<MyProfileInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateMyProfile>>,
+  TError,
+  { data: BodyType<MyProfileInput> },
+  TContext
+> => {
+  return useMutation(getUpdateMyProfileMutationOptions(options));
+};
+
+/**
+ * @summary Update own per-field profile visibility map
+ */
+export const getUpdateMyProfileVisibilityUrl = () => {
+  return `/api/profile/me/visibility`;
+};
+
+export const updateMyProfileVisibility = async (
+  myProfileVisibilityInput: MyProfileVisibilityInput,
+  options?: RequestInit,
+): Promise<MyProfileVisibilityResponse> => {
+  return customFetch<MyProfileVisibilityResponse>(
+    getUpdateMyProfileVisibilityUrl(),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(myProfileVisibilityInput),
+    },
+  );
+};
+
+export const getUpdateMyProfileVisibilityMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyProfileVisibility>>,
+    TError,
+    { data: BodyType<MyProfileVisibilityInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMyProfileVisibility>>,
+  TError,
+  { data: BodyType<MyProfileVisibilityInput> },
+  TContext
+> => {
+  const mutationKey = ["updateMyProfileVisibility"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMyProfileVisibility>>,
+    { data: BodyType<MyProfileVisibilityInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateMyProfileVisibility(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMyProfileVisibilityMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMyProfileVisibility>>
+>;
+export type UpdateMyProfileVisibilityMutationBody =
+  BodyType<MyProfileVisibilityInput>;
+export type UpdateMyProfileVisibilityMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update own per-field profile visibility map
+ */
+export const useUpdateMyProfileVisibility = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyProfileVisibility>>,
+    TError,
+    { data: BodyType<MyProfileVisibilityInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateMyProfileVisibility>>,
+  TError,
+  { data: BodyType<MyProfileVisibilityInput> },
+  TContext
+> => {
+  return useMutation(getUpdateMyProfileVisibilityMutationOptions(options));
+};
+
+/**
+ * @summary Public profile for a user (filtered by viewer permissions)
+ */
+export const getGetUserPublicProfileUrl = (userId: string) => {
+  return `/api/users/${userId}/profile`;
+};
+
+export const getUserPublicProfile = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<PublicProfile> => {
+  return customFetch<PublicProfile>(getGetUserPublicProfileUrl(userId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUserPublicProfileQueryKey = (userId: string) => {
+  return [`/api/users/${userId}/profile`] as const;
+};
+
+export const getGetUserPublicProfileQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUserPublicProfile>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserPublicProfile>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetUserPublicProfileQueryKey(userId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getUserPublicProfile>>
+  > = ({ signal }) =>
+    getUserPublicProfile(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUserPublicProfile>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUserPublicProfileQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUserPublicProfile>>
+>;
+export type GetUserPublicProfileQueryError = ErrorType<void>;
+
+/**
+ * @summary Public profile for a user (filtered by viewer permissions)
+ */
+
+export function useGetUserPublicProfile<
+  TData = Awaited<ReturnType<typeof getUserPublicProfile>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserPublicProfile>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUserPublicProfileQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Internal profile view (admin/manager) with hidden fields and audit
+ */
+export const getGetUserInternalProfileUrl = (userId: string) => {
+  return `/api/users/${userId}/profile/internal`;
+};
+
+export const getUserInternalProfile = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<PublicProfile> => {
+  return customFetch<PublicProfile>(getGetUserInternalProfileUrl(userId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUserInternalProfileQueryKey = (userId: string) => {
+  return [`/api/users/${userId}/profile/internal`] as const;
+};
+
+export const getGetUserInternalProfileQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUserInternalProfile>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserInternalProfile>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetUserInternalProfileQueryKey(userId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getUserInternalProfile>>
+  > = ({ signal }) =>
+    getUserInternalProfile(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUserInternalProfile>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUserInternalProfileQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUserInternalProfile>>
+>;
+export type GetUserInternalProfileQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Internal profile view (admin/manager) with hidden fields and audit
+ */
+
+export function useGetUserInternalProfile<
+  TData = Awaited<ReturnType<typeof getUserInternalProfile>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserInternalProfile>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUserInternalProfileQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Lightweight hover-card preview of a user
+ */
+export const getGetUserPreviewUrl = (userId: string) => {
+  return `/api/users/${userId}/preview`;
+};
+
+export const getUserPreview = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<UserPreviewCard> => {
+  return customFetch<UserPreviewCard>(getGetUserPreviewUrl(userId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUserPreviewQueryKey = (userId: string) => {
+  return [`/api/users/${userId}/preview`] as const;
+};
+
+export const getGetUserPreviewQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUserPreview>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserPreview>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetUserPreviewQueryKey(userId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getUserPreview>>> = ({
+    signal,
+  }) => getUserPreview(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUserPreview>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUserPreviewQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUserPreview>>
+>;
+export type GetUserPreviewQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Lightweight hover-card preview of a user
+ */
+
+export function useGetUserPreview<
+  TData = Awaited<ReturnType<typeof getUserPreview>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserPreview>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUserPreviewQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Read profile-changes audit log entries that touch this user
+ */
+export const getListProfileAuditLogUrl = (userId: string) => {
+  return `/api/users/${userId}/profile/audit`;
+};
+
+export const listProfileAuditLog = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<ProfileAuditEntry[]> => {
+  return customFetch<ProfileAuditEntry[]>(getListProfileAuditLogUrl(userId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListProfileAuditLogQueryKey = (userId: string) => {
+  return [`/api/users/${userId}/profile/audit`] as const;
+};
+
+export const getListProfileAuditLogQueryOptions = <
+  TData = Awaited<ReturnType<typeof listProfileAuditLog>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listProfileAuditLog>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListProfileAuditLogQueryKey(userId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listProfileAuditLog>>
+  > = ({ signal }) =>
+    listProfileAuditLog(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listProfileAuditLog>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListProfileAuditLogQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listProfileAuditLog>>
+>;
+export type ListProfileAuditLogQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Read profile-changes audit log entries that touch this user
+ */
+
+export function useListProfileAuditLog<
+  TData = Awaited<ReturnType<typeof listProfileAuditLog>>,
+  TError = ErrorType<unknown>,
+>(
+  userId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listProfileAuditLog>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListProfileAuditLogQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Add client note

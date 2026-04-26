@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Users, Clock, MousePointer, Timer, Briefcase } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
+import { UserLink } from "@/components/user-link";
 
 interface PresenceUser {
   id: string;
@@ -106,9 +107,11 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <p className={`text-sm font-semibold ${status === "offline" ? "text-gray-400 dark:text-gray-500" : "text-gray-900 dark:text-gray-100"}`}>
-            {user.name}
-          </p>
+          <UserLink userId={user.id} name={user.name}>
+            <p className={`text-sm font-semibold ${status === "offline" ? "text-gray-400 dark:text-gray-500" : "text-gray-900 dark:text-gray-100"}`}>
+              {user.name}
+            </p>
+          </UserLink>
           <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${cfg.badge}`}>
             {cfg.label}
           </span>

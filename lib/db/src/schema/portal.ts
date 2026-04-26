@@ -33,8 +33,46 @@ export const portalUsersTable = pgTable("portal_users", {
   quietHoursStart: text("quiet_hours_start").notNull().default("20:00"),
   quietHoursEnd: text("quiet_hours_end").notNull().default("08:00"),
   quietHoursTimezone: text("quiet_hours_timezone").notNull().default("UTC"),
+  avatarUrl: text("avatar_url"),
+  jobTitle: text("job_title").notNull().default(""),
+  bio: text("bio").notNull().default(""),
+  skills: jsonb("skills").$type<string[]>().notNull().default([]),
+  contactPhone: text("contact_phone").notNull().default(""),
+  contactLinks: jsonb("contact_links").$type<{ label: string; url: string }[]>().notNull().default([]),
+  profileVisibility: jsonb("profile_visibility").$type<Record<string, "hidden" | "visible">>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const roleProfilePermissionsTable = pgTable("role_profile_permissions", {
+  role: text("role").primaryKey(),
+  canEditOwn: boolean("can_edit_own").notNull().default(true),
+  canViewHiddenStats: boolean("can_view_hidden_stats").notNull().default(false),
+  canAppearOnLeaderboard: boolean("can_appear_on_leaderboard").notNull().default(true),
+  canExportReport: boolean("can_export_report").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const userProfileOverridesTable = pgTable("user_profile_overrides", {
+  userId: text("user_id").primaryKey(),
+  publicEnabled: boolean("public_enabled"),
+  fieldOverrides: jsonb("field_overrides").$type<Record<string, "visible" | "hidden">>().notNull().default({}),
+  adminNotes: text("admin_notes").notNull().default(""),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text("updated_by"),
+});
+
+export const profileAuditLogTable = pgTable("profile_audit_log", {
+  id: text("id").primaryKey(),
+  actorId: text("actor_id").notNull(),
+  actorRole: text("actor_role").notNull(),
+  targetUserId: text("target_user_id"),
+  scope: text("scope").notNull(),
+  field: text("field").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  summary: text("summary").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const notificationPreferencesTable = pgTable(

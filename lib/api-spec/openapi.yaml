@@ -617,6 +617,193 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/PermissionEntry"
+  /profile-settings:
+    get:
+      operationId: getProfileSettings
+      tags: [portal]
+      summary: Get global profile settings + per-role profile permissions
+      responses:
+        "200":
+          description: Profile settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettingsResponse"
+  /admin/profile-settings:
+    patch:
+      operationId: updateProfileSettings
+      tags: [portal]
+      summary: Update global profile settings (master toggle, per-stat visibility)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProfileSettingsInput"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProfileSettings"
+  /admin/profile-permissions/{role}:
+    patch:
+      operationId: updateRoleProfilePermissions
+      tags: [portal]
+      summary: Update profile permissions for a role
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleProfilePermissionsInput"
+      responses:
+        "200":
+          description: Updated role profile permissions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoleProfilePermissions"
+  /admin/profile-overrides/{userId}:
+    patch:
+      operationId: updateUserProfileOverride
+      tags: [portal]
+      summary: Set per-user profile override (force-enable/disable, field overrides, admin notes)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserProfileOverrideInput"
+      responses:
+        "200":
+          description: Updated override
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfileOverride"
+  /profile/me:
+    patch:
+      operationId: updateMyProfile
+      tags: [portal]
+      summary: Update own profile fields (bio, skills, job title, contact)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyProfileInput"
+      responses:
+        "200":
+          description: Updated profile row
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /profile/me/visibility:
+    patch:
+      operationId: updateMyProfileVisibility
+      tags: [portal]
+      summary: Update own per-field profile visibility map
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyProfileVisibilityInput"
+      responses:
+        "200":
+          description: Updated visibility
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyProfileVisibilityResponse"
+  /users/{userId}/profile:
+    get:
+      operationId: getUserPublicProfile
+      tags: [portal]
+      summary: Public profile for a user (filtered by viewer permissions)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Public profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicProfile"
+        "403":
+          description: Not visible
+        "404":
+          description: Not found
+  /users/{userId}/profile/internal:
+    get:
+      operationId: getUserInternalProfile
+      tags: [portal]
+      summary: Internal profile view (admin/manager) with hidden fields and audit
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Internal profile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicProfile"
+  /users/{userId}/preview:
+    get:
+      operationId: getUserPreview
+      tags: [portal]
+      summary: Lightweight hover-card preview of a user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Preview card data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserPreviewCard"
+  /users/{userId}/profile/audit:
+    get:
+      operationId: listProfileAuditLog
+      tags: [portal]
+      summary: Read profile-changes audit log entries that touch this user
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ProfileAuditEntry"
   /clients/{id}/notes:
     post:
       operationId: createClientNote
@@ -2531,6 +2718,180 @@ components:
         action: { type: string }
         allowed: { type: boolean }
       required: [featureKey, action, allowed]
+    ProfileStatVisibility:
+      type: object
+      properties:
+        ticketsClosed: { type: boolean }
+        activeTickets: { type: boolean }
+        completedTickets: { type: boolean }
+        totalTimeWorked: { type: boolean }
+        totalAssignedAssets: { type: boolean }
+        avgResolutionTime: { type: boolean }
+      required: [ticketsClosed, activeTickets, completedTickets, totalTimeWorked, totalAssignedAssets, avgResolutionTime]
+    ProfileSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        statVisibility: { $ref: "#/components/schemas/ProfileStatVisibility" }
+      required: [enabled, statVisibility]
+    ProfileSettingsInput:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        statVisibility:
+          type: object
+          additionalProperties: { type: boolean }
+    RoleProfilePermissions:
+      type: object
+      properties:
+        role: { type: string }
+        canEditOwn: { type: boolean }
+        canViewHiddenStats: { type: boolean }
+        canAppearOnLeaderboard: { type: boolean }
+        canExportReport: { type: boolean }
+      required: [role, canEditOwn, canViewHiddenStats, canAppearOnLeaderboard, canExportReport]
+    RoleProfilePermissionsInput:
+      type: object
+      properties:
+        canEditOwn: { type: boolean }
+        canViewHiddenStats: { type: boolean }
+        canAppearOnLeaderboard: { type: boolean }
+        canExportReport: { type: boolean }
+    ProfileSettingsResponse:
+      type: object
+      properties:
+        settings: { $ref: "#/components/schemas/ProfileSettings" }
+        rolePerms:
+          type: array
+          items: { $ref: "#/components/schemas/RoleProfilePermissions" }
+      required: [settings, rolePerms]
+    UserProfileOverride:
+      type: object
+      properties:
+        publicEnabled: { type: boolean, nullable: true }
+        fieldOverrides:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [visible, hidden]
+        adminNotes: { type: string }
+      required: [fieldOverrides, adminNotes]
+    UserProfileOverrideInput:
+      type: object
+      properties:
+        publicEnabled: { type: boolean, nullable: true }
+        fieldOverrides:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [visible, hidden]
+        adminNotes: { type: string }
+    ContactLink:
+      type: object
+      properties:
+        label: { type: string }
+        url: { type: string }
+      required: [label, url]
+    MyProfileInput:
+      type: object
+      properties:
+        jobTitle: { type: string }
+        bio: { type: string }
+        skills:
+          type: array
+          items: { type: string }
+        contactPhone: { type: string }
+        contactLinks:
+          type: array
+          items: { $ref: "#/components/schemas/ContactLink" }
+    MyProfileVisibilityInput:
+      type: object
+      properties:
+        visibility:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [visible, hidden]
+      required: [visibility]
+    MyProfileVisibilityResponse:
+      type: object
+      properties:
+        visibility:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [visible, hidden]
+      required: [visibility]
+    PublicProfile:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { type: string }
+        avatarUrl: { type: string, nullable: true }
+        isOnline: { type: boolean }
+        lastSeenAt: { type: string, nullable: true }
+        createdAt: { type: string, nullable: true }
+        publicEnabledOverride: { type: boolean, nullable: true }
+        jobTitle: { type: string }
+        department: { type: string }
+        email: { type: string }
+        bio: { type: string }
+        skills:
+          type: array
+          items: { type: string }
+        contactPhone: { type: string }
+        contactLinks:
+          type: array
+          items: { $ref: "#/components/schemas/ContactLink" }
+        fieldVisibility:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [visible, hidden]
+        stats:
+          type: object
+          additionalProperties:
+            type: number
+            nullable: true
+        statVisibilitySettings:
+          type: object
+          additionalProperties: { type: boolean }
+        adminNotes: { type: string }
+        managerId: { type: string, nullable: true }
+        status: { type: string }
+        ptoBalanceHours: { type: number }
+      required: [id, name, role, isOnline, fieldVisibility, stats, statVisibilitySettings]
+    UserPreviewCard:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        role: { type: string }
+        department: { type: string, nullable: true }
+        jobTitle: { type: string, nullable: true }
+        avatarUrl: { type: string, nullable: true }
+        isOnline: { type: boolean }
+        isClockedIn: { type: boolean }
+        profileVisible: { type: boolean }
+        ticketsClosed: { type: number, nullable: true }
+        activeTickets: { type: number, nullable: true }
+      required: [id, name, role, isOnline, isClockedIn, profileVisible]
+    ProfileAuditEntry:
+      type: object
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        actorName: { type: string, nullable: true }
+        actorRole: { type: string }
+        targetUserId: { type: string, nullable: true }
+        scope: { type: string }
+        field: { type: string }
+        oldValue: { type: string, nullable: true }
+        newValue: { type: string, nullable: true }
+        summary: { type: string }
+        createdAt: { type: string }
+      required: [id, actorId, actorRole, scope, field, summary, createdAt]
     ClientNote:
       type: object
       properties:

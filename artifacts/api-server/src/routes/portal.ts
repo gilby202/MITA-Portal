@@ -880,6 +880,100 @@ async function seed() {
       updated_at timestamptz not null default now()
     )
   `);
+
+  // ---- Public profile system (Task #60) ----
+  // Profile fields on portal_users: bio, skills, job_title, contact_phone,
+  // contact_links (jsonb of {label,url} pairs), profile_visibility (jsonb
+  // map of {field: 'hidden'|'visible'} where the user has explicitly hidden
+  // a field from their public view). avatar_url is added defensively in
+  // case it's missing on legacy databases (the userRow() helper already
+  // reads row.avatar_url).
+  await pool.query("alter table portal_users add column if not exists avatar_url text");
+  await pool.query("alter table portal_users add column if not exists job_title text not null default ''");
+  await pool.query("alter table portal_users add column if not exists bio text not null default ''");
+  await pool.query("alter table portal_users add column if not exists skills jsonb not null default '[]'::jsonb");
+  await pool.query("alter table portal_users add column if not exists contact_phone text not null default ''");
+  await pool.query("alter table portal_users add column if not exists contact_links jsonb not null default '[]'::jsonb");
+  await pool.query("alter table portal_users add column if not exists profile_visibility jsonb not null default '{}'::jsonb");
+
+  // Per-role profile permissions: can_edit_own, can_view_hidden_stats,
+  // can_appear_on_leaderboard, can_export_report. super_admin always has
+  // full access regardless of this table.
+  await pool.query(`
+    create table if not exists role_profile_permissions (
+      role text primary key,
+      can_edit_own boolean not null default true,
+      can_view_hidden_stats boolean not null default false,
+      can_appear_on_leaderboard boolean not null default true,
+      can_export_report boolean not null default false,
+      updated_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(`
+    insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
+    ('super_admin', true, true, true, true),
+    ('admin', true, true, true, true),
+    ('manager', true, true, true, true),
+    ('technician', true, false, true, false),
+    ('dispatcher', true, false, true, false),
+    ('sales', true, false, true, false),
+    ('billing', true, false, true, false),
+    ('read_only', false, false, false, false)
+    on conflict (role) do nothing
+  `);
+
+  // Per-user admin overrides: admin can force public_enabled true/false on
+  // a specific user (overriding the global master switch + the user's own
+  // preference) and override individual field visibility.
+  await pool.query(`
+    create table if not exists user_profile_overrides (
+      user_id text primary key,
+      public_enabled boolean,
+      field_overrides jsonb not null default '{}'::jsonb,
+      admin_notes text not null default '',
+      updated_at timestamptz not null default now(),
+      updated_by text
+    )
+  `);
+
+  // Profile-changes audit log. Records every visibility/permission/override/
+  // settings/field-edit write with actor, target, field, before/after.
+  await pool.query(`
+    create table if not exists profile_audit_log (
+      id text primary key,
+      actor_id text not null,
+      actor_role text not null,
+      target_user_id text,
+      scope text not null,
+      field text not null,
+      old_value text,
+      new_value text,
+      summary text not null default '',
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists profile_audit_log_target_idx on profile_audit_log (target_user_id, created_at desc)");
+  await pool.query("create index if not exists profile_audit_log_actor_idx on profile_audit_log (actor_id, created_at desc)");
+
+  // Seed default global profile settings (master switch + per-stat
+  // visibility) the first time. Subsequent boots leave admin edits alone.
+  await pool.query(`
+    insert into system_settings (key, value) values
+    ('profile_settings', $1::jsonb)
+    on conflict (key) do nothing
+  `, [JSON.stringify({
+    enabled: true,
+    statVisibility: {
+      ticketsClosed: true,
+      activeTickets: true,
+      completedTickets: true,
+      totalTimeWorked: false,
+      totalAssignedAssets: true,
+      avgResolutionTime: false,
+    },
+  })]);
+  // ---- end public profile system ----
+
   // Seed default checklist templates idempotently so this works even when portal_users already exists.
   await pool.query(`
     insert into checklist_templates (id, role, label, sort_order) values
@@ -2980,6 +3074,570 @@ router.put("/permissions/users/:userId", requirePermission("manage_users"), asyn
   );
   res.json(result.rows);
 });
+
+// ============================================================
+// Public profile system (Task #60)
+// ============================================================
+
+const DEFAULT_PROFILE_SETTINGS = {
+  enabled: true,
+  statVisibility: {
+    ticketsClosed: true,
+    activeTickets: true,
+    completedTickets: true,
+    totalTimeWorked: false,
+    totalAssignedAssets: true,
+    avgResolutionTime: false,
+  } as Record<string, boolean>,
+};
+
+type ProfileSettings = typeof DEFAULT_PROFILE_SETTINGS;
+
+const EDITABLE_PROFILE_FIELDS = ["jobTitle", "bio", "skills", "contactPhone", "contactLinks"] as const;
+const HIDEABLE_PROFILE_FIELDS = ["jobTitle", "bio", "skills", "contactPhone", "contactLinks", "department", "email"] as const;
+const STAT_KEYS = ["ticketsClosed", "activeTickets", "completedTickets", "totalTimeWorked", "totalAssignedAssets", "avgResolutionTime"] as const;
+type StatKey = typeof STAT_KEYS[number];
+
+async function getProfileSettings(): Promise<ProfileSettings> {
+  const r = await pool.query("select value from system_settings where key = 'profile_settings'");
+  const stored = (r.rows[0]?.value ?? {}) as Partial<ProfileSettings>;
+  return {
+    enabled: stored.enabled ?? DEFAULT_PROFILE_SETTINGS.enabled,
+    statVisibility: { ...DEFAULT_PROFILE_SETTINGS.statVisibility, ...(stored.statVisibility ?? {}) },
+  };
+}
+
+type RoleProfilePerms = {
+  role: string;
+  canEditOwn: boolean;
+  canViewHiddenStats: boolean;
+  canAppearOnLeaderboard: boolean;
+  canExportReport: boolean;
+};
+
+async function getRoleProfilePerms(): Promise<Record<string, RoleProfilePerms>> {
+  const r = await pool.query<RoleProfilePerms & { can_edit_own: boolean; can_view_hidden_stats: boolean; can_appear_on_leaderboard: boolean; can_export_report: boolean }>(
+    `select role,
+            can_edit_own as "canEditOwn",
+            can_view_hidden_stats as "canViewHiddenStats",
+            can_appear_on_leaderboard as "canAppearOnLeaderboard",
+            can_export_report as "canExportReport"
+     from role_profile_permissions`,
+  );
+  const out: Record<string, RoleProfilePerms> = {};
+  for (const row of r.rows) {
+    out[row.role] = {
+      role: row.role,
+      canEditOwn: !!row.canEditOwn,
+      canViewHiddenStats: !!row.canViewHiddenStats,
+      canAppearOnLeaderboard: !!row.canAppearOnLeaderboard,
+      canExportReport: !!row.canExportReport,
+    };
+  }
+  // Super admin is always implicitly full-access regardless of table state.
+  if (!out.super_admin) {
+    out.super_admin = { role: "super_admin", canEditOwn: true, canViewHiddenStats: true, canAppearOnLeaderboard: true, canExportReport: true };
+  } else {
+    out.super_admin = { ...out.super_admin, canEditOwn: true, canViewHiddenStats: true, canAppearOnLeaderboard: true, canExportReport: true };
+  }
+  return out;
+}
+
+async function getUserProfileOverride(userId: string) {
+  const r = await pool.query<{ public_enabled: boolean | null; field_overrides: Record<string, "visible" | "hidden">; admin_notes: string }>(
+    `select public_enabled, field_overrides, admin_notes from user_profile_overrides where user_id = $1`,
+    [userId],
+  );
+  if (r.rows.length === 0) return null;
+  return {
+    publicEnabled: r.rows[0].public_enabled,
+    fieldOverrides: r.rows[0].field_overrides ?? {},
+    adminNotes: r.rows[0].admin_notes ?? "",
+  };
+}
+
+async function profileAudit(opts: {
+  actorId: string;
+  actorRole: string;
+  targetUserId: string | null;
+  scope: string;
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+  summary: string;
+}) {
+  await pool.query(
+    `insert into profile_audit_log (id, actor_id, actor_role, target_user_id, scope, field, old_value, new_value, summary)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [
+      id("paud"),
+      opts.actorId,
+      opts.actorRole,
+      opts.targetUserId,
+      opts.scope,
+      opts.field,
+      opts.oldValue == null ? null : (typeof opts.oldValue === "string" ? opts.oldValue : JSON.stringify(opts.oldValue)),
+      opts.newValue == null ? null : (typeof opts.newValue === "string" ? opts.newValue : JSON.stringify(opts.newValue)),
+      opts.summary,
+    ],
+  );
+}
+
+async function loadProfileUser(userId: string) {
+  const r = await pool.query(
+    `select id, clerk_id, name, email, role, department, manager_id, status,
+            last_login_at, last_seen_at, pto_balance_hours, avatar_url,
+            job_title, bio, skills, contact_phone, contact_links, profile_visibility, created_at
+     from portal_users where id = $1`,
+    [userId],
+  );
+  if (r.rows.length === 0) return null;
+  return r.rows[0];
+}
+
+async function computeUserStats(userId: string) {
+  const [tickets, work, assets] = await Promise.all([
+    pool.query(
+      `select
+         (select count(*)::int from tickets where assigned_to_id = $1 and status in ('Closed','Resolved')) as tickets_closed,
+         (select count(*)::int from tickets where assigned_to_id = $1 and status not in ('Closed','Resolved','Cancelled')) as active_tickets,
+         (select count(*)::int from tickets where assigned_to_id = $1 and status = 'Closed') as completed_tickets,
+         (select avg(extract(epoch from (resolved_at - created_at)) / 3600) from tickets where assigned_to_id = $1 and resolved_at is not null) as avg_resolution_hours`,
+      [userId],
+    ),
+    pool.query<{ total_minutes: number | null }>(
+      `select coalesce(sum(extract(epoch from (coalesce(stopped_at, now()) - started_at)) / 60), 0)::int as total_minutes
+       from ticket_work_sessions where user_id = $1`,
+      [userId],
+    ),
+    pool.query<{ total_assigned: number }>(
+      `select count(*)::int as total_assigned from assets where assigned_user_id = $1`,
+      [userId],
+    ),
+  ]);
+  const t = tickets.rows[0] ?? {};
+  return {
+    ticketsClosed: Number(t.tickets_closed ?? 0),
+    activeTickets: Number(t.active_tickets ?? 0),
+    completedTickets: Number(t.completed_tickets ?? 0),
+    totalTimeWorkedMinutes: Number(work.rows[0]?.total_minutes ?? 0),
+    totalAssignedAssets: Number(assets.rows[0]?.total_assigned ?? 0),
+    avgResolutionHours: t.avg_resolution_hours == null ? null : Number(t.avg_resolution_hours),
+  };
+}
+
+function effectiveFieldVisibility(field: string, ownVisibility: Record<string, "hidden" | "visible">, override: Record<string, "visible" | "hidden"> | undefined): "visible" | "hidden" {
+  if (override && override[field]) return override[field];
+  if (ownVisibility[field] === "hidden") return "hidden";
+  return "visible";
+}
+
+function isProfileVisibleToViewer(opts: {
+  viewerId: string;
+  viewerRole: string;
+  targetUserId: string;
+  globalEnabled: boolean;
+  override: Awaited<ReturnType<typeof getUserProfileOverride>>;
+}): { visible: boolean; reason?: string } {
+  // Always allow viewing your own profile and admin/manager always can.
+  if (opts.viewerId === opts.targetUserId) return { visible: true };
+  if (opts.viewerRole === "super_admin" || opts.viewerRole === "admin" || opts.viewerRole === "manager") return { visible: true };
+  // Per-user override wins over global toggle.
+  if (opts.override?.publicEnabled === false) return { visible: false, reason: "disabled_by_admin" };
+  if (opts.override?.publicEnabled === true) return { visible: true };
+  if (!opts.globalEnabled) return { visible: false, reason: "disabled_globally" };
+  return { visible: true };
+}
+
+router.get("/profile-settings", async (_req: AuthedRequest, res) => {
+  const [settings, rolePerms] = await Promise.all([getProfileSettings(), getRoleProfilePerms()]);
+  res.json({ settings, rolePerms: Object.values(rolePerms) });
+});
+
+router.patch("/admin/profile-settings", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const actor = req.portalUser!;
+  const body = req.body as { enabled?: boolean; statVisibility?: Record<string, boolean> };
+  const prev = await getProfileSettings();
+  const next: ProfileSettings = {
+    enabled: typeof body.enabled === "boolean" ? body.enabled : prev.enabled,
+    statVisibility: { ...prev.statVisibility, ...(body.statVisibility ?? {}) },
+  };
+  await pool.query(
+    `insert into system_settings (key, value, updated_at) values ('profile_settings', $1::jsonb, now())
+     on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    [JSON.stringify(next)],
+  );
+  if (prev.enabled !== next.enabled) {
+    await profileAudit({
+      actorId: actor.id, actorRole: actor.role, targetUserId: null, scope: "global",
+      field: "enabled", oldValue: prev.enabled, newValue: next.enabled,
+      summary: `${actor.name} ${next.enabled ? "enabled" : "disabled"} public profiles globally`,
+    });
+  }
+  for (const k of STAT_KEYS) {
+    if (prev.statVisibility[k] !== next.statVisibility[k]) {
+      await profileAudit({
+        actorId: actor.id, actorRole: actor.role, targetUserId: null, scope: "global",
+        field: `statVisibility.${k}`, oldValue: prev.statVisibility[k], newValue: next.statVisibility[k],
+        summary: `${actor.name} ${next.statVisibility[k] ? "showed" : "hid"} stat "${k}" on public profiles`,
+      });
+    }
+  }
+  res.json(next);
+});
+
+router.patch("/admin/profile-permissions/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const actor = req.portalUser!;
+  const role = req.params.role;
+  if (role === "super_admin") { res.status(400).json({ message: "super_admin permissions are fixed" }); return; }
+  const body = req.body as Partial<RoleProfilePerms>;
+  const prevRow = (await getRoleProfilePerms())[role];
+  await pool.query(
+    `insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report, updated_at)
+     values ($1,$2,$3,$4,$5, now())
+     on conflict (role) do update set
+       can_edit_own = excluded.can_edit_own,
+       can_view_hidden_stats = excluded.can_view_hidden_stats,
+       can_appear_on_leaderboard = excluded.can_appear_on_leaderboard,
+       can_export_report = excluded.can_export_report,
+       updated_at = now()`,
+    [
+      role,
+      body.canEditOwn ?? prevRow?.canEditOwn ?? true,
+      body.canViewHiddenStats ?? prevRow?.canViewHiddenStats ?? false,
+      body.canAppearOnLeaderboard ?? prevRow?.canAppearOnLeaderboard ?? true,
+      body.canExportReport ?? prevRow?.canExportReport ?? false,
+    ],
+  );
+  const nextRow = (await getRoleProfilePerms())[role];
+  if (prevRow) {
+    for (const key of ["canEditOwn", "canViewHiddenStats", "canAppearOnLeaderboard", "canExportReport"] as const) {
+      if (prevRow[key] !== nextRow[key]) {
+        await profileAudit({
+          actorId: actor.id, actorRole: actor.role, targetUserId: null, scope: "role_perm",
+          field: `${role}.${key}`, oldValue: prevRow[key], newValue: nextRow[key],
+          summary: `${actor.name} changed ${role}.${key} to ${nextRow[key]}`,
+        });
+      }
+    }
+  }
+  res.json(nextRow);
+});
+
+router.patch("/admin/profile-overrides/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const actor = req.portalUser!;
+  const targetUserId = req.params.userId;
+  const body = req.body as { publicEnabled?: boolean | null; fieldOverrides?: Record<string, "visible" | "hidden">; adminNotes?: string };
+  const prev = await getUserProfileOverride(targetUserId);
+  const nextOverrides = body.fieldOverrides ?? prev?.fieldOverrides ?? {};
+  const cleanOverrides: Record<string, "visible" | "hidden"> = {};
+  for (const [k, v] of Object.entries(nextOverrides)) {
+    if ((v === "visible" || v === "hidden") && (HIDEABLE_PROFILE_FIELDS as readonly string[]).includes(k)) cleanOverrides[k] = v;
+  }
+  const nextPublicEnabled = body.publicEnabled === undefined ? (prev?.publicEnabled ?? null) : body.publicEnabled;
+  const nextNotes = body.adminNotes ?? prev?.adminNotes ?? "";
+  await pool.query(
+    `insert into user_profile_overrides (user_id, public_enabled, field_overrides, admin_notes, updated_at, updated_by)
+     values ($1,$2,$3::jsonb,$4, now(), $5)
+     on conflict (user_id) do update set
+       public_enabled = excluded.public_enabled,
+       field_overrides = excluded.field_overrides,
+       admin_notes = excluded.admin_notes,
+       updated_at = now(),
+       updated_by = excluded.updated_by`,
+    [targetUserId, nextPublicEnabled, JSON.stringify(cleanOverrides), nextNotes, actor.id],
+  );
+  if ((prev?.publicEnabled ?? null) !== nextPublicEnabled) {
+    await profileAudit({
+      actorId: actor.id, actorRole: actor.role, targetUserId, scope: "user_override",
+      field: "publicEnabled", oldValue: prev?.publicEnabled ?? null, newValue: nextPublicEnabled,
+      summary: `${actor.name} set publicEnabled override to ${nextPublicEnabled === null ? "default" : String(nextPublicEnabled)}`,
+    });
+  }
+  for (const f of HIDEABLE_PROFILE_FIELDS) {
+    const prevV = prev?.fieldOverrides?.[f] ?? null;
+    const nextV = cleanOverrides[f] ?? null;
+    if (prevV !== nextV) {
+      await profileAudit({
+        actorId: actor.id, actorRole: actor.role, targetUserId, scope: "user_override",
+        field: `fieldOverride.${f}`, oldValue: prevV, newValue: nextV,
+        summary: `${actor.name} set field override "${f}" to ${nextV ?? "default"}`,
+      });
+    }
+  }
+  if ((prev?.adminNotes ?? "") !== nextNotes) {
+    await profileAudit({
+      actorId: actor.id, actorRole: actor.role, targetUserId, scope: "user_override",
+      field: "adminNotes", oldValue: prev?.adminNotes ?? "", newValue: nextNotes,
+      summary: `${actor.name} updated admin notes`,
+    });
+  }
+  res.json(await getUserProfileOverride(targetUserId));
+});
+
+router.patch("/profile/me", async (req: AuthedRequest, res) => {
+  const actor = req.portalUser!;
+  const rolePerms = await getRoleProfilePerms();
+  if (!rolePerms[actor.role]?.canEditOwn) {
+    res.status(403).json({ message: "Your role cannot edit own profile" });
+    return;
+  }
+  const body = req.body as Partial<{ jobTitle: string; bio: string; skills: string[]; contactPhone: string; contactLinks: { label: string; url: string }[] }>;
+  const before = await loadProfileUser(actor.id);
+  if (!before) { res.status(404).json({ message: "User not found" }); return; }
+  const updates: string[] = [];
+  const params: unknown[] = [];
+  function add(col: string, value: unknown) { params.push(value); updates.push(`${col} = $${params.length}`); }
+  if (body.jobTitle !== undefined) add("job_title", String(body.jobTitle).slice(0, 120));
+  if (body.bio !== undefined) add("bio", String(body.bio).slice(0, 2000));
+  if (body.skills !== undefined && Array.isArray(body.skills)) add("skills", JSON.stringify(body.skills.filter(Boolean).slice(0, 30).map((s) => String(s).slice(0, 40))));
+  if (body.contactPhone !== undefined) add("contact_phone", String(body.contactPhone).slice(0, 40));
+  if (body.contactLinks !== undefined && Array.isArray(body.contactLinks)) {
+    const cleaned = body.contactLinks
+      .filter((l) => l && typeof l === "object" && typeof l.url === "string" && l.url.length > 0)
+      .slice(0, 10)
+      .map((l) => ({ label: String(l.label ?? "").slice(0, 40), url: String(l.url).slice(0, 500) }));
+    add("contact_links", JSON.stringify(cleaned));
+  }
+  if (updates.length === 0) { res.json(await loadProfileUser(actor.id)); return; }
+  params.push(actor.id);
+  await pool.query(`update portal_users set ${updates.join(", ")}, updated_at = now() where id = $${params.length}`, params);
+  for (const f of EDITABLE_PROFILE_FIELDS) {
+    const camel = f;
+    const snake = ({ jobTitle: "job_title", bio: "bio", skills: "skills", contactPhone: "contact_phone", contactLinks: "contact_links" } as const)[f];
+    if (body[camel as never] === undefined) continue;
+    const prevVal = (before as any)[snake];
+    const nextVal = (body as any)[camel];
+    const prevStr = typeof prevVal === "string" ? prevVal : JSON.stringify(prevVal);
+    const nextStr = typeof nextVal === "string" ? nextVal : JSON.stringify(nextVal);
+    if (prevStr !== nextStr) {
+      await profileAudit({
+        actorId: actor.id, actorRole: actor.role, targetUserId: actor.id, scope: "field_edit",
+        field: f, oldValue: prevVal, newValue: nextVal,
+        summary: `${actor.name} updated their ${f}`,
+      });
+    }
+  }
+  res.json(await loadProfileUser(actor.id));
+});
+
+router.patch("/profile/me/visibility", async (req: AuthedRequest, res) => {
+  const actor = req.portalUser!;
+  const rolePerms = await getRoleProfilePerms();
+  if (!rolePerms[actor.role]?.canEditOwn) {
+    res.status(403).json({ message: "Your role cannot edit own profile visibility" });
+    return;
+  }
+  const body = req.body as { visibility?: Record<string, "visible" | "hidden"> };
+  const next: Record<string, "visible" | "hidden"> = {};
+  for (const [k, v] of Object.entries(body.visibility ?? {})) {
+    if ((v === "visible" || v === "hidden") && (HIDEABLE_PROFILE_FIELDS as readonly string[]).includes(k)) next[k] = v;
+  }
+  const before = await loadProfileUser(actor.id);
+  const prev = (before?.profile_visibility ?? {}) as Record<string, "visible" | "hidden">;
+  await pool.query(
+    `update portal_users set profile_visibility = $1::jsonb, updated_at = now() where id = $2`,
+    [JSON.stringify(next), actor.id],
+  );
+  for (const f of HIDEABLE_PROFILE_FIELDS) {
+    const prevV = prev[f] ?? null;
+    const nextV = next[f] ?? null;
+    if (prevV !== nextV) {
+      await profileAudit({
+        actorId: actor.id, actorRole: actor.role, targetUserId: actor.id, scope: "visibility",
+        field: f, oldValue: prevV, newValue: nextV,
+        summary: `${actor.name} set their "${f}" visibility to ${nextV ?? "default"}`,
+      });
+    }
+  }
+  res.json({ visibility: next });
+});
+
+function buildPublicProfile(opts: {
+  row: any;
+  stats: Awaited<ReturnType<typeof computeUserStats>>;
+  settings: ProfileSettings;
+  rolePerms: Record<string, RoleProfilePerms>;
+  override: Awaited<ReturnType<typeof getUserProfileOverride>>;
+  viewer: PortalUser;
+  isInternal: boolean;
+}) {
+  const { row, stats, settings, rolePerms, override, viewer, isInternal } = opts;
+  const ownVis = (row.profile_visibility ?? {}) as Record<string, "hidden" | "visible">;
+  const fieldOverrides = override?.fieldOverrides ?? undefined;
+  const isSelf = viewer.id === row.id;
+  const isAdminViewer = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+  const canSeeHiddenStats = isInternal || isAdminViewer || rolePerms[viewer.role]?.canViewHiddenStats === true;
+
+  const fieldVisibility: Record<string, "visible" | "hidden"> = {};
+  for (const f of HIDEABLE_PROFILE_FIELDS) fieldVisibility[f] = effectiveFieldVisibility(f, ownVis, fieldOverrides);
+
+  function visible(field: string): boolean {
+    if (isSelf || isAdminViewer || isInternal) return true;
+    return fieldVisibility[field] !== "hidden";
+  }
+
+  const lastSeenAt = iso(row.last_seen_at);
+  const isOnline = lastSeenAt ? Date.now() - new Date(lastSeenAt).getTime() < 5 * 60 * 1000 : false;
+
+  const baseStats: Record<StatKey, number | null> = {
+    ticketsClosed: stats.ticketsClosed,
+    activeTickets: stats.activeTickets,
+    completedTickets: stats.completedTickets,
+    totalTimeWorked: stats.totalTimeWorkedMinutes,
+    totalAssignedAssets: stats.totalAssignedAssets,
+    avgResolutionTime: stats.avgResolutionHours,
+  };
+  const statsOut: Record<string, number | null> = {};
+  for (const k of STAT_KEYS) {
+    const showInPublic = settings.statVisibility[k] !== false;
+    if (showInPublic || canSeeHiddenStats) statsOut[k] = baseStats[k];
+  }
+
+  const out: Record<string, unknown> = {
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    avatarUrl: row.avatar_url ?? null,
+    isOnline,
+    lastSeenAt,
+    createdAt: iso(row.created_at),
+    publicEnabledOverride: override?.publicEnabled ?? null,
+    fieldVisibility,
+    stats: statsOut,
+    statVisibilitySettings: settings.statVisibility,
+  };
+  if (visible("jobTitle")) out.jobTitle = row.job_title ?? "";
+  if (visible("department")) out.department = row.department;
+  if (visible("email")) out.email = row.email;
+  if (visible("bio")) out.bio = row.bio ?? "";
+  if (visible("skills")) out.skills = row.skills ?? [];
+  if (visible("contactPhone")) out.contactPhone = row.contact_phone ?? "";
+  if (visible("contactLinks")) out.contactLinks = row.contact_links ?? [];
+  if (isInternal) {
+    // adminNotes is a private admin-facing field; never reveal to the target
+    // user themselves, only to actual admin/manager viewers.
+    if (isAdminViewer && !isSelf) out.adminNotes = override?.adminNotes ?? "";
+    out.managerId = row.manager_id ?? null;
+    out.status = row.status;
+    out.ptoBalanceHours = Number(row.pto_balance_hours ?? 0);
+  }
+  return out;
+}
+
+router.get("/users/:userId/profile", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const userId = req.params.userId;
+  const [row, settings, rolePerms, override] = await Promise.all([
+    loadProfileUser(userId),
+    getProfileSettings(),
+    getRoleProfilePerms(),
+    getUserProfileOverride(userId),
+  ]);
+  if (!row) { res.status(404).json({ message: "User not found" }); return; }
+  const visibility = isProfileVisibleToViewer({
+    viewerId: viewer.id, viewerRole: viewer.role, targetUserId: userId,
+    globalEnabled: settings.enabled, override,
+  });
+  if (!visibility.visible) {
+    res.status(403).json({ message: "Profile is not publicly visible", reason: visibility.reason });
+    return;
+  }
+  const stats = await computeUserStats(userId);
+  res.json(buildPublicProfile({ row, stats, settings, rolePerms, override, viewer, isInternal: false }));
+});
+
+router.get("/users/:userId/profile/internal", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager" || viewer.id === req.params.userId;
+  if (!isAdminish) { res.status(403).json({ message: "Internal profile view requires admin or manager role" }); return; }
+  const [row, settings, rolePerms, override] = await Promise.all([
+    loadProfileUser(req.params.userId),
+    getProfileSettings(),
+    getRoleProfilePerms(),
+    getUserProfileOverride(req.params.userId),
+  ]);
+  if (!row) { res.status(404).json({ message: "User not found" }); return; }
+  const stats = await computeUserStats(req.params.userId);
+  res.json(buildPublicProfile({ row, stats, settings, rolePerms, override, viewer, isInternal: true }));
+});
+
+router.get("/users/:userId/preview", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const [row, settings, rolePerms, override] = await Promise.all([
+    loadProfileUser(req.params.userId),
+    getProfileSettings(),
+    getRoleProfilePerms(),
+    getUserProfileOverride(req.params.userId),
+  ]);
+  if (!row) { res.status(404).json({ message: "User not found" }); return; }
+  const visibility = isProfileVisibleToViewer({
+    viewerId: viewer.id, viewerRole: viewer.role, targetUserId: req.params.userId,
+    globalEnabled: settings.enabled, override,
+  });
+  // Always expose the bare-minimum identity even when the public profile is
+  // disabled so chrome (avatars, names) can still render — the hover card UI
+  // itself displays a "profile hidden" state in that case.
+  const lastSeenAt = iso(row.last_seen_at);
+  const isOnline = lastSeenAt ? Date.now() - new Date(lastSeenAt).getTime() < 5 * 60 * 1000 : false;
+  // Lightweight stats from a single round-trip.
+  const t = await pool.query<{ tickets_closed: number; active_tickets: number; clocked_in: boolean }>(
+    `select
+       (select count(*)::int from tickets where assigned_to_id = $1 and status in ('Closed','Resolved')) as tickets_closed,
+       (select count(*)::int from tickets where assigned_to_id = $1 and status not in ('Closed','Resolved','Cancelled')) as active_tickets,
+       exists(select 1 from time_entries where user_id = $1 and clock_out_at is null) as clocked_in`,
+    [req.params.userId],
+  );
+  const ownVis = (row.profile_visibility ?? {}) as Record<string, "hidden" | "visible">;
+  const fieldOverrides = override?.fieldOverrides ?? undefined;
+  const isSelf = viewer.id === row.id;
+  const isAdminViewer = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+  // When the public profile is OFF and the viewer is neither self nor admin,
+  // only emit the bare-minimum identity (id/name/role/avatar/online flags).
+  // Department, job title and stats are profile-level data that a hidden
+  // profile must not leak through the hover-card endpoint.
+  const allowProfileData = visibility.visible || isSelf || isAdminViewer;
+  const canSeeHiddenStats = isAdminViewer || rolePerms[viewer.role]?.canViewHiddenStats === true;
+  const showStat = (k: StatKey) => allowProfileData && (settings.statVisibility[k] !== false || canSeeHiddenStats);
+  const visibleField = (f: string) =>
+    allowProfileData &&
+    (isSelf || isAdminViewer || effectiveFieldVisibility(f, ownVis, fieldOverrides) !== "hidden");
+  res.json({
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    department: visibleField("department") ? row.department : null,
+    jobTitle: visibleField("jobTitle") ? (row.job_title ?? "") : null,
+    avatarUrl: row.avatar_url ?? null,
+    isOnline,
+    isClockedIn: allowProfileData ? !!t.rows[0]?.clocked_in : false,
+    profileVisible: visibility.visible,
+    ticketsClosed: showStat("ticketsClosed") ? Number(t.rows[0]?.tickets_closed ?? 0) : null,
+    activeTickets: showStat("activeTickets") ? Number(t.rows[0]?.active_tickets ?? 0) : null,
+  });
+});
+
+router.get("/users/:userId/profile/audit", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser!;
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+  if (!isAdminish) { res.status(403).json({ message: "Audit log requires admin or manager role" }); return; }
+  const r = await pool.query(
+    `select pal.id, pal.actor_id as "actorId", pu.name as "actorName", pal.actor_role as "actorRole",
+            pal.target_user_id as "targetUserId", pal.scope, pal.field, pal.old_value as "oldValue",
+            pal.new_value as "newValue", pal.summary, pal.created_at as "createdAt"
+     from profile_audit_log pal
+     left join portal_users pu on pu.id = pal.actor_id
+     where pal.target_user_id = $1 or (pal.target_user_id is null and pal.scope = 'global')
+     order by pal.created_at desc
+     limit 200`,
+    [req.params.userId],
+  );
+  res.json(r.rows.map((row) => ({ ...row, createdAt: iso(row.createdAt) })));
+});
+
+// ============================================================
+// end public profile system
+// ============================================================
 
 router.get("/tasks", async (req: AuthedRequest, res) => {
   await runDueRecurringRules();

@@ -10,6 +10,7 @@ import {
   UserRole,
 } from "@workspace/api-client-react";
 import { UserAvatar } from "@/components/user-avatar";
+import { UserLink } from "@/components/user-link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -223,7 +224,9 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
 
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-sm truncate">{u.name}</span>
+                      <UserLink userId={u.id} name={u.name}>
+                        <span className="font-medium text-sm truncate">{u.name}</span>
+                      </UserLink>
                       <RoleBadge role={u.role} />
                       {u.status === "disabled" && (
                         <Badge variant="destructive" className="text-xs">Disabled</Badge>

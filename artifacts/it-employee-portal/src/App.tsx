@@ -28,6 +28,7 @@ import Reports from "@/pages/reports";
 import Team from "@/pages/team";
 import Admin from "@/pages/admin";
 import Profile from "@/pages/profile";
+import PublicProfilePage from "@/pages/users/profile";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 
@@ -240,6 +241,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/team" component={() => <ProtectedRoute component={Team} />} />
           <Route path="/admin" component={() => <ProtectedRoute component={Admin} />} />
           <Route path="/profile" component={() => <ProtectedRoute component={Profile} />} />
+          <Route path="/users/:userId" component={() => <ProtectedRoute component={PublicProfilePage} />} />
           <Route path="/search" component={() => <ProtectedRoute component={Search} />} />
 
           <Route component={NotFound} />

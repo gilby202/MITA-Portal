@@ -8,8 +8,9 @@ import SlaLevelsAdmin from "./sla-levels";
 import { TicketVisibilitySettingsCard } from "./ticket-visibility-settings";
 import PermissionsAdmin from "./permissions";
 import { ChecklistTemplatesCard } from "./checklist-templates";
+import { AdminProfileSettings } from "./profile-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -88,6 +89,10 @@ export default function Admin() {
               <ListChecks className="h-4 w-4 mr-2" />
               Checklists
             </TabsTrigger>
+            <TabsTrigger value="profiles">
+              <IdCard className="h-4 w-4 mr-2" />
+              Profiles
+            </TabsTrigger>
             <TabsTrigger value="system">
               <Settings className="h-4 w-4 mr-2" />
               System
@@ -153,6 +158,16 @@ export default function Admin() {
             </div>
           </TabsContent>
 
+          <TabsContent value="profiles" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Public profiles"
+                description="Toggle public profiles globally, choose which stats appear, set per-role permissions, and add per-user overrides."
+              />
+              <AdminProfileSettings />
+            </div>
+          </TabsContent>
+
           <TabsContent value="system" className="space-y-6 mt-4">
             <div>
               <SectionHeader
@@ -180,6 +195,12 @@ export default function Admin() {
               <TabsTrigger value="checklists">
                 <ListChecks className="h-4 w-4 mr-2" />
                 Checklists
+              </TabsTrigger>
+            )}
+            {isAdmin && (
+              <TabsTrigger value="profiles">
+                <IdCard className="h-4 w-4 mr-2" />
+                Profiles
               </TabsTrigger>
             )}
           </TabsList>
@@ -212,6 +233,18 @@ export default function Admin() {
                   description="Configure the daily checklist items shown to each role. Changes apply to checklists generated from now on."
                 />
                 <ChecklistTemplatesCard />
+              </div>
+            </TabsContent>
+          )}
+
+          {isAdmin && (
+            <TabsContent value="profiles" className="space-y-6 mt-4">
+              <div>
+                <SectionHeader
+                  title="Public profiles"
+                  description="Toggle public profiles globally, choose which stats appear, set per-role permissions, and add per-user overrides."
+                />
+                <AdminProfileSettings />
               </div>
             </TabsContent>
           )}

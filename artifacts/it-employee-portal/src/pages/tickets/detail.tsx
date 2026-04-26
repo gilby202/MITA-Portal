@@ -5,6 +5,7 @@ import {
   useGetSession, useGetTimeClockStatus, customFetch,
 } from "@workspace/api-client-react";
 import { UserAvatar } from "@/components/user-avatar";
+import { UserLink } from "@/components/user-link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -450,7 +451,9 @@ export default function TicketDetail() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-baseline gap-2 mb-1 flex-wrap">
-                          <span className="text-sm font-medium truncate">{c.actorName}</span>
+                          <UserLink userId={c.actorId} name={c.actorName ?? "Unknown"}>
+                            <span className="text-sm font-medium truncate">{c.actorName}</span>
+                          </UserLink>
                           <span className="text-xs text-gray-400">
                             {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
                           </span>
@@ -499,7 +502,9 @@ export default function TicketDetail() {
                         <div className="flex items-center justify-between mb-1">
                           <div className="flex items-center gap-2">
                             <UserAvatar name={s.userName ?? "?"} avatarUrl={s.avatarUrl} size="xs" />
-                            <span className="text-sm font-medium">{s.userName}</span>
+                            <UserLink userId={s.userId} name={s.userName}>
+                              <span className="text-sm font-medium">{s.userName}</span>
+                            </UserLink>
                             {!s.stoppedAt && (
                               <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded-full">
                                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Active
@@ -596,7 +601,13 @@ export default function TicketDetail() {
               {!canManage && (
                 <div className="flex justify-between">
                   <span className="text-gray-500 flex items-center gap-1.5"><User className="h-3.5 w-3.5" /> Assigned To</span>
-                  <span className="font-medium">{ticket.assignedToName ?? "Unassigned"}</span>
+                  {ticket.assignedToId && ticket.assignedToName ? (
+                    <UserLink userId={ticket.assignedToId} name={ticket.assignedToName}>
+                      <span className="font-medium">{ticket.assignedToName}</span>
+                    </UserLink>
+                  ) : (
+                    <span className="font-medium">Unassigned</span>
+                  )}
                 </div>
               )}
 

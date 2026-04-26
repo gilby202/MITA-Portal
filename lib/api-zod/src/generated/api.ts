@@ -1261,6 +1261,249 @@ export const UpdateUserPermissionOverridesResponse = zod.array(
 );
 
 /**
+ * @summary Get global profile settings + per-role profile permissions
+ */
+export const GetProfileSettingsResponse = zod.object({
+  settings: zod.object({
+    enabled: zod.boolean(),
+    statVisibility: zod.object({
+      ticketsClosed: zod.boolean(),
+      activeTickets: zod.boolean(),
+      completedTickets: zod.boolean(),
+      totalTimeWorked: zod.boolean(),
+      totalAssignedAssets: zod.boolean(),
+      avgResolutionTime: zod.boolean(),
+    }),
+  }),
+  rolePerms: zod.array(
+    zod.object({
+      role: zod.string(),
+      canEditOwn: zod.boolean(),
+      canViewHiddenStats: zod.boolean(),
+      canAppearOnLeaderboard: zod.boolean(),
+      canExportReport: zod.boolean(),
+    }),
+  ),
+});
+
+/**
+ * @summary Update global profile settings (master toggle, per-stat visibility)
+ */
+export const UpdateProfileSettingsBody = zod.object({
+  enabled: zod.boolean().optional(),
+  statVisibility: zod.record(zod.string(), zod.boolean()).optional(),
+});
+
+export const UpdateProfileSettingsResponse = zod.object({
+  enabled: zod.boolean(),
+  statVisibility: zod.object({
+    ticketsClosed: zod.boolean(),
+    activeTickets: zod.boolean(),
+    completedTickets: zod.boolean(),
+    totalTimeWorked: zod.boolean(),
+    totalAssignedAssets: zod.boolean(),
+    avgResolutionTime: zod.boolean(),
+  }),
+});
+
+/**
+ * @summary Update profile permissions for a role
+ */
+export const UpdateRoleProfilePermissionsParams = zod.object({
+  role: zod.coerce.string(),
+});
+
+export const UpdateRoleProfilePermissionsBody = zod.object({
+  canEditOwn: zod.boolean().optional(),
+  canViewHiddenStats: zod.boolean().optional(),
+  canAppearOnLeaderboard: zod.boolean().optional(),
+  canExportReport: zod.boolean().optional(),
+});
+
+export const UpdateRoleProfilePermissionsResponse = zod.object({
+  role: zod.string(),
+  canEditOwn: zod.boolean(),
+  canViewHiddenStats: zod.boolean(),
+  canAppearOnLeaderboard: zod.boolean(),
+  canExportReport: zod.boolean(),
+});
+
+/**
+ * @summary Set per-user profile override (force-enable/disable, field overrides, admin notes)
+ */
+export const UpdateUserProfileOverrideParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const UpdateUserProfileOverrideBody = zod.object({
+  publicEnabled: zod.boolean().nullish(),
+  fieldOverrides: zod
+    .record(zod.string(), zod.enum(["visible", "hidden"]))
+    .optional(),
+  adminNotes: zod.string().optional(),
+});
+
+export const UpdateUserProfileOverrideResponse = zod.object({
+  publicEnabled: zod.boolean().nullish(),
+  fieldOverrides: zod.record(zod.string(), zod.enum(["visible", "hidden"])),
+  adminNotes: zod.string(),
+});
+
+/**
+ * @summary Update own profile fields (bio, skills, job title, contact)
+ */
+export const UpdateMyProfileBody = zod.object({
+  jobTitle: zod.string().optional(),
+  bio: zod.string().optional(),
+  skills: zod.array(zod.string()).optional(),
+  contactPhone: zod.string().optional(),
+  contactLinks: zod
+    .array(
+      zod.object({
+        label: zod.string(),
+        url: zod.string(),
+      }),
+    )
+    .optional(),
+});
+
+export const UpdateMyProfileResponse = zod.record(zod.string(), zod.unknown());
+
+/**
+ * @summary Update own per-field profile visibility map
+ */
+export const UpdateMyProfileVisibilityBody = zod.object({
+  visibility: zod.record(zod.string(), zod.enum(["visible", "hidden"])),
+});
+
+export const UpdateMyProfileVisibilityResponse = zod.object({
+  visibility: zod.record(zod.string(), zod.enum(["visible", "hidden"])),
+});
+
+/**
+ * @summary Public profile for a user (filtered by viewer permissions)
+ */
+export const GetUserPublicProfileParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetUserPublicProfileResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  role: zod.string(),
+  avatarUrl: zod.string().nullish(),
+  isOnline: zod.boolean(),
+  lastSeenAt: zod.string().nullish(),
+  createdAt: zod.string().nullish(),
+  publicEnabledOverride: zod.boolean().nullish(),
+  jobTitle: zod.string().optional(),
+  department: zod.string().optional(),
+  email: zod.string().optional(),
+  bio: zod.string().optional(),
+  skills: zod.array(zod.string()).optional(),
+  contactPhone: zod.string().optional(),
+  contactLinks: zod
+    .array(
+      zod.object({
+        label: zod.string(),
+        url: zod.string(),
+      }),
+    )
+    .optional(),
+  fieldVisibility: zod.record(zod.string(), zod.enum(["visible", "hidden"])),
+  stats: zod.record(zod.string(), zod.number().nullable()),
+  statVisibilitySettings: zod.record(zod.string(), zod.boolean()),
+  adminNotes: zod.string().optional(),
+  managerId: zod.string().nullish(),
+  status: zod.string().optional(),
+  ptoBalanceHours: zod.number().optional(),
+});
+
+/**
+ * @summary Internal profile view (admin/manager) with hidden fields and audit
+ */
+export const GetUserInternalProfileParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetUserInternalProfileResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  role: zod.string(),
+  avatarUrl: zod.string().nullish(),
+  isOnline: zod.boolean(),
+  lastSeenAt: zod.string().nullish(),
+  createdAt: zod.string().nullish(),
+  publicEnabledOverride: zod.boolean().nullish(),
+  jobTitle: zod.string().optional(),
+  department: zod.string().optional(),
+  email: zod.string().optional(),
+  bio: zod.string().optional(),
+  skills: zod.array(zod.string()).optional(),
+  contactPhone: zod.string().optional(),
+  contactLinks: zod
+    .array(
+      zod.object({
+        label: zod.string(),
+        url: zod.string(),
+      }),
+    )
+    .optional(),
+  fieldVisibility: zod.record(zod.string(), zod.enum(["visible", "hidden"])),
+  stats: zod.record(zod.string(), zod.number().nullable()),
+  statVisibilitySettings: zod.record(zod.string(), zod.boolean()),
+  adminNotes: zod.string().optional(),
+  managerId: zod.string().nullish(),
+  status: zod.string().optional(),
+  ptoBalanceHours: zod.number().optional(),
+});
+
+/**
+ * @summary Lightweight hover-card preview of a user
+ */
+export const GetUserPreviewParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetUserPreviewResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  role: zod.string(),
+  department: zod.string().nullish(),
+  jobTitle: zod.string().nullish(),
+  avatarUrl: zod.string().nullish(),
+  isOnline: zod.boolean(),
+  isClockedIn: zod.boolean(),
+  profileVisible: zod.boolean(),
+  ticketsClosed: zod.number().nullish(),
+  activeTickets: zod.number().nullish(),
+});
+
+/**
+ * @summary Read profile-changes audit log entries that touch this user
+ */
+export const ListProfileAuditLogParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const ListProfileAuditLogResponseItem = zod.object({
+  id: zod.string(),
+  actorId: zod.string(),
+  actorName: zod.string().nullish(),
+  actorRole: zod.string(),
+  targetUserId: zod.string().nullish(),
+  scope: zod.string(),
+  field: zod.string(),
+  oldValue: zod.string().nullish(),
+  newValue: zod.string().nullish(),
+  summary: zod.string(),
+  createdAt: zod.string(),
+});
+export const ListProfileAuditLogResponse = zod.array(
+  ListProfileAuditLogResponseItem,
+);
+
+/**
  * @summary Add client note
  */
 export const CreateClientNoteParams = zod.object({
