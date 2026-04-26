@@ -3655,6 +3655,7 @@ function buildPublicProfile(opts: {
     if (opts.internalDetails) {
       out.activeAssignedTickets = opts.internalDetails.activeAssignedTickets;
       out.recentWorkSessions = opts.internalDetails.recentWorkSessions;
+      out.assignedTasks = opts.internalDetails.assignedTasks;
       out.weeklyHours = opts.internalDetails.weeklyHours;
       out.monthlyHours = opts.internalDetails.monthlyHours;
     }
