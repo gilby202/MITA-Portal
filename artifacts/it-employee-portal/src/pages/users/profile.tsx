@@ -1166,9 +1166,6 @@ type BadgeAuditDto = {
 function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boolean; viewerRole: string }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // Badge management (award/revoke/edit definitions) is admin-grade by
-  // product policy. Read-only Badge history is also visible to managers,
-  // since it's part of the people-leadership view.
   const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin";
   const isHistoryViewer = isAdminLike || viewerRole === "manager";
   const earnedKey = ["user-badges", userId];
@@ -1188,8 +1185,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
       customFetch<BadgeAuditDto[]>(`/users/${userId}/badges/history?limit=50`),
     enabled: isHistoryViewer,
   });
-  // Backend gates self hide/show on the role's `canEditOwn` perm; mirror
-  // that here so users without permission don't see a control that 403s.
+  // Mirror backend's `canEditOwn` gate on self hide/show.
   const profileSettingsQuery = useQuery({
     queryKey: ["badges-profile-settings"],
     queryFn: () =>

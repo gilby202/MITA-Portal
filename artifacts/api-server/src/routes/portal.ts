@@ -957,9 +957,6 @@ async function seed() {
   await pool.query("create index if not exists profile_audit_log_actor_idx on profile_audit_log (actor_id, created_at desc)");
 
   // ---- Badges & achievements (Task #62) ----
-  // Catalog of available badges. Manual-only badges set rule_type='manual'.
-  // Built-in catalog rows ship with built_in=true and cannot be deleted
-  // (only disabled), so audit-log references stay intact forever.
   await pool.query(`
     create table if not exists badge_definitions (
       key text primary key,
@@ -976,10 +973,6 @@ async function seed() {
       updated_at timestamptz not null default now()
     )
   `);
-  // Per-user grants. Hidden flag is the user's opt-out from displaying the
-  // badge on their public profile (admins always see it). Source is 'auto'
-  // for engine grants, 'manual' for admin awards. Unique(user_id,
-  // badge_key) so the engine can safely re-evaluate without duplicating.
   await pool.query(`
     create table if not exists user_badges (
       id text primary key,
@@ -995,9 +988,6 @@ async function seed() {
   await pool.query("create unique index if not exists user_badges_user_badge_uniq on user_badges (user_id, badge_key)");
   await pool.query("create index if not exists user_badges_user_idx on user_badges (user_id, earned_at desc)");
   await pool.query("create index if not exists user_badges_badge_idx on user_badges (badge_key, earned_at desc)");
-  // Append-only audit trail for both definition mutations (created,
-  // updated, enabled, disabled) and per-user grants (earned, awarded,
-  // revoked, hidden, shown). user_id is null for definition-scope events.
   await pool.query(`
     create table if not exists badge_audit_log (
       id text primary key,
@@ -1013,9 +1003,6 @@ async function seed() {
   await pool.query("create index if not exists badge_audit_badge_idx on badge_audit_log (badge_key, created_at desc)");
   await pool.query("create index if not exists badge_audit_user_idx on badge_audit_log (user_id, created_at desc)");
   await pool.query("create index if not exists badge_audit_actor_idx on badge_audit_log (actor_id, created_at desc)");
-  // Seed the built-in catalog idempotently. Re-running this on every boot
-  // never overwrites admin edits (on conflict do nothing) but does add any
-  // newly-shipped built-ins to existing databases.
   await pool.query(`
     insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
     ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
@@ -2358,8 +2345,7 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
         entityId: params.id,
       });
     }
-    // Badge engine — re-evaluate ticket-volume rules for the assignee on
-    // each transition into a closed state. Fire-and-forget so it never
+    // Re-evaluate ticket-volume rules for the assignee. Fire-and-forget so it never
     // blocks the PATCH response.
     if ((newStatus === "Resolved" || newStatus === "Closed") && ticketAssigneeId) {
       void evaluateBadgesForUser(ticketAssigneeId, {
@@ -2453,7 +2439,6 @@ router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
     entityType: "ticket",
     entityId: params.id,
   });
-  // Re-evaluate engagement / response-time badges for the commenter.
   void evaluateBadgesForUser(req.portalUser!.id, { triggers: ["comments_total", "fast_response"] });
   res.status(201).json(api.ListActivityResponseItem.parse({ id: commentId, actorId: req.portalUser!.id, actorName: req.portalUser!.name, action: "comment", entityType: "ticket", entityId: params.id, summary: body.body, createdAt: today() }));
 });
@@ -4712,8 +4697,7 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
         entityId: params.id,
       });
     }
-    // Re-evaluate the recurring-tasks-completed badge whenever a task
-    // owned by this user transitions into the Completed state.
+    // Re-evaluate recurring-tasks-completed on Completed transition.
     const completerId: string | null = cur.assigned_to_id ?? null;
     if (completerId) {
       void evaluateBadgesForUser(completerId, { triggers: ["recurring_tasks_completed_total"] });
@@ -5092,8 +5076,7 @@ export async function runNotificationSweeps(): Promise<void> {
         });
       }
 
-      // Window-based badges (perfect_week, no_missed_clockouts_streak,
-      // top closer) — re-evaluate on every sweep tick so they fire even
+      // Re-evaluate window-based badges on every sweep tick so they fire even
       // when no triggering event happened in the past interval.
       await runBadgeSweeps();
     } catch (err) {
@@ -5861,7 +5844,7 @@ router.post("/assets", requirePermissionDb("assets", "add"), async (req: AuthedR
   }
   await audit(actor.id, "asset_create", "asset", assetId, `${actor.name} created asset ${body.assetTag}`);
   await notifyAssetAssignment({ assetId, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
-  // Either user OR client assignment counts toward the "Asset Manager" badge.
+  // Either user/client assignment counts toward Asset Manager badge.
   if (newUserId || newClientId) {
     void evaluateBadgesForUser(actor.id, { triggers: ["assets_assigned_total"] });
   }
@@ -6285,7 +6268,7 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
   if (assignmentChanged && newUserId !== null && newUserId !== prevUserId) {
     await notifyAssetAssignment({ assetId: params.id, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
   }
-  // Either user OR client assignment counts toward the "Asset Manager" badge.
+  // Either user/client assignment counts toward Asset Manager badge.
   if (assignmentChanged && (newUserId !== null || newClientId !== null)) {
     void evaluateBadgesForUser(actor.id, { triggers: ["assets_assigned_total"] });
   }
@@ -7410,16 +7393,7 @@ router.get("/search", async (req: AuthedRequest, res) => {
   res.json(api.GlobalSearchResponse.parse(results));
 });
 
-// ============================================================================
-// Badges & achievements (Task #62)
-// ----------------------------------------------------------------------------
-// Engine that evaluates a small fixed catalogue of rule types against the
-// portal database, plus the admin/user-facing endpoints. Award is fire-
-// and-forget at hook points so request latency is unaffected; window-based
-// rules (perfect_week, top_closer, no_missed_clockouts_streak) also run
-// from the periodic notification sweep so they fire even when no event
-// happened.
-// ============================================================================
+// ---- Badges & achievements (Task #62) ----
 
 type BadgeRuleType =
   | "manual"
@@ -7580,10 +7554,7 @@ async function evaluateBadgeRule(
       const target = readNumber(cfg, "count", 1);
       const minutes = readNumber(cfg, "thresholdMinutes", 15);
       if (target <= 0 || minutes <= 0) return false;
-      // "First reply" semantics: count tickets where THIS user authored the
-      // earliest comment on the ticket and that comment landed within the
-      // threshold of ticket creation. Using a per-ticket subquery keeps the
-      // result accurate even when many users comment on the same ticket.
+      // Count tickets where this user authored the earliest comment within threshold.
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n
            from (
@@ -7601,10 +7572,7 @@ async function evaluateBadgeRule(
     case "perfect_week": {
       const days = readNumber(cfg, "daysWorked", 5);
       if (days <= 0) return false;
-      // Distinct dates with a clock-in in the last 7 days. We use the local
-      // date of the clock-in timestamp (date_trunc + cast) which is good
-      // enough for the granularity of this badge — exact week boundaries
-      // and per-user timezone are handled by the next sweep tick.
+      // Distinct local dates with a clock-in in the last 7 days.
       const r = await pool.query<{ n: string }>(
         `select count(distinct (clock_in_at::date))::text as n
            from time_entries
@@ -7617,9 +7585,7 @@ async function evaluateBadgeRule(
     case "no_missed_clockouts_streak": {
       const days = readNumber(cfg, "days", 30);
       if (days <= 0) return false;
-      // Require BOTH (a) at least one clock-in in the window — so brand-
-      // new accounts can't auto-earn this — and (b) zero auto-clock-out
-      // entries in the same window.
+      // Need at least one clock-in and zero auto-clock-outs in window.
       const sinceParam = `${days} days`;
       const activity = await pool.query<{ n: string }>(
         `select count(*)::text as n from time_entries
@@ -7639,8 +7605,7 @@ async function evaluateBadgeRule(
     case "assets_assigned_total": {
       const target = readNumber(cfg, "count", 1);
       if (target <= 0) return false;
-      // Built-in badge text says "to teammates or clients" — count any
-      // assignment this user made, whether to a portal user or a client.
+      // Count any assignment this user made (to portal user or client).
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n from asset_assignment_history
           where changed_by = $1
@@ -7752,10 +7717,7 @@ async function grantBadge(opts: {
   actorId: string | null;
   reason?: string;
 }): Promise<boolean> {
-  // Look up the definition first so we can honor `enabled` and
-  // `default_public` at grant time — disabled badges must NEVER be granted
-  // (auto OR manual), and definitions configured "not public by default"
-  // should produce hidden grants until the user opts in.
+  // Honor `enabled` (no grants for disabled defs) and `default_public` (hidden by default if false).
   const def = await pool.query<{ name: string; description: string; default_public: boolean; enabled: boolean }>(
     "select name, description, default_public, enabled from badge_definitions where key = $1",
     [opts.badgeKey],
@@ -7830,10 +7792,7 @@ export async function runBadgeSweeps(): Promise<void> {
 
 // ---- Endpoints ----
 
-// Explicit role guard for badge management. We don't piggyback on
-// `manage_users` here because product policy says award/revoke/edit-
-// definition must remain super_admin/admin only — even if `manage_users`
-// is ever granted to another role via the role-permission matrix.
+// Badge management is super_admin/admin only (explicit, not via manage_users).
 function requireBadgeAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
   const role = req.portalUser?.role;
   if (role !== "super_admin" && role !== "admin") {
@@ -7907,9 +7866,7 @@ router.patch("/badges/definitions/:key", requireBadgeAdmin, async (req: AuthedRe
   const description = body.description !== undefined ? String(body.description) : before.description;
   const icon = body.icon !== undefined ? String(body.icon) : before.icon;
   const category = body.category !== undefined ? String(body.category) : before.category;
-  // Admins may retune the requirements (rule_type / rule_config) on any
-  // badge — including the shipped built-ins — so the catalogue stays
-  // editable as the team's policies evolve.
+  // Built-ins are editable (rule_type / rule_config included), only deletion is blocked.
   let ruleType = before.rule_type as BadgeRuleType;
   let ruleConfig = before.rule_config ?? {};
   if (body.ruleType !== undefined) {
@@ -7957,9 +7914,7 @@ router.delete("/badges/definitions/:key", requireBadgeAdmin, async (req: AuthedR
     res.status(400).json({ message: "Built-in badges cannot be deleted; disable them instead." });
     return;
   }
-  // Write a revoke entry for each existing grant first so the audit trail
-  // for affected users records that they lost the badge as part of the
-  // catalogue deletion (rather than the grants silently disappearing).
+  // Audit per-grant revokes before deleting so users keep a trail.
   const grants = await pool.query<{ user_id: string }>(
     "select user_id from user_badges where badge_key = $1",
     [key],
@@ -8017,8 +7972,7 @@ router.get("/users/:userId/badges", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
   const targetUserId = String(req.params.userId);
   const isSelf = viewer.id === targetUserId;
-  // Reuse the same profile visibility model as /users/:userId/profile so a
-  // private profile doesn't leak its recognition data via the badges endpoint.
+  // Mirror profile visibility so private profiles don't leak badges.
   const [settings, override] = await Promise.all([
     getProfileSettings(),
     getUserProfileOverride(targetUserId),
@@ -8031,9 +7985,7 @@ router.get("/users/:userId/badges", async (req: AuthedRequest, res) => {
     res.status(403).json({ message: "Profile is not publicly visible", reason: visibility.reason });
     return;
   }
-  // Hidden badges are a per-user opt-out; only the user themselves and
-  // super_admin/admin can see hidden grants. Managers do NOT bypass this —
-  // it's a privacy setting, not a permission setting.
+  // Hidden badges only visible to self + super_admin/admin (privacy, not perm).
   const canSeeHidden = isSelf || viewer.role === "super_admin" || viewer.role === "admin";
   const r = await pool.query<UserBadgeRow>(
     `${USER_BADGE_SELECT} where ub.user_id = $1 order by ub.earned_at desc`,
@@ -8090,8 +8042,7 @@ router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) 
   const isSelf = viewer.id === targetUserId;
   const isAdminLike = viewer.role === "super_admin" || viewer.role === "admin";
   if (!isSelf && !isAdminLike) { res.status(403).json({ message: "Forbidden" }); return; }
-  // Self-edit is gated by the same role permission used elsewhere for
-  // editing one's own profile fields. Admin/super_admin always bypass.
+  // Self-edit gated by `canEditOwn`; admin/super_admin bypass.
   if (isSelf && !isAdminLike) {
     const rolePerms = await getRoleProfilePerms();
     if (!rolePerms[viewer.role]?.canEditOwn) {
@@ -8120,9 +8071,7 @@ router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) 
 
 router.get("/users/:userId/badges/history", async (req: AuthedRequest, res) => {
   await seed();
-  // History is a read-only audit view. Per product spec, admins AND
-  // managers can review any user's badge history; users always see their
-  // own. Award/revoke/edit remain admin-only via separate routes.
+  // Read-only history: self/admin/super_admin/manager.
   const viewer = req.portalUser!;
   const targetUserId = String(req.params.userId);
   const isSelf = viewer.id === targetUserId;
