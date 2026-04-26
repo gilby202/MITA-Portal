@@ -1002,6 +1002,7 @@ export default function Tasks() {
   const [search, setSearch] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
+  const [confirmingComplete, setConfirmingComplete] = useState<Task | null>(null);
   const [newRuleOpen, setNewRuleOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<RecurringRule | null>(null);
   const qc = useQueryClient();
@@ -1144,8 +1145,13 @@ export default function Tasks() {
     });
   }, [tasks, search, currentUserId, view, newlyAssignedTasks]);
 
-  async function quickComplete(t: Task, e: React.MouseEvent) {
-    e.stopPropagation();
+  function isOthersTask(t: Task): boolean {
+    if (t.assignedToId && t.assignedToId !== currentUserId) return true;
+    if (t.assignedRole && currentRole && t.assignedRole !== currentRole) return true;
+    return false;
+  }
+
+  async function doComplete(t: Task) {
     try {
       await updateTask.mutateAsync({ id: t.id, data: { status: "Completed" } });
       await qc.invalidateQueries({ queryKey: getListTasksQueryKey({ view: apiView }) });
@@ -1156,6 +1162,15 @@ export default function Tasks() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
       toast({ title: "Could not complete task", description: msg, variant: "destructive" });
+    }
+  }
+
+  function handleCompleteClick(t: Task, e: React.MouseEvent) {
+    e.stopPropagation();
+    if (canManage && isOthersTask(t)) {
+      setConfirmingComplete(t);
+    } else {
+      void doComplete(t);
     }
   }
 
@@ -1321,7 +1336,7 @@ export default function Tasks() {
                           size="sm"
                           variant="outline"
                           className="self-start"
-                          onClick={e => quickComplete(t, e)}
+                          onClick={e => handleCompleteClick(t, e)}
                         >
                           <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Complete
                         </Button>
@@ -1350,6 +1365,39 @@ export default function Tasks() {
           <RecurringRuleDialog open={!!editingRule} onClose={() => setEditingRule(null)} rule={editingRule} />
         </>
       )}
+      <AlertDialog open={!!confirmingComplete} onOpenChange={v => !v && setConfirmingComplete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Complete someone else's task?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmingComplete && (
+                <>
+                  &quot;{confirmingComplete.title}&quot; is assigned to{" "}
+                  <span className="font-medium text-gray-900 dark:text-gray-100">
+                    {confirmingComplete.assignedToName ??
+                      (confirmingComplete.assignedRole
+                        ? `the ${ROLE_LABELS[confirmingComplete.assignedRole] ?? confirmingComplete.assignedRole} role`
+                        : "another user")}
+                  </span>
+                  . Are you sure you want to mark it complete on their behalf?
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const t = confirmingComplete;
+                setConfirmingComplete(null);
+                if (t) void doComplete(t);
+              }}
+            >
+              Yes, complete it
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
