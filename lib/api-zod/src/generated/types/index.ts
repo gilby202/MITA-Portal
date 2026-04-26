@@ -8,6 +8,7 @@
 
 export * from "./activityItem";
 export * from "./announcement";
+export * from "./announcementEdit";
 export * from "./announcementInput";
 export * from "./announcementUpdateInput";
 export * from "./asset";

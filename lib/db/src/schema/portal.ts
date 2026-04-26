@@ -220,6 +220,16 @@ export const announcementsTable = pgTable("announcements", {
   updatedAt: timestamp("updated_at", { withTimezone: true }),
 });
 
+export const announcementEditsTable = pgTable("announcement_edits", {
+  id: text("id").primaryKey(),
+  announcementId: text("announcement_id").notNull(),
+  editorId: text("editor_id").notNull(),
+  field: text("field").notNull(),
+  oldValue: text("old_value"),
+  newValue: text("new_value"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const announcementReadsTable = pgTable(
   "announcement_reads",
   {

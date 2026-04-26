@@ -737,6 +737,18 @@ async function seed() {
   await pool.query("alter table recurring_rules add column if not exists time_of_day text");
   await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
+  await pool.query(`
+    create table if not exists announcement_edits (
+      id text primary key,
+      announcement_id text not null,
+      editor_id text not null,
+      field text not null,
+      old_value text,
+      new_value text,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists announcement_edits_announcement_idx on announcement_edits (announcement_id, created_at desc)");
   await pool.query("alter table notifications add column if not exists entity_type text");
   await pool.query("alter table notifications add column if not exists entity_id text");
   await pool.query("alter table notifications add column if not exists link text");
@@ -2768,6 +2780,41 @@ function canManageAnnouncement(user: PortalUser, row: { published_by_id: string 
   return isAnnouncementAdmin(user) || row.published_by_id === user.id;
 }
 
+function formatAnnouncementFieldValue(field: string, value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (field === "targetRoles") {
+    const arr = Array.isArray(value) ? value : [];
+    return JSON.stringify(arr);
+  }
+  if (field === "pinned" || field === "archived") {
+    return value ? "true" : "false";
+  }
+  if (field === "autoArchiveAt") {
+    return iso(value) ?? null;
+  }
+  return String(value);
+}
+
+async function recordAnnouncementEdit(opts: {
+  announcementId: string;
+  editorId: string;
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+}) {
+  await pool.query(
+    "insert into announcement_edits (id, announcement_id, editor_id, field, old_value, new_value) values ($1,$2,$3,$4,$5,$6)",
+    [
+      id("aedit"),
+      opts.announcementId,
+      opts.editorId,
+      opts.field,
+      formatAnnouncementFieldValue(opts.field, opts.oldValue),
+      formatAnnouncementFieldValue(opts.field, opts.newValue),
+    ],
+  );
+}
+
 function announcementToDto(row: any, user: PortalUser) {
   return {
     id: row.id,
@@ -2926,25 +2973,53 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
   const sets: string[] = [];
   const vals: unknown[] = [];
   let contentEdited = false;
+  // Track per-field changes so we can persist a history entry per change
+  // after the row update succeeds. Each entry captures the previous and new
+  // value so leaders can see exactly what changed and revert if needed.
+  const changes: { field: string; oldValue: unknown; newValue: unknown }[] = [];
   if (body.title !== undefined) {
     const t = body.title.trim();
     if (!t) { res.status(400).json({ message: "Title cannot be empty" }); return; }
+    if (t !== row.title) changes.push({ field: "title", oldValue: row.title, newValue: t });
     sets.push(`title = $${sets.length + 1}`); vals.push(t); contentEdited = true;
   }
   if (body.body !== undefined) {
     const b = body.body.trim();
     if (!b) { res.status(400).json({ message: "Body cannot be empty" }); return; }
+    if (b !== row.body) changes.push({ field: "body", oldValue: row.body, newValue: b });
     sets.push(`body = $${sets.length + 1}`); vals.push(b); contentEdited = true;
   }
   if (body.targetRoles !== undefined) {
+    const prevRoles: string[] = Array.isArray(row.target_roles) ? row.target_roles : [];
+    const nextRoles = body.targetRoles;
+    const prevKey = JSON.stringify([...prevRoles].sort());
+    const nextKey = JSON.stringify([...nextRoles].sort());
+    if (prevKey !== nextKey) {
+      changes.push({ field: "targetRoles", oldValue: prevRoles, newValue: nextRoles });
+    }
     sets.push(`target_roles = $${sets.length + 1}`); vals.push(JSON.stringify(body.targetRoles)); contentEdited = true;
   }
-  if (body.archived !== undefined) { sets.push(`archived = $${sets.length + 1}`); vals.push(body.archived); }
-  if (body.pinned !== undefined) { sets.push(`pinned = $${sets.length + 1}`); vals.push(body.pinned); }
+  if (body.archived !== undefined) {
+    if (Boolean(row.archived) !== body.archived) {
+      changes.push({ field: "archived", oldValue: Boolean(row.archived), newValue: body.archived });
+    }
+    sets.push(`archived = $${sets.length + 1}`); vals.push(body.archived);
+  }
+  if (body.pinned !== undefined) {
+    if (Boolean(row.pinned) !== body.pinned) {
+      changes.push({ field: "pinned", oldValue: Boolean(row.pinned), newValue: body.pinned });
+    }
+    sets.push(`pinned = $${sets.length + 1}`); vals.push(body.pinned);
+  }
   if (body.autoArchiveAt !== undefined) {
     let parsed: Date | null;
     try { parsed = (parseOptionalDate(body.autoArchiveAt) as Date | null) ?? null; }
     catch { res.status(400).json({ message: "Invalid autoArchiveAt" }); return; }
+    const prevIso = iso(row.auto_archive_at);
+    const nextIso = parsed ? iso(parsed) : null;
+    if (prevIso !== nextIso) {
+      changes.push({ field: "autoArchiveAt", oldValue: row.auto_archive_at ?? null, newValue: parsed });
+    }
     sets.push(`auto_archive_at = $${sets.length + 1}`);
     vals.push(parsed);
   }
@@ -2954,6 +3029,15 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
   if (sets.length > 0) {
     vals.push(params.id);
     await pool.query(`update announcements set ${sets.join(", ")} where id = $${vals.length}`, vals);
+  }
+  for (const change of changes) {
+    await recordAnnouncementEdit({
+      announcementId: params.id,
+      editorId: user.id,
+      field: change.field,
+      oldValue: change.oldValue,
+      newValue: change.newValue,
+    });
   }
   await audit(user.id, "announcement_update", "announcement", params.id, `${user.name} updated announcement ${row.title}`);
   // Mention fan-out for *newly added* @mentions only.
@@ -3013,6 +3097,42 @@ router.patch("/announcements/:id", async (req: AuthedRequest, res) => {
   res.json(api.UpdateAnnouncementResponse.parse(announcementToDto(updated.rows[0], user)));
 });
 
+router.get("/announcements/:id/history", async (req: AuthedRequest, res) => {
+  const params = api.ListAnnouncementHistoryParams.parse(req.params);
+  const user = req.portalUser!;
+  const found = await pool.query(
+    "select * from announcements where id = $1",
+    [params.id],
+  );
+  const row = found.rows[0];
+  if (!row) { res.status(404).json({ message: "Announcement not found" }); return; }
+  // History is a management/audit surface: only the original author and
+  // announcement admins can see who changed what. Other teammates in the
+  // audience can read the post but not its edit log.
+  if (!canManageAnnouncement(user, row)) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const result = await pool.query(
+    `select e.*, u.name as editor_name
+       from announcement_edits e
+       left join portal_users u on u.id = e.editor_id
+      where e.announcement_id = $1
+      order by e.created_at desc`,
+    [params.id],
+  );
+  res.json(api.ListAnnouncementHistoryResponse.parse(result.rows.map((r) => ({
+    id: r.id,
+    announcementId: r.announcement_id,
+    editorId: r.editor_id,
+    editorName: r.editor_name ?? "Unknown",
+    field: r.field,
+    oldValue: r.old_value,
+    newValue: r.new_value,
+    editedAt: iso(r.created_at) ?? today(),
+  }))));
+});
+
 router.delete("/announcements/:id", async (req: AuthedRequest, res) => {
   const params = api.DeleteAnnouncementParams.parse(req.params);
   const user = req.portalUser!;
@@ -3023,6 +3143,7 @@ router.delete("/announcements/:id", async (req: AuthedRequest, res) => {
     res.status(403).json({ message: "Forbidden" }); return;
   }
   await pool.query("delete from announcement_reads where announcement_id = $1", [params.id]);
+  await pool.query("delete from announcement_edits where announcement_id = $1", [params.id]);
   await pool.query("delete from announcements where id = $1", [params.id]);
   await audit(user.id, "announcement_delete", "announcement", params.id, `${user.name} deleted announcement ${row.title}`);
   res.status(204).end();

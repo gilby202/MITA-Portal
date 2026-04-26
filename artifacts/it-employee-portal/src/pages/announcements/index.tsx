@@ -3,12 +3,13 @@ import {
   useListAnnouncements,
   useCreateAnnouncement,
   useGetSession,
+  useListAnnouncementHistory,
   markAnnouncementRead,
   updateAnnouncement,
   deleteAnnouncement,
   getListAnnouncementsQueryKey,
 } from "@workspace/api-client-react";
-import type { Announcement, UserRole, AnnouncementInput } from "@workspace/api-client-react";
+import type { Announcement, AnnouncementEdit, UserRole, AnnouncementInput } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -32,8 +33,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
-  Plus, Pin, PinOff, Search, Megaphone, AlertTriangle, MoreVertical, Archive, ArchiveRestore, Trash2, Clock, Pencil,
+  Plus, Pin, PinOff, Search, Megaphone, AlertTriangle, MoreVertical, Archive, ArchiveRestore, Trash2, Clock, Pencil, History,
 } from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { UserAvatar } from "@/components/user-avatar";
 
@@ -108,9 +110,10 @@ interface AnnouncementCardProps {
   onSchedule: (a: Announcement) => void;
   onDelete: (a: Announcement) => void;
   onEdit: (a: Announcement) => void;
+  onViewHistory: (a: Announcement) => void;
 }
 
-function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete, onEdit }: AnnouncementCardProps) {
+function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete, onEdit, onViewHistory }: AnnouncementCardProps) {
   const accent = a.archived
     ? "border-l-gray-300"
     : a.pinned
@@ -175,6 +178,9 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
                 <DropdownMenuItem onClick={() => onArchive(a, !a.archived)}>
                   {a.archived ? <><ArchiveRestore className="h-4 w-4 mr-2" /> Unarchive</> : <><Archive className="h-4 w-4 mr-2" /> Archive</>}
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => onViewHistory(a)}>
+                  <History className="h-4 w-4 mr-2" /> View edit history
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950/30"
@@ -202,12 +208,23 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
             {a.updatedAt && (
               <>
                 <span className="text-gray-400">·</span>
-                <span
-                  className="text-gray-500 italic"
-                  title={`Last edited ${new Date(a.updatedAt).toLocaleString()}`}
-                >
-                  edited {formatPublished(a.updatedAt)}
-                </span>
+                {a.canManage ? (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); onViewHistory(a); }}
+                    className="text-gray-500 italic hover:text-blue-600 hover:underline focus:outline-none focus-visible:underline"
+                    title={`Last edited ${new Date(a.updatedAt).toLocaleString()} — click for history`}
+                  >
+                    edited {formatPublished(a.updatedAt)}
+                  </button>
+                ) : (
+                  <span
+                    className="text-gray-500 italic"
+                    title={`Last edited ${new Date(a.updatedAt).toLocaleString()}`}
+                  >
+                    edited {formatPublished(a.updatedAt)}
+                  </span>
+                )}
               </>
             )}
           </div>
@@ -492,6 +509,137 @@ function EditAnnouncementDialog({ announcement, onClose, onSaved }: EditAnnounce
   );
 }
 
+const HISTORY_FIELD_LABELS: Record<string, string> = {
+  title: "Title",
+  body: "Body",
+  targetRoles: "Audience",
+  pinned: "Pinned",
+  archived: "Archived",
+  autoArchiveAt: "Auto-archive",
+};
+
+function formatHistoryValue(field: string, value: string | null): string {
+  if (value === null || value === "") return "—";
+  if (field === "targetRoles") {
+    try {
+      const arr = JSON.parse(value) as string[];
+      if (!Array.isArray(arr) || arr.length === 0) return "Everyone";
+      return arr.map((r) => ROLE_LABELS[r as UserRole] ?? r).join(", ");
+    } catch {
+      return value;
+    }
+  }
+  if (field === "pinned" || field === "archived") {
+    return value === "true" ? "Yes" : "No";
+  }
+  if (field === "autoArchiveAt") {
+    const d = new Date(value);
+    if (!isNaN(d.getTime())) return d.toLocaleString();
+    return value;
+  }
+  return value;
+}
+
+interface HistoryDialogProps {
+  announcement: Announcement | null;
+  onClose: () => void;
+}
+
+function HistoryDialog({ announcement, onClose }: HistoryDialogProps) {
+  const { data, isLoading, isError, refetch } = useListAnnouncementHistory(
+    announcement?.id ?? "",
+    { query: { enabled: !!announcement } },
+  );
+
+  if (!announcement) return null;
+
+  const edits: AnnouncementEdit[] = data ?? [];
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <History className="h-4 w-4" /> Edit history
+          </DialogTitle>
+          <DialogDescription>
+            Every change to "{announcement.title}", newest first.
+          </DialogDescription>
+        </DialogHeader>
+        <ScrollArea className="flex-1 -mx-6 px-6">
+          {isLoading && (
+            <div className="space-y-3 py-2">
+              {[1, 2, 3].map((i) => (
+                <Skeleton key={i} className="h-16 w-full" />
+              ))}
+            </div>
+          )}
+          {isError && !isLoading && (
+            <div className="py-6 text-center text-sm text-gray-500">
+              <AlertTriangle className="mx-auto h-6 w-6 text-red-400 mb-2" />
+              Couldn't load history.
+              <div className="mt-2">
+                <Button size="sm" variant="outline" onClick={() => refetch()}>Try again</Button>
+              </div>
+            </div>
+          )}
+          {!isLoading && !isError && edits.length === 0 && (
+            <p className="py-6 text-center text-sm text-gray-500">
+              No edits yet.
+            </p>
+          )}
+          {!isLoading && !isError && edits.length > 0 && (
+            <ol className="space-y-3 py-2">
+              {edits.map((edit) => (
+                <li
+                  key={edit.id}
+                  className="rounded-md border p-3 text-sm bg-white dark:bg-gray-950"
+                  data-testid="ann-history-entry"
+                >
+                  <div className="flex items-center justify-between gap-3 mb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <UserAvatar name={edit.editorName} size="xs" />
+                      <span className="font-medium text-gray-900 dark:text-gray-100 truncate">
+                        {edit.editorName}
+                      </span>
+                      <span className="text-gray-500">
+                        changed {HISTORY_FIELD_LABELS[edit.field] ?? edit.field}
+                      </span>
+                    </div>
+                    <span
+                      className="text-xs text-gray-500 shrink-0"
+                      title={new Date(edit.editedAt).toLocaleString()}
+                    >
+                      {formatPublished(edit.editedAt)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <div className="rounded border bg-red-50/50 dark:bg-red-950/10 p-2">
+                      <div className="font-semibold text-red-700 dark:text-red-400 mb-1">From</div>
+                      <div className="whitespace-pre-wrap break-words text-gray-700 dark:text-gray-300">
+                        {formatHistoryValue(edit.field, edit.oldValue)}
+                      </div>
+                    </div>
+                    <div className="rounded border bg-green-50/50 dark:bg-green-950/10 p-2">
+                      <div className="font-semibold text-green-700 dark:text-green-400 mb-1">To</div>
+                      <div className="whitespace-pre-wrap break-words text-gray-700 dark:text-gray-300">
+                        {formatHistoryValue(edit.field, edit.newValue)}
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </ScrollArea>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 interface ScheduleDialogProps {
   announcement: Announcement | null;
   onClose: () => void;
@@ -571,6 +719,7 @@ export default function Announcements() {
   const [scheduleTarget, setScheduleTarget] = useState<Announcement | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Announcement | null>(null);
   const [editTarget, setEditTarget] = useState<Announcement | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<Announcement | null>(null);
 
   const archivedCount = useMemo(
     () => (announcements ?? []).filter((a) => a.archived).length,
@@ -777,6 +926,7 @@ export default function Announcements() {
               onSchedule={setScheduleTarget}
               onDelete={setDeleteTarget}
               onEdit={setEditTarget}
+              onViewHistory={setHistoryTarget}
             />
           ))}
         </section>
@@ -799,6 +949,7 @@ export default function Announcements() {
               onSchedule={setScheduleTarget}
               onDelete={setDeleteTarget}
               onEdit={setEditTarget}
+              onViewHistory={setHistoryTarget}
             />
           ))}
         </section>
@@ -816,6 +967,11 @@ export default function Announcements() {
         announcement={scheduleTarget}
         onClose={() => setScheduleTarget(null)}
         onSave={handleSaveSchedule}
+      />
+
+      <HistoryDialog
+        announcement={historyTarget}
+        onClose={() => setHistoryTarget(null)}
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>

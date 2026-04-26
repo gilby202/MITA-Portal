@@ -1679,6 +1679,27 @@ export const DeleteAnnouncementParams = zod.object({
 });
 
 /**
+ * @summary Announcement edit history
+ */
+export const ListAnnouncementHistoryParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListAnnouncementHistoryResponseItem = zod.object({
+  id: zod.string(),
+  announcementId: zod.string(),
+  editorId: zod.string(),
+  editorName: zod.string(),
+  field: zod.string(),
+  oldValue: zod.string().nullable(),
+  newValue: zod.string().nullable(),
+  editedAt: zod.string(),
+});
+export const ListAnnouncementHistoryResponse = zod.array(
+  ListAnnouncementHistoryResponseItem,
+);
+
+/**
  * @summary SOP library
  */
 export const ListSopsResponseItem = zod.object({

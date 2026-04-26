@@ -802,6 +802,22 @@ paths:
       responses:
         "204":
           description: Deleted
+  /announcements/{id}/history:
+    get:
+      operationId: listAnnouncementHistory
+      tags: [portal]
+      summary: Announcement edit history
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Edits, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AnnouncementEdit"
   /sops:
     get:
       operationId: listSops
@@ -2446,6 +2462,18 @@ components:
             $ref: "#/components/schemas/UserRole"
         autoArchiveAt: { type: string, nullable: true }
       required: [title, body, pinned, targetRoles]
+    AnnouncementEdit:
+      type: object
+      properties:
+        id: { type: string }
+        announcementId: { type: string }
+        editorId: { type: string }
+        editorName: { type: string }
+        field: { type: string }
+        oldValue: { type: string, nullable: true }
+        newValue: { type: string, nullable: true }
+        editedAt: { type: string }
+      required: [id, announcementId, editorId, editorName, field, oldValue, newValue, editedAt]
     AnnouncementUpdateInput:
       type: object
       properties:

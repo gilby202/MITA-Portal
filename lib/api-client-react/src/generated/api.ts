@@ -19,6 +19,7 @@ import type {
 import type {
   ActivityItem,
   Announcement,
+  AnnouncementEdit,
   AnnouncementInput,
   AnnouncementUpdateInput,
   Asset,
@@ -4269,6 +4270,95 @@ export const useDeleteAnnouncement = <
 > => {
   return useMutation(getDeleteAnnouncementMutationOptions(options));
 };
+
+/**
+ * @summary Announcement edit history
+ */
+export const getListAnnouncementHistoryUrl = (id: string) => {
+  return `/api/announcements/${id}/history`;
+};
+
+export const listAnnouncementHistory = async (
+  id: string,
+  options?: RequestInit,
+): Promise<AnnouncementEdit[]> => {
+  return customFetch<AnnouncementEdit[]>(getListAnnouncementHistoryUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAnnouncementHistoryQueryKey = (id: string) => {
+  return [`/api/announcements/${id}/history`] as const;
+};
+
+export const getListAnnouncementHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAnnouncementHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAnnouncementHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAnnouncementHistoryQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAnnouncementHistory>>
+  > = ({ signal }) =>
+    listAnnouncementHistory(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAnnouncementHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAnnouncementHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAnnouncementHistory>>
+>;
+export type ListAnnouncementHistoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Announcement edit history
+ */
+
+export function useListAnnouncementHistory<
+  TData = Awaited<ReturnType<typeof listAnnouncementHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAnnouncementHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAnnouncementHistoryQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary SOP library

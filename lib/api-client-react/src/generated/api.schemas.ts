@@ -742,6 +742,17 @@ export interface AnnouncementInput {
   autoArchiveAt?: string | null;
 }
 
+export interface AnnouncementEdit {
+  id: string;
+  announcementId: string;
+  editorId: string;
+  editorName: string;
+  field: string;
+  oldValue: string | null;
+  newValue: string | null;
+  editedAt: string;
+}
+
 export interface AnnouncementUpdateInput {
   title?: string;
   body?: string;
