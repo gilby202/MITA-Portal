@@ -132,6 +132,22 @@ export default function TicketDetail() {
     if (!ticket) return;
     setSaving(true);
     try {
+      const isClosing = draftStatus === "Closed" && ticket.status !== "Closed";
+      let timerAutoStopped = false;
+      if (isClosing && myActiveSession) {
+        try {
+          await stopWork.mutateAsync({ id: id!, data: { notes: "Auto-stopped when ticket closed" } });
+          timerAutoStopped = true;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Unknown error";
+          toast({
+            title: "Couldn't stop your timer",
+            description: `${msg} Please stop your timer manually before closing the ticket.`,
+            variant: "destructive",
+          });
+          return;
+        }
+      }
       const updates: Record<string, unknown> = {};
       if (draftStatus !== ticket.status) updates.status = draftStatus;
       if (draftPriority !== ticket.priority) updates.priority = draftPriority;
@@ -141,8 +157,14 @@ export default function TicketDetail() {
       if (JSON.stringify([...draftAllowedRoles].sort()) !== JSON.stringify([...(ticket.allowedRoles ?? [])].sort())) updates.allowedRoles = draftAllowedRoles;
       await updateTicket.mutateAsync({ id: id!, data: updates as any });
       refetch();
+      refetchWork();
       qc.invalidateQueries({ queryKey: ["/api/tickets"] });
-      toast({ title: "Ticket updated", description: "Changes saved successfully." });
+      toast({
+        title: "Ticket updated",
+        description: timerAutoStopped
+          ? "Changes saved. Your timer was stopped automatically."
+          : "Changes saved successfully.",
+      });
     } finally {
       setSaving(false);
       setShowSaveConfirm(false);
