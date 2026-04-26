@@ -2046,6 +2046,17 @@ router.post("/time-clock/auto-clock-out", async (req: AuthedRequest, res) => {
       [body.reason, active.rows[0].id],
     );
     await audit(user.id, "auto_clock_out", "time_entry", active.rows[0].id, `${user.name} auto clocked out: ${body.reason}`);
+
+    // Auto-stop any active ticket work sessions for this user, mirroring
+    // the manual clock-out behavior so timers don't run after the user is
+    // no longer on the clock.
+    const stopped = await pool.query<{ id: string; ticket_id: string }>(
+      "update ticket_work_sessions set stopped_at = now(), notes = concat(coalesce(notes,''), case when coalesce(notes,'') = '' then '' else ' | ' end, $1::text) where user_id = $2 and stopped_at is null returning id, ticket_id",
+      [`Auto-stopped on auto clock out: ${body.reason}`, user.id],
+    );
+    for (const row of stopped.rows) {
+      await audit(user.id, "ticket_work_stop", "ticket", row.ticket_id, `${user.name}'s ticket timer was auto-stopped (auto clocked out: ${body.reason})`);
+    }
   }
   res.json(api.AutoClockOutResponse.parse(await timeStatus(user.id)));
 });
