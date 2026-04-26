@@ -2495,21 +2495,32 @@ const RECURRING_RULE_SELECT = `
   left join tickets t on t.id = rr.ticket_id
 `;
 
-function computeNextRunAt(cadence: string, dayOfWeek: number | null | undefined, dayOfMonth: number | null | undefined, timeOfDay: string | null | undefined): Date {
-  const now = new Date();
-  const next = new Date(now);
+/**
+ * Compute the next scheduled occurrence of a recurring rule strictly after the
+ * given `after` timestamp. Used both to advance `next_run_at` to its next
+ * future slot (anchor = now) and to enumerate missed occurrences during
+ * catch-up after server downtime (anchor = previous occurrence).
+ */
+function computeNextOccurrenceAfter(
+  cadence: string,
+  dayOfWeek: number | null | undefined,
+  dayOfMonth: number | null | undefined,
+  timeOfDay: string | null | undefined,
+  after: Date,
+): Date {
   let hours = 9, minutes = 0;
   if (timeOfDay && /^\d{1,2}:\d{2}$/.test(timeOfDay)) {
     const [h, m] = timeOfDay.split(":").map(Number);
     hours = h; minutes = m;
   }
+  const next = new Date(after);
   next.setHours(hours, minutes, 0, 0);
   if (cadence === "daily") {
-    if (next <= now) next.setDate(next.getDate() + 1);
+    if (next <= after) next.setDate(next.getDate() + 1);
   } else if (cadence === "weekly") {
     const target = typeof dayOfWeek === "number" ? dayOfWeek : next.getDay();
     let diff = (target - next.getDay() + 7) % 7;
-    if (diff === 0 && next <= now) diff = 7;
+    if (diff === 0 && next <= after) diff = 7;
     next.setDate(next.getDate() + diff);
   } else if (cadence === "monthly" || cadence === "quarterly") {
     const target = typeof dayOfMonth === "number" ? dayOfMonth : next.getDate();
@@ -2520,7 +2531,7 @@ function computeNextRunAt(cadence: string, dayOfWeek: number | null | undefined,
       return monthStart;
     };
     let candidate = setToTargetDay(next);
-    if (candidate <= now) {
+    if (candidate <= after) {
       const bumped = new Date(next.getFullYear(), next.getMonth() + (cadence === "quarterly" ? 3 : 1), 1);
       candidate = setToTargetDay(bumped);
     }
@@ -2528,6 +2539,24 @@ function computeNextRunAt(cadence: string, dayOfWeek: number | null | undefined,
   }
   return next;
 }
+
+function computeNextRunAt(cadence: string, dayOfWeek: number | null | undefined, dayOfMonth: number | null | undefined, timeOfDay: string | null | undefined): Date {
+  return computeNextOccurrenceAfter(cadence, dayOfWeek, dayOfMonth, timeOfDay, new Date());
+}
+
+/**
+ * Maximum number of catch-up tasks generated for a single recurring rule in
+ * one sweep. If the server has been down long enough that more occurrences
+ * were missed than this cap, the remaining ones are skipped and `next_run_at`
+ * is fast-forwarded to the next future slot. This keeps a long outage from
+ * generating thousands of tasks at once. Configurable via env so different
+ * deployments can pick a value that matches their workflow.
+ */
+const RECURRING_TASK_CATCH_UP_CAP = (() => {
+  const raw = Number(process.env["RECURRING_TASK_MAX_CATCH_UP"]);
+  if (Number.isFinite(raw) && raw >= 1) return Math.floor(raw);
+  return 14;
+})();
 
 type RecurringGenerationRow = {
   id: string;
@@ -2559,48 +2588,88 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
           order by next_run_at asc
           limit 200`,
       );
+      const now = new Date();
       for (const rule of due.rows) {
-        const dueDate = rule.next_run_at instanceof Date ? rule.next_run_at : new Date(rule.next_run_at);
         const assignedToId = rule.assignment_type === "employee" ? rule.assignee : null;
         const assignedRole = rule.assignment_type === "role" ? rule.assignee : null;
-        const taskId = id("task");
         const priority = rule.priority ?? "Medium";
         const title = rule.title;
-        const notes = `Auto-generated from recurring rule "${rule.title}".`;
         const createdById = "system";
-        await pool.query(
-          `insert into tasks (id, title, assigned_to_id, assigned_role, client_id, ticket_id, due_date, priority, status, recurring, source_rule_id, notes, created_by_id)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,'Pending', true, $9, $10, $11)`,
-          [taskId, title, assignedToId, assignedRole, rule.client_id, rule.ticket_id, dueDate, priority, rule.id, notes, createdById],
-        );
-        try {
-          if (assignedToId) {
-            await createNotification({
-              recipients: { userId: assignedToId },
-              category: "task.assigned",
-              title: `Recurring task generated: ${title}`,
-              body: `A new task from "${rule.title}" was generated for you, due ${dueDate.toLocaleString()}.`,
-              type: "task",
-              entityType: "task",
-              entityId: taskId,
-            });
-          } else if (assignedRole) {
-            await createNotification({
-              recipients: { role: assignedRole as Role },
-              category: "task.assigned",
-              title: `Recurring task generated: ${title}`,
-              body: `A new task from "${rule.title}" was generated for the ${assignedRole} role, due ${dueDate.toLocaleString()}.`,
-              type: "task",
-              entityType: "task",
-              entityId: taskId,
-            });
-          }
-        } catch (notifyErr) {
-          logger.error({ err: notifyErr, taskId }, "Failed to send recurring-task notification");
+
+        // Enumerate every occurrence at or before `now` starting from the
+        // rule's stored `next_run_at`. If the server has been down (or the
+        // rule's `next_run_at` was set far in the past), this collects the
+        // entire missed backlog so we can decide which slots to actually
+        // create tasks for.
+        //
+        // A hard ceiling guards against a misconfigured cadence producing an
+        // infinite loop; in practice the catch-up cap below is what bounds
+        // the user-visible behavior.
+        const ENUMERATION_HARD_LIMIT = 10_000;
+        let cursor = rule.next_run_at instanceof Date ? rule.next_run_at : new Date(rule.next_run_at);
+        const missed: Date[] = [];
+        while (cursor <= now && missed.length < ENUMERATION_HARD_LIMIT) {
+          missed.push(new Date(cursor));
+          cursor = computeNextOccurrenceAfter(rule.cadence, rule.day_of_week, rule.day_of_month, rule.time_of_day, cursor);
         }
-        const next = computeNextRunAt(rule.cadence, rule.day_of_week, rule.day_of_month, rule.time_of_day);
-        await pool.query(`update recurring_rules set next_run_at = $1 where id = $2`, [next, rule.id]);
-        generated++;
+
+        // When more occurrences were missed than the per-rule cap allows,
+        // keep the *most recent* N — recent missed work is almost always more
+        // actionable than work from weeks or months ago. Older missed slots
+        // are dropped (and counted in the warning log) so a long outage can
+        // never create thousands of tasks at once.
+        let toCreate = missed;
+        let skipped = 0;
+        if (missed.length > RECURRING_TASK_CATCH_UP_CAP) {
+          skipped = missed.length - RECURRING_TASK_CATCH_UP_CAP;
+          toCreate = missed.slice(-RECURRING_TASK_CATCH_UP_CAP);
+          logger.warn(
+            { ruleId: rule.id, cap: RECURRING_TASK_CATCH_UP_CAP, skipped, totalMissed: missed.length },
+            "Recurring rule catch-up cap reached; dropping oldest missed occurrences",
+          );
+        }
+
+        for (const dueDate of toCreate) {
+          const taskId = id("task");
+          const notes = `Auto-generated from recurring rule "${rule.title}".`;
+          await pool.query(
+            `insert into tasks (id, title, assigned_to_id, assigned_role, client_id, ticket_id, due_date, priority, status, recurring, source_rule_id, notes, created_by_id)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,'Pending', true, $9, $10, $11)`,
+            [taskId, title, assignedToId, assignedRole, rule.client_id, rule.ticket_id, dueDate, priority, rule.id, notes, createdById],
+          );
+          try {
+            if (assignedToId) {
+              await createNotification({
+                recipients: { userId: assignedToId },
+                category: "task.assigned",
+                title: `Recurring task generated: ${title}`,
+                body: `A new task from "${rule.title}" was generated for you, due ${dueDate.toLocaleString()}.`,
+                type: "task",
+                entityType: "task",
+                entityId: taskId,
+              });
+            } else if (assignedRole) {
+              await createNotification({
+                recipients: { role: assignedRole as Role },
+                category: "task.assigned",
+                title: `Recurring task generated: ${title}`,
+                body: `A new task from "${rule.title}" was generated for the ${assignedRole} role, due ${dueDate.toLocaleString()}.`,
+                type: "task",
+                entityType: "task",
+                entityId: taskId,
+              });
+            }
+          } catch (notifyErr) {
+            logger.error({ err: notifyErr, taskId }, "Failed to send recurring-task notification");
+          }
+          generated++;
+        }
+
+        // `cursor` is the first occurrence strictly after `now` once the loop
+        // above exits, so it's the correct value for `next_run_at` going
+        // forward. If nothing was missed (rule wasn't actually due), `cursor`
+        // still points at the original `next_run_at`, which is fine.
+        await pool.query(`update recurring_rules set next_run_at = $1 where id = $2`, [cursor, rule.id]);
       }
     } catch (err) {
       logger.error({ err }, "Failed to generate recurring tasks");
