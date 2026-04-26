@@ -2700,6 +2700,11 @@ export const ListChecklistTemplatesResponseItem = zod.object({
       sortOrder: zod.number(),
     }),
   ),
+  configured: zod
+    .boolean()
+    .describe(
+      "True if an admin has explicitly saved a template for this role+cadence (including saving an empty list to disable that cadence's checklist). False means no admin has touched it and daily checklists will fall back to default placeholder items (other cadences fall back to empty when unconfigured).",
+    ),
 });
 export const ListChecklistTemplatesResponse = zod.array(
   ListChecklistTemplatesResponseItem,
@@ -2745,6 +2750,11 @@ export const UpdateChecklistTemplateResponse = zod.object({
       sortOrder: zod.number(),
     }),
   ),
+  configured: zod
+    .boolean()
+    .describe(
+      "True if an admin has explicitly saved a template for this role+cadence (including saving an empty list to disable that cadence's checklist). False means no admin has touched it and daily checklists will fall back to default placeholder items (other cadences fall back to empty when unconfigured).",
+    ),
 });
 
 /**

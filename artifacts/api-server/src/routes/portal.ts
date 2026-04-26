@@ -826,6 +826,43 @@ async function seed() {
   await pool.query("alter table daily_checklists add column if not exists period_key text");
   await pool.query("update daily_checklists set period_key = date where period_key is null");
   await pool.query("create unique index if not exists daily_checklists_user_cadence_period_uniq on daily_checklists (user_id, cadence, period_key)");
+  // Tracks which (role, cadence) checklist templates have been explicitly set
+  // by an admin (including being explicitly cleared to disable that cadence's
+  // checklist for the role). The presence of a row means "do not fall back to
+  // default placeholder items if the template is empty"; the absence of a row
+  // means "no admin has touched this, so fall back to defaults if empty".
+  await pool.query(`
+    create table if not exists checklist_template_settings (
+      role text not null,
+      cadence text not null default 'daily',
+      configured_at timestamptz not null default now(),
+      configured_by text,
+      primary key (role, cadence)
+    )
+  `);
+  // Add the cadence column on legacy databases that created the table before
+  // cadence existed. The column ships with a default so existing rows are
+  // safely backfilled to "daily", which matches the prior single-cadence
+  // behavior.
+  await pool.query("alter table checklist_template_settings add column if not exists cadence text not null default 'daily'");
+  // On legacy DBs the primary key was just (role); we now need (role, cadence)
+  // for the per-cadence ON CONFLICT upsert in PUT /checklist-templates/:role/:cadence
+  // to work. This is a no-op when the PK already includes both columns.
+  await pool.query(`
+    do $$
+    begin
+      if exists (
+        select 1
+        from pg_constraint
+        where conrelid = 'checklist_template_settings'::regclass
+          and contype = 'p'
+          and array_length(conkey, 1) = 1
+      ) then
+        alter table checklist_template_settings drop constraint checklist_template_settings_pkey;
+        alter table checklist_template_settings add primary key (role, cadence);
+      end if;
+    end$$;
+  `);
   await pool.query(`
     create table if not exists sop_revisions (
       id text primary key,
@@ -1322,6 +1359,19 @@ function periodKeyFor(cadence: Cadence, dateStr: string): string {
   return `${target.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
+// Generic placeholder items used as a last-resort fallback the very first time
+// a role generates a daily checklist when no admin has ever touched the
+// template (and no seed exists). Once an admin saves a template — including
+// saving it as an empty list to intentionally disable that cadence's
+// checklist for the role — we honor that choice and never fall back to these
+// defaults again. Non-daily cadences have no built-in defaults; an
+// unconfigured weekly/monthly template just yields an empty checklist.
+const DEFAULT_CHECKLIST_LABELS = [
+  "Review assigned work",
+  "Update notes before handoff",
+  "Check notifications",
+];
+
 async function currentChecklist(user: PortalUser, cadence: Cadence) {
   const periodKey = periodKeyFor(cadence, dateOnly());
   let result = await pool.query(
@@ -1343,11 +1393,27 @@ async function currentChecklist(user: PortalUser, cadence: Cadence) {
         "select label from checklist_templates where role = $1 and cadence = $2 order by sort_order, id",
         [user.role, cadence],
       );
-      const labels = tplResult.rows.length > 0
-        ? tplResult.rows.map((r) => r.label as string)
-        : cadence === "daily"
-          ? ["Review assigned work", "Update notes before handoff", "Check notifications"]
-          : [];
+      let labels: string[];
+      if (tplResult.rows.length > 0) {
+        labels = tplResult.rows.map((r) => r.label as string);
+      } else {
+        // No template rows for this (role, cadence). Distinguish "admin
+        // explicitly cleared the template" (row present in
+        // checklist_template_settings → leave empty) from "no admin has ever
+        // configured this" (no row → fall back to generic daily placeholders
+        // so a new role isn't silently checklist-less on day one). Non-daily
+        // cadences have no implicit defaults — they only ever produce items
+        // when an admin sets them.
+        const cfg = await pool.query(
+          "select 1 from checklist_template_settings where role = $1 and cadence = $2",
+          [user.role, cadence],
+        );
+        if (cfg.rows.length > 0 || cadence !== "daily") {
+          labels = [];
+        } else {
+          labels = DEFAULT_CHECKLIST_LABELS;
+        }
+      }
       for (let i = 0; i < labels.length; i++) {
         await pool.query(
           "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)",
@@ -4831,9 +4897,23 @@ router.get("/checklist-templates", requirePermission("manage_users"), async (_re
     if (!grouped[key]) grouped[key] = [];
     grouped[key].push({ id: row.id, label: row.label, sortOrder: row.sort_order });
   }
-  const templates = Object.entries(grouped).map(([key, items]) => {
+  const settingsResult = await pool.query("select role, cadence from checklist_template_settings");
+  const configuredKeys = new Set<string>(
+    settingsResult.rows.map((r) => `${r.role as string}::${(r.cadence as string) ?? "daily"}`),
+  );
+  // Surface every (role, cadence) that has either rows or a settings marker,
+  // so the UI can show roles whose checklist for a cadence is explicitly
+  // disabled (configured + empty) too.
+  const allKeys = new Set<string>([...Object.keys(grouped), ...configuredKeys]);
+  const templates = Array.from(allKeys).map((key) => {
     const [role, cadence] = key.split("::");
-    return { role, cadence: cadence as Cadence, items };
+    const items = grouped[key] ?? [];
+    return {
+      role,
+      cadence: cadence as Cadence,
+      items,
+      configured: configuredKeys.has(key) || items.length > 0,
+    };
   });
   res.json(api.ListChecklistTemplatesResponse.parse(templates));
 });
@@ -4847,12 +4927,23 @@ router.put("/checklist-templates/:role/:cadence", requirePermission("manage_user
     if (!label) continue;
     await pool.query("insert into checklist_templates (id, role, label, sort_order, cadence) values ($1,$2,$3,$4,$5)", [id("clt"), params.role, label, i, params.cadence]);
   }
+  // Record that an admin has explicitly configured this (role, cadence)
+  // template. Even when the saved list is empty, the marker tells
+  // currentChecklist not to fall back to placeholder defaults — the admin
+  // truly wants no checklist for this role at this cadence.
+  await pool.query(
+    `insert into checklist_template_settings (role, cadence, configured_at, configured_by)
+     values ($1, $2, now(), $3)
+     on conflict (role, cadence) do update set configured_at = excluded.configured_at, configured_by = excluded.configured_by`,
+    [params.role, params.cadence, req.portalUser!.id],
+  );
   await audit(req.portalUser!.id, "checklist_template_update", "checklist_template", `${params.role}:${params.cadence}`, `${req.portalUser!.name} updated ${params.cadence} checklist template for ${params.role}`);
   const result = await pool.query("select * from checklist_templates where role = $1 and cadence = $2 order by sort_order, id", [params.role, params.cadence]);
   res.json(api.UpdateChecklistTemplateResponse.parse({
     role: params.role,
     cadence: params.cadence,
     items: result.rows.map((r) => ({ id: r.id, label: r.label, sortOrder: r.sort_order })),
+    configured: true,
   }));
 });
 

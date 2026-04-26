@@ -13,4 +13,6 @@ export interface ChecklistTemplate {
   role: UserRole;
   cadence: ChecklistCadence;
   items: ChecklistTemplateItem[];
+  /** True if an admin has explicitly saved a template for this role+cadence (including saving an empty list to disable that cadence's checklist). False means no admin has touched it and daily checklists will fall back to default placeholder items (other cadences fall back to empty when unconfigured). */
+  configured: boolean;
 }
