@@ -29,6 +29,8 @@ import type {
   AutoClockOutInput,
   Branding,
   BrandingInput,
+  BulkImportAssetsInput,
+  BulkImportAssetsResult,
   ChecklistCadence,
   ChecklistItemCreateInput,
   ChecklistItemUpdateInput,
@@ -45,6 +47,7 @@ import type {
   CommentInput,
   DailyChecklist,
   DashboardResponse,
+  ExportAssetsCsvParams,
   ExportLogInput,
   Feature,
   GetCurrentChecklistParams,
@@ -7179,6 +7182,193 @@ export function useListAssetAssignmentHistory<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getListAssetAssignmentHistoryQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Bulk-create assets from a parsed CSV
+ */
+export const getBulkImportAssetsUrl = () => {
+  return `/api/assets/bulk-import`;
+};
+
+export const bulkImportAssets = async (
+  bulkImportAssetsInput: BulkImportAssetsInput,
+  options?: RequestInit,
+): Promise<BulkImportAssetsResult> => {
+  return customFetch<BulkImportAssetsResult>(getBulkImportAssetsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(bulkImportAssetsInput),
+  });
+};
+
+export const getBulkImportAssetsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof bulkImportAssets>>,
+    TError,
+    { data: BodyType<BulkImportAssetsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof bulkImportAssets>>,
+  TError,
+  { data: BodyType<BulkImportAssetsInput> },
+  TContext
+> => {
+  const mutationKey = ["bulkImportAssets"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof bulkImportAssets>>,
+    { data: BodyType<BulkImportAssetsInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return bulkImportAssets(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type BulkImportAssetsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof bulkImportAssets>>
+>;
+export type BulkImportAssetsMutationBody = BodyType<BulkImportAssetsInput>;
+export type BulkImportAssetsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Bulk-create assets from a parsed CSV
+ */
+export const useBulkImportAssets = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof bulkImportAssets>>,
+    TError,
+    { data: BodyType<BulkImportAssetsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof bulkImportAssets>>,
+  TError,
+  { data: BodyType<BulkImportAssetsInput> },
+  TContext
+> => {
+  return useMutation(getBulkImportAssetsMutationOptions(options));
+};
+
+/**
+ * Returns the asset inventory as a CSV file with stable column order:
+`id,assetTag,category,assignedUserEmail,assignedClientName,serialNumber,
+purchaseDate,warrantyDate,status,location,notes,warrantyHealth`.
+Round-trips cleanly through `/assets/bulk-import` (minus the `id` and
+`warrantyHealth` columns, which the importer ignores). Requires the
+`assets/export` permission.
+
+ * @summary Stream the asset inventory as CSV
+ */
+export const getExportAssetsCsvUrl = (params?: ExportAssetsCsvParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/assets/export.csv?${stringifiedParams}`
+    : `/api/assets/export.csv`;
+};
+
+export const exportAssetsCsv = async (
+  params?: ExportAssetsCsvParams,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getExportAssetsCsvUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportAssetsCsvQueryKey = (params?: ExportAssetsCsvParams) => {
+  return [`/api/assets/export.csv`, ...(params ? [params] : [])] as const;
+};
+
+export const getExportAssetsCsvQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportAssetsCsv>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ExportAssetsCsvParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof exportAssetsCsv>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportAssetsCsvQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportAssetsCsv>>> = ({
+    signal,
+  }) => exportAssetsCsv(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportAssetsCsv>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportAssetsCsvQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportAssetsCsv>>
+>;
+export type ExportAssetsCsvQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Stream the asset inventory as CSV
+ */
+
+export function useExportAssetsCsv<
+  TData = Awaited<ReturnType<typeof exportAssetsCsv>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ExportAssetsCsvParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof exportAssetsCsv>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportAssetsCsvQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

@@ -1217,6 +1217,42 @@ export interface AssetAssignmentHistory {
   changedAt: string;
 }
 
+/**
+ * One parsed CSV row as the admin previewed it. Field names mirror the columns in the Asset form so the same CSV can round-trip through export and re-import.
+ */
+export interface BulkImportAssetRow {
+  /** 1-indexed row index in the source CSV (data rows only, header excluded) */
+  rowNumber: number;
+  assetTag: string;
+  category: string;
+  assignedUserEmail?: string | null;
+  assignedClientName?: string | null;
+  serialNumber: string;
+  purchaseDate?: string | null;
+  warrantyDate?: string | null;
+  status: string;
+  location: string;
+  notes?: string | null;
+}
+
+export interface BulkImportAssetsInput {
+  rows: BulkImportAssetRow[];
+}
+
+export interface BulkImportAssetResultRow {
+  rowNumber: number;
+  assetTag: string;
+  ok: boolean;
+  assetId?: string | null;
+  errors: string[];
+}
+
+export interface BulkImportAssetsResult {
+  imported: number;
+  skipped: number;
+  results: BulkImportAssetResultRow[];
+}
+
 export interface UnreadNotificationCount {
   count: number;
 }
@@ -1586,6 +1622,16 @@ export const ListTasksView = {
   overdue: "overdue",
   recurring: "recurring",
 } as const;
+
+export type ExportAssetsCsvParams = {
+  /**
+ * Optional comma-separated list of asset IDs. When supplied, only
+those assets are exported (in `asset_tag` order). When omitted or
+empty, the full inventory is exported.
+
+ */
+  ids?: string;
+};
 
 export type GetCurrentChecklistParams = {
   cadence?: ChecklistCadence;

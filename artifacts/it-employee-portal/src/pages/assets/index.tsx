@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { UserLink } from "@/components/user-link";
+import Papa, { type ParseResult } from "papaparse";
 import {
   useListAssets,
   useCreateAsset,
@@ -9,9 +10,11 @@ import {
   useListClients,
   useListAssetAssignmentHistory,
   useGetSession,
+  useBulkImportAssets,
   type Asset,
   type AssetInput,
   type AssetAssignmentHistory,
+  type BulkImportAssetResultRow,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCanPermission } from "@/hooks/use-can-permission";
@@ -71,6 +74,10 @@ import {
   X,
   ShieldAlert,
   UserCircle2,
+  Upload,
+  Download,
+  AlertCircle,
+  CheckCircle2,
 } from "lucide-react";
 
 // Persisted in the URL as `?mine=1` so notifications about a freshly-assigned
@@ -665,6 +672,384 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+const IMPORT_COLUMNS = [
+  "assetTag",
+  "category",
+  "assignedUserEmail",
+  "assignedClientName",
+  "serialNumber",
+  "purchaseDate",
+  "warrantyDate",
+  "status",
+  "location",
+  "notes",
+] as const;
+
+type ImportColumn = (typeof IMPORT_COLUMNS)[number];
+
+type ImportPreviewRow = {
+  rowNumber: number;
+  raw: Partial<Record<ImportColumn, string>>;
+  errors: string[];
+  include: boolean;
+  result?: BulkImportAssetResultRow | null;
+};
+
+// Validates a single CSV row against the same constraints the server applies
+// so admins see "missing required field" / "invalid date" / "unknown email"
+// in the preview without paying a network round-trip first. The server still
+// re-validates on submit.
+function validateImportRow(
+  raw: Partial<Record<ImportColumn, string>>,
+  ctx: { userEmails: Set<string>; clientNames: Set<string> },
+): string[] {
+  const errors: string[] = [];
+  if (!(raw.assetTag ?? "").trim()) errors.push("assetTag is required");
+  if (!(raw.category ?? "").trim()) errors.push("category is required");
+  if (!(raw.serialNumber ?? "").trim()) errors.push("serialNumber is required");
+  const status = (raw.status ?? "").trim();
+  if (!status) errors.push("status is required");
+  else if (!STATUS_OPTIONS.includes(status as typeof STATUS_OPTIONS[number])) {
+    errors.push(`status must be one of ${STATUS_OPTIONS.join(", ")}`);
+  }
+  if (!(raw.location ?? "").trim()) errors.push("location is required");
+  for (const field of ["purchaseDate", "warrantyDate"] as const) {
+    const v = (raw[field] ?? "").trim();
+    if (!v) continue;
+    const ok = /^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isNaN(new Date(v).getTime());
+    if (!ok) errors.push(`${field} "${v}" is not a valid date`);
+  }
+  const email = (raw.assignedUserEmail ?? "").trim().toLowerCase();
+  if (email && !ctx.userEmails.has(email)) errors.push(`unknown user email "${raw.assignedUserEmail}"`);
+  const client = (raw.assignedClientName ?? "").trim().toLowerCase();
+  if (client && !ctx.clientNames.has(client)) errors.push(`unknown client "${raw.assignedClientName}"`);
+  return errors;
+}
+
+function AssetImportDialog({
+  open,
+  onClose,
+  userEmails,
+  clientNames,
+}: {
+  open: boolean;
+  onClose: () => void;
+  userEmails: string[];
+  clientNames: string[];
+}) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const bulkImport = useBulkImportAssets();
+  const [text, setText] = useState("");
+  const [rows, setRows] = useState<ImportPreviewRow[]>([]);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Reset form state every time the dialog opens so the next import starts
+  // from a clean slate (otherwise re-opening would show last run's results).
+  useEffect(() => {
+    if (open) {
+      setText("");
+      setRows([]);
+      setParseError(null);
+      setSubmitted(false);
+    }
+  }, [open]);
+
+  const ctx = useMemo(
+    () => ({
+      userEmails: new Set(userEmails.map((e) => e.toLowerCase())),
+      clientNames: new Set(clientNames.map((c) => c.toLowerCase())),
+    }),
+    [userEmails, clientNames],
+  );
+
+  function reparse(input: string) {
+    setSubmitted(false);
+    if (!input.trim()) {
+      setRows([]);
+      setParseError(null);
+      return;
+    }
+    Papa.parse<Record<string, string>>(input, {
+      header: true,
+      skipEmptyLines: true,
+      transformHeader: (h) => h.trim(),
+      complete: (res: ParseResult<Record<string, string>>) => {
+        const fields = (res.meta.fields ?? []).map((f) => f.trim());
+        const unknown = fields.filter((f) => !IMPORT_COLUMNS.includes(f as ImportColumn));
+        const missingRequired = ["assetTag", "category", "serialNumber", "status", "location"].filter(
+          (req) => !fields.includes(req),
+        );
+        if (missingRequired.length > 0) {
+          setParseError(
+            `Missing required column${missingRequired.length === 1 ? "" : "s"}: ${missingRequired.join(", ")}. Expected columns: ${IMPORT_COLUMNS.join(", ")}.`,
+          );
+        } else {
+          setParseError(unknown.length > 0 ? `Ignoring unknown column${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}` : null);
+        }
+        const previewRows: ImportPreviewRow[] = res.data.map((data, i) => {
+          const raw: Partial<Record<ImportColumn, string>> = {};
+          for (const col of IMPORT_COLUMNS) {
+            const value = data[col];
+            if (typeof value === "string") raw[col] = value;
+          }
+          const errors = validateImportRow(raw, ctx);
+          return { rowNumber: i + 1, raw, errors, include: errors.length === 0 };
+        });
+        setRows(previewRows);
+      },
+      error: (err: Error) => {
+        setRows([]);
+        setParseError(`Could not parse CSV: ${err.message}`);
+      },
+    });
+  }
+
+  function handleFile(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result ?? "");
+      setText(content);
+      reparse(content);
+    };
+    reader.onerror = () => setParseError("Could not read file");
+    reader.readAsText(file);
+  }
+
+  function toggleRow(rowNumber: number) {
+    setRows((rs) => rs.map((r) => (r.rowNumber === rowNumber ? { ...r, include: !r.include } : r)));
+  }
+
+  function selectAll(value: boolean) {
+    setRows((rs) => rs.map((r) => (r.errors.length === 0 ? { ...r, include: value } : r)));
+  }
+
+  const includable = rows.filter((r) => r.errors.length === 0);
+  const selectedCount = includable.filter((r) => r.include).length;
+  const errorCount = rows.length - includable.length;
+
+  async function handleSubmit() {
+    const toImport = rows.filter((r) => r.include && r.errors.length === 0);
+    if (toImport.length === 0) {
+      toast({ title: "Nothing to import", description: "Select at least one valid row.", variant: "destructive" });
+      return;
+    }
+    try {
+      const response = await bulkImport.mutateAsync({
+        data: {
+          rows: toImport.map((r) => ({
+            rowNumber: r.rowNumber,
+            assetTag: (r.raw.assetTag ?? "").trim(),
+            category: (r.raw.category ?? "").trim(),
+            assignedUserEmail: (r.raw.assignedUserEmail ?? "").trim() || null,
+            assignedClientName: (r.raw.assignedClientName ?? "").trim() || null,
+            serialNumber: (r.raw.serialNumber ?? "").trim(),
+            purchaseDate: (r.raw.purchaseDate ?? "").trim() || null,
+            warrantyDate: (r.raw.warrantyDate ?? "").trim() || null,
+            status: (r.raw.status ?? "").trim(),
+            location: (r.raw.location ?? "").trim(),
+            notes: r.raw.notes ?? "",
+          })),
+        },
+      });
+      const byRow = new Map(response.results.map((res) => [res.rowNumber, res]));
+      setRows((rs) => rs.map((r) => ({ ...r, result: byRow.get(r.rowNumber) ?? r.result ?? null })));
+      setSubmitted(true);
+      qc.invalidateQueries({ queryKey: ["/api/assets"] });
+      qc.invalidateQueries({ queryKey: ["listAssets"] });
+      toast({
+        title: response.skipped > 0 ? `Imported ${response.imported}, skipped ${response.skipped}` : `Imported ${response.imported}`,
+        description: response.skipped > 0 ? "Server rejected some rows — see the preview for details." : "Inventory updated.",
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Import failed", description: msg, variant: "destructive" });
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Bulk Import Assets</DialogTitle>
+          <DialogDescription>
+            Upload a CSV (or paste rows below) using the same column names as the Add Asset form.
+            Required: <span className="font-mono text-xs">assetTag, category, serialNumber, status, location</span>.
+            Optional: <span className="font-mono text-xs">assignedUserEmail, assignedClientName, purchaseDate, warrantyDate, notes</span>.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              data-testid="input-import-file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleFile(file);
+                e.target.value = "";
+              }}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+              data-testid="button-import-pick-file"
+            >
+              <Upload className="h-4 w-4 mr-1.5" /> Choose CSV file
+            </Button>
+            {rows.length > 0 && (
+              <span className="text-xs text-muted-foreground">
+                {rows.length} row{rows.length === 1 ? "" : "s"} parsed
+                {errorCount > 0 ? ` · ${errorCount} with errors` : ""}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <Label htmlFor="import-textarea" className="text-xs">Or paste CSV text</Label>
+            <Textarea
+              id="import-textarea"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                reparse(e.target.value);
+              }}
+              placeholder={`assetTag,category,serialNumber,status,location,assignedUserEmail\nMITA-LT-200,Company laptop,DLT200,Available,Service desk,`}
+              rows={6}
+              className="font-mono text-xs"
+              data-testid="input-import-text"
+            />
+          </div>
+
+          {parseError && (
+            <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{parseError}</span>
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <div className="rounded-xl border overflow-hidden">
+              <div className="flex items-center justify-between px-3 py-2 bg-muted/40 text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="text-muted-foreground">
+                    Selected <span className="font-medium text-foreground">{selectedCount}</span> of {includable.length} valid rows
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => selectAll(true)}
+                    className="text-primary hover:underline"
+                    data-testid="button-import-select-all"
+                  >
+                    Select all valid
+                  </button>
+                  <span className="text-muted-foreground">·</span>
+                  <button
+                    onClick={() => selectAll(false)}
+                    className="text-muted-foreground hover:underline"
+                    data-testid="button-import-deselect-all"
+                  >
+                    None
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-[40vh] overflow-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/20 text-muted-foreground sticky top-0">
+                    <tr>
+                      <th className="text-left font-medium px-2 py-1.5 w-8"></th>
+                      <th className="text-left font-medium px-2 py-1.5 w-10">#</th>
+                      <th className="text-left font-medium px-2 py-1.5">Tag</th>
+                      <th className="text-left font-medium px-2 py-1.5">Category</th>
+                      <th className="text-left font-medium px-2 py-1.5">Status</th>
+                      <th className="text-left font-medium px-2 py-1.5">User email</th>
+                      <th className="text-left font-medium px-2 py-1.5">Client</th>
+                      <th className="text-left font-medium px-2 py-1.5">Issues</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {rows.map((r) => {
+                      const hasErrors = r.errors.length > 0;
+                      const result = r.result;
+                      const submittedOk = submitted && result?.ok === true;
+                      const submittedFail = submitted && result?.ok === false;
+                      return (
+                        <tr
+                          key={r.rowNumber}
+                          className={
+                            submittedOk
+                              ? "bg-green-50 dark:bg-green-950/20"
+                              : submittedFail || hasErrors
+                              ? "bg-red-50 dark:bg-red-950/20"
+                              : ""
+                          }
+                          data-testid={`row-import-${r.rowNumber}`}
+                        >
+                          <td className="px-2 py-1.5">
+                            <Checkbox
+                              checked={r.include}
+                              disabled={hasErrors || submitted}
+                              onCheckedChange={() => toggleRow(r.rowNumber)}
+                              aria-label={`Include row ${r.rowNumber}`}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5 text-muted-foreground tabular-nums">{r.rowNumber}</td>
+                          <td className="px-2 py-1.5 font-medium">{r.raw.assetTag || <span className="text-red-500">—</span>}</td>
+                          <td className="px-2 py-1.5">{r.raw.category || "—"}</td>
+                          <td className="px-2 py-1.5">{r.raw.status || "—"}</td>
+                          <td className="px-2 py-1.5 truncate max-w-[160px]">{r.raw.assignedUserEmail || ""}</td>
+                          <td className="px-2 py-1.5 truncate max-w-[140px]">{r.raw.assignedClientName || ""}</td>
+                          <td className="px-2 py-1.5 text-xs">
+                            {submittedOk ? (
+                              <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-400">
+                                <CheckCircle2 className="h-3 w-3" /> Imported
+                              </span>
+                            ) : (result?.errors.length ?? 0) > 0 ? (
+                              <span className="text-red-600 dark:text-red-400">{result!.errors.join("; ")}</span>
+                            ) : hasErrors ? (
+                              <span className="text-red-600 dark:text-red-400">{r.errors.join("; ")}</span>
+                            ) : (
+                              <span className="text-muted-foreground">Ready</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {submitted ? "Close" : "Cancel"}
+          </Button>
+          <Button
+            onClick={handleSubmit}
+            disabled={bulkImport.isPending || selectedCount === 0 || submitted}
+            data-testid="button-import-submit"
+          >
+            {bulkImport.isPending
+              ? "Importing..."
+              : submitted
+              ? "Done"
+              : `Import ${selectedCount} ${selectedCount === 1 ? "row" : "rows"}`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function Assets() {
   const { data: assets, isLoading } = useListAssets();
   const { data: users } = useListUsers();
@@ -676,6 +1061,7 @@ export default function Assets() {
   const canAdd = useCanPermission("assets", "add");
   const canEdit = useCanPermission("assets", "edit");
   const canDelete = useCanPermission("assets", "delete");
+  const canExport = useCanPermission("assets", "export");
   const canManage = canAdd || canEdit || canDelete;
   const currentUserId = session?.user?.id ?? null;
 
@@ -691,6 +1077,8 @@ export default function Assets() {
   const [editing, setEditing] = useState<Asset | null>(null);
   const [detail, setDetail] = useState<Asset | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Asset | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     syncMineToUrl(mineOnly);
@@ -752,6 +1140,53 @@ export default function Assets() {
     [clients],
   );
 
+  // Lookup tables for the import dialog's per-row validation. We scope to
+  // active users + non-archived clients so the preview surfaces the same
+  // "user is inactive" / "client is archived" rejections the server applies.
+  const importUserEmails = useMemo(
+    () => (users ?? []).filter((u) => u.status !== "inactive").map((u) => u.email),
+    [users],
+  );
+  const importClientNames = useMemo(
+    () => clientOptions.map((c) => c.displayName),
+    [clientOptions],
+  );
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      // Pass the currently filtered IDs so the export honors search +
+      // category/status filters + the "Mine only" / "Show retired" toggles.
+      // The button is disabled when there are no filtered rows, so we always
+      // have at least one ID here.
+      const ids = filtered.map((a) => a.id);
+      const url = `/api/assets/export.csv?ids=${encodeURIComponent(ids.join(","))}`;
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new Error(text || `Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const a = document.createElement("a");
+      const objectUrl = URL.createObjectURL(blob);
+      a.href = objectUrl;
+      a.download = `assets-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+      toast({
+        title: "Export ready",
+        description: `Downloaded ${ids.length} ${ids.length === 1 ? "asset" : "assets"}.`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Export failed", description: msg, variant: "destructive" });
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const filtersActive =
     categoryFilter.length > 0 || statusFilter.length > 0 || !!search.trim() || showRetired || mineOnly;
 
@@ -805,11 +1240,33 @@ export default function Assets() {
             {assets ? `Showing ${filtered.length} of ${assets.length} ${assets.length === 1 ? "asset" : "assets"}` : "Loading..."}
           </p>
         </div>
-        {canAdd && (
-          <Button onClick={openAdd} data-testid="button-add-asset">
-            <Plus className="mr-2 h-4 w-4" /> Add Asset
-          </Button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {canExport && (
+            <Button
+              variant="outline"
+              onClick={handleExport}
+              disabled={exporting || !assets || filtered.length === 0}
+              data-testid="button-export-assets"
+            >
+              <Download className="mr-2 h-4 w-4" />
+              {exporting ? "Exporting..." : "Export"}
+            </Button>
+          )}
+          {canAdd && (
+            <Button
+              variant="outline"
+              onClick={() => setImportOpen(true)}
+              data-testid="button-import-assets"
+            >
+              <Upload className="mr-2 h-4 w-4" /> Import
+            </Button>
+          )}
+          {canAdd && (
+            <Button onClick={openAdd} data-testid="button-add-asset">
+              <Plus className="mr-2 h-4 w-4" /> Add Asset
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="flex items-center gap-2 flex-wrap">
@@ -1057,6 +1514,13 @@ export default function Assets() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AssetImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        userEmails={importUserEmails}
+        clientNames={importClientNames}
+      />
     </div>
   );
 }

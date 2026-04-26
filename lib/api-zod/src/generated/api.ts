@@ -2730,6 +2730,68 @@ export const ListAssetAssignmentHistoryResponse = zod.array(
 );
 
 /**
+ * @summary Bulk-create assets from a parsed CSV
+ */
+export const BulkImportAssetsBody = zod.object({
+  rows: zod.array(
+    zod
+      .object({
+        rowNumber: zod
+          .number()
+          .describe(
+            "1-indexed row index in the source CSV (data rows only, header excluded)",
+          ),
+        assetTag: zod.string(),
+        category: zod.string(),
+        assignedUserEmail: zod.string().nullish(),
+        assignedClientName: zod.string().nullish(),
+        serialNumber: zod.string(),
+        purchaseDate: zod.string().nullish(),
+        warrantyDate: zod.string().nullish(),
+        status: zod.string(),
+        location: zod.string(),
+        notes: zod.string().nullish(),
+      })
+      .describe(
+        "One parsed CSV row as the admin previewed it. Field names mirror the columns in the Asset form so the same CSV can round-trip through export and re-import.",
+      ),
+  ),
+});
+
+export const BulkImportAssetsResponse = zod.object({
+  imported: zod.number(),
+  skipped: zod.number(),
+  results: zod.array(
+    zod.object({
+      rowNumber: zod.number(),
+      assetTag: zod.string(),
+      ok: zod.boolean(),
+      assetId: zod.string().nullish(),
+      errors: zod.array(zod.string()),
+    }),
+  ),
+});
+
+/**
+ * Returns the asset inventory as a CSV file with stable column order:
+`id,assetTag,category,assignedUserEmail,assignedClientName,serialNumber,
+purchaseDate,warrantyDate,status,location,notes,warrantyHealth`.
+Round-trips cleanly through `/assets/bulk-import` (minus the `id` and
+`warrantyHealth` columns, which the importer ignores). Requires the
+`assets/export` permission.
+
+ * @summary Stream the asset inventory as CSV
+ */
+export const ExportAssetsCsvQueryParams = zod.object({
+  ids: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      "Optional comma-separated list of asset IDs. When supplied, only\nthose assets are exported (in `asset_tag` order). When omitted or\nempty, the full inventory is exported.\n",
+    ),
+});
+
+/**
  * @summary Notification center
  */
 export const ListNotificationsResponseItem = zod.object({

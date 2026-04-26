@@ -5746,6 +5746,339 @@ router.post("/assets", requirePermissionDb("assets", "add"), async (req: AuthedR
   res.status(201).json(api.ListAssetsResponseItem.parse(assetRow(fresh.rows[0])));
 });
 
+router.post("/assets/bulk-import", requirePermissionDb("assets", "add"), async (req: AuthedRequest, res) => {
+  const body = api.BulkImportAssetsBody.parse(req.body);
+  const actor = req.portalUser!;
+  // Pre-load lookup tables so we can resolve email -> userId and client name
+  // -> clientId without a query per row. Both are case-insensitive: emails
+  // because that's the convention everywhere else in the portal, and client
+  // display names because admins typing them by hand will not always match
+  // the casing in the clients table exactly.
+  const usersRes = await pool.query<{ id: string; email: string; status: string }>(
+    "select id, email, status from portal_users",
+  );
+  const userByEmail = new Map<string, { id: string; status: string }>();
+  for (const u of usersRes.rows) userByEmail.set(u.email.toLowerCase(), { id: u.id, status: u.status });
+  const clientsRes = await pool.query(
+    "select id, business_name, main_contact_first, main_contact_last, main_contact, status from clients",
+  );
+  const clientByName = new Map<string, { id: string; status: string }>();
+  for (const c of clientsRes.rows) {
+    const display = clientDisplayName({
+      business_name: c.business_name,
+      main_contact_first: c.main_contact_first,
+      main_contact_last: c.main_contact_last,
+      main_contact: c.main_contact,
+    });
+    clientByName.set(display.toLowerCase(), { id: c.id, status: c.status });
+  }
+
+  const results: { rowNumber: number; assetTag: string; ok: boolean; assetId: string | null; errors: string[] }[] = [];
+  const valid: {
+    rowNumber: number;
+    assetTag: string;
+    category: string;
+    serialNumber: string;
+    status: string;
+    location: string;
+    notes: string;
+    purchaseDate: string | null;
+    warrantyDate: string | null;
+    assignedUserId: string | null;
+    assignedClientId: string | null;
+  }[] = [];
+
+  for (const row of body.rows) {
+    const errors: string[] = [];
+    const assetTag = (row.assetTag ?? "").trim();
+    const category = (row.category ?? "").trim();
+    const serialNumber = (row.serialNumber ?? "").trim();
+    const status = (row.status ?? "").trim();
+    const location = (row.location ?? "").trim();
+    const notes = (row.notes ?? "").toString();
+    if (!assetTag) errors.push("assetTag is required");
+    if (!category) errors.push("category is required");
+    if (!serialNumber) errors.push("serialNumber is required");
+    if (!status) errors.push("status is required");
+    else if (!ALLOWED_ASSET_STATUSES.has(status)) {
+      errors.push(`status "${status}" is not one of ${[...ALLOWED_ASSET_STATUSES].join(", ")}`);
+    }
+    if (!location) errors.push("location is required");
+
+    const purchase = parseImportDate(row.purchaseDate);
+    if (purchase.error) errors.push(`purchaseDate: ${purchase.error}`);
+    const warranty = parseImportDate(row.warrantyDate);
+    if (warranty.error) errors.push(`warrantyDate: ${warranty.error}`);
+
+    let assignedUserId: string | null = null;
+    const emailRaw = (row.assignedUserEmail ?? "").toString().trim();
+    if (emailRaw) {
+      const lookup = userByEmail.get(emailRaw.toLowerCase());
+      if (!lookup) errors.push(`unknown user email "${emailRaw}"`);
+      else if (lookup.status === "inactive") errors.push(`user "${emailRaw}" is inactive`);
+      else assignedUserId = lookup.id;
+    }
+
+    let assignedClientId: string | null = null;
+    const clientRaw = (row.assignedClientName ?? "").toString().trim();
+    if (clientRaw) {
+      const lookup = clientByName.get(clientRaw.toLowerCase());
+      if (!lookup) errors.push(`unknown client "${clientRaw}"`);
+      else if (lookup.status === "archived") errors.push(`client "${clientRaw}" is archived`);
+      else assignedClientId = lookup.id;
+    }
+
+    if (errors.length > 0) {
+      results.push({ rowNumber: row.rowNumber, assetTag, ok: false, assetId: null, errors });
+      continue;
+    }
+
+    valid.push({
+      rowNumber: row.rowNumber,
+      assetTag,
+      category,
+      serialNumber,
+      status,
+      location,
+      notes,
+      purchaseDate: purchase.value,
+      warrantyDate: warranty.value,
+      assignedUserId,
+      assignedClientId,
+    });
+  }
+
+  // Pre-flight uniqueness check on assetTag against the DB. We do this before
+  // opening the transaction so admins get clean per-row errors ("already
+  // exists in inventory") instead of a cryptic unique-violation rollback.
+  // Case-insensitive to match the way admins type tags in the asset form.
+  const tagToRows = new Map<string, typeof valid[number][]>();
+  for (const row of valid) {
+    const k = row.assetTag.toLowerCase();
+    const list = tagToRows.get(k) ?? [];
+    list.push(row);
+    tagToRows.set(k, list);
+  }
+  const tagsToCheck = [...tagToRows.keys()];
+  const existingTags = new Set<string>();
+  if (tagsToCheck.length > 0) {
+    const existing = await pool.query<{ asset_tag: string }>(
+      "select asset_tag from assets where lower(asset_tag) = any($1::text[])",
+      [tagsToCheck],
+    );
+    for (const r of existing.rows) existingTags.add(r.asset_tag.toLowerCase());
+  }
+
+  // Mark in-CSV duplicates and DB conflicts as failures up front so the
+  // transaction below only sees rows we expect to succeed. We still attempt
+  // the insert in a savepoint so a race with a concurrent insert doesn't
+  // bring down the whole batch.
+  const insertable: typeof valid = [];
+  for (const row of valid) {
+    const k = row.assetTag.toLowerCase();
+    const dupes = tagToRows.get(k) ?? [];
+    if (dupes.length > 1) {
+      results.push({
+        rowNumber: row.rowNumber,
+        assetTag: row.assetTag,
+        ok: false,
+        assetId: null,
+        errors: [`assetTag "${row.assetTag}" appears on multiple rows in this import (rows ${dupes.map((d) => d.rowNumber).join(", ")})`],
+      });
+      continue;
+    }
+    if (existingTags.has(k)) {
+      results.push({
+        rowNumber: row.rowNumber,
+        assetTag: row.assetTag,
+        ok: false,
+        assetId: null,
+        errors: [`assetTag "${row.assetTag}" already exists in inventory`],
+      });
+      continue;
+    }
+    insertable.push(row);
+  }
+
+  // We wrap the whole batch in a transaction (so a fatal connection error
+  // won't half-import) but use a savepoint per row so an unexpected DB
+  // failure on one row (e.g. a concurrent insert sneaking in between our
+  // pre-check and our insert) only skips that row instead of rolling
+  // everything back. The outer commit only writes rows whose savepoint
+  // released cleanly.
+  const inserted: { row: typeof valid[number]; assetId: string }[] = [];
+  if (insertable.length > 0) {
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      for (const row of insertable) {
+        const assetId = id("asset");
+        const savepoint = `sp_${assetId.replace(/[^a-z0-9]/gi, "_")}`;
+        await client.query(`savepoint ${savepoint}`);
+        try {
+          await client.query(
+            "insert into assets (id,asset_tag,category,assigned_user_id,assigned_client_id,serial_number,purchase_date,warranty_date,status,location,notes) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+            [
+              assetId,
+              row.assetTag,
+              row.category,
+              row.assignedUserId,
+              row.assignedClientId,
+              row.serialNumber,
+              row.purchaseDate,
+              row.warrantyDate,
+              row.status,
+              row.location,
+              row.notes,
+            ],
+          );
+          if (row.assignedUserId !== null || row.assignedClientId !== null) {
+            await client.query(
+              "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,null,null,$3,$4,$5)",
+              [id("aah"), assetId, row.assignedUserId, row.assignedClientId, actor.id],
+            );
+          }
+          await client.query(`release savepoint ${savepoint}`);
+          inserted.push({ row, assetId });
+        } catch (err) {
+          await client.query(`rollback to savepoint ${savepoint}`);
+          const msg = err instanceof Error ? err.message : String(err);
+          // Postgres unique-violation code is 23505. Surface a friendly
+          // message; let everything else bubble up as a generic insert error.
+          const pgCode = (err as { code?: string }).code;
+          const friendly = pgCode === "23505"
+            ? `assetTag "${row.assetTag}" already exists in inventory`
+            : `database insert failed: ${msg}`;
+          results.push({
+            rowNumber: row.rowNumber,
+            assetTag: row.assetTag,
+            ok: false,
+            assetId: null,
+            errors: [friendly],
+          });
+        }
+      }
+      await client.query("commit");
+    } catch (err) {
+      // Only reaches here on a non-savepointed failure (e.g. begin/commit).
+      await client.query("rollback").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  // Audit + assignee notifications happen after commit so we don't write
+  // those side-effects for a transaction that ended up rolling back.
+  for (const { row, assetId } of inserted) {
+    await audit(
+      actor.id,
+      "asset_create",
+      "asset",
+      assetId,
+      `${actor.name} created asset ${row.assetTag} via bulk import`,
+      { source: "bulk_import" },
+    );
+    await notifyAssetAssignment({
+      assetId,
+      assetTag: row.assetTag,
+      newUserId: row.assignedUserId,
+      actorId: actor.id,
+      actorName: actor.name,
+    });
+    results.push({ rowNumber: row.rowNumber, assetTag: row.assetTag, ok: true, assetId, errors: [] });
+  }
+
+  results.sort((a, b) => a.rowNumber - b.rowNumber);
+  res.json(api.BulkImportAssetsResponse.parse({
+    imported: inserted.length,
+    skipped: results.length - inserted.length,
+    results,
+  }));
+});
+
+// Streams the asset list as CSV for warranty / audit reviews. Optional
+// `?ids=` query lets the UI export just the currently filtered subset; if
+// omitted, the whole inventory is exported. We resolve user emails and
+// client display names so the file round-trips through the bulk-import
+// endpoint above.
+router.get("/assets/export.csv", requirePermissionDb("assets", "export"), async (req: AuthedRequest, res) => {
+  const idsParam = typeof req.query.ids === "string" ? req.query.ids.trim() : "";
+  // We can't reuse ASSET_SELECT here because it already contains the FROM /
+  // JOIN clauses, so appending another column would land it inside the FROM
+  // list. The export needs the user email (round-trippable through bulk
+  // import) which the standard select doesn't expose, so we build a custom
+  // select with the same joins.
+  const EXPORT_SELECT = `select a.*, u.email as assigned_user_email, ${clientDisplayNameSql("c")} as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id`;
+  type ExportRow = {
+    id: string;
+    asset_tag: string;
+    category: string | null;
+    serial_number: string | null;
+    status: string;
+    location: string | null;
+    notes: string | null;
+    purchase_date: Date | string | null;
+    warranty_date: Date | string | null;
+    assigned_user_email: string | null;
+    assigned_client_name: string | null;
+  };
+  let exportRows: ExportRow[];
+  if (idsParam) {
+    const ids = idsParam.split(",").map((s) => s.trim()).filter(Boolean);
+    if (ids.length === 0) {
+      exportRows = [];
+    } else {
+      const rowsResult = await pool.query<ExportRow>(
+        `${EXPORT_SELECT} where a.id = any($1::text[]) order by a.asset_tag`,
+        [ids],
+      );
+      exportRows = rowsResult.rows;
+    }
+  } else {
+    const rowsResult = await pool.query<ExportRow>(`${EXPORT_SELECT} order by a.asset_tag`);
+    exportRows = rowsResult.rows;
+  }
+
+  const header = [
+    "id",
+    "assetTag",
+    "category",
+    "assignedUserEmail",
+    "assignedClientName",
+    "serialNumber",
+    "purchaseDate",
+    "warrantyDate",
+    "status",
+    "location",
+    "notes",
+    "warrantyHealth",
+  ];
+  const lines: string[] = [header.join(",")];
+  for (const row of exportRows) {
+    const purchase = row.purchase_date ? new Date(row.purchase_date).toISOString().slice(0, 10) : "";
+    const warranty = row.warranty_date ? new Date(row.warranty_date).toISOString().slice(0, 10) : "";
+    lines.push([
+      csvEscape(row.id),
+      csvEscape(row.asset_tag),
+      csvEscape(row.category ?? ""),
+      csvEscape(row.assigned_user_email ?? ""),
+      csvEscape(row.assigned_client_name ?? ""),
+      csvEscape(row.serial_number ?? ""),
+      csvEscape(purchase),
+      csvEscape(warranty),
+      csvEscape(row.status),
+      csvEscape(row.location ?? ""),
+      csvEscape(row.notes ?? ""),
+      csvEscape(exportWarrantyHealth(warranty || null)),
+    ].join(","));
+  }
+  const filename = `assets-${new Date().toISOString().slice(0, 10)}.csv`;
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+  res.send(lines.join("\n") + "\n");
+});
+
 router.get("/assets/:id", async (req: AuthedRequest, res) => {
   const params = api.GetAssetParams.parse(req.params);
   const result = await pool.query(`${ASSET_SELECT} where a.id = $1`, [params.id]);
@@ -5841,6 +6174,56 @@ router.delete("/assets/:id", requirePermissionDb("assets", "delete"), async (req
   await audit(req.portalUser!.id, "asset_delete", "asset", params.id, `${req.portalUser!.name} deleted asset ${existing.rows[0].asset_tag}`);
   res.status(204).end();
 });
+
+const ALLOWED_ASSET_STATUSES = new Set<string>([
+  "Available",
+  "Assigned",
+  "In Service",
+  "In Repair",
+  "Retired",
+]);
+
+// Accepts the date strings that papaparse / Excel commonly emit. Anything we
+// can't recognize as YYYY-MM-DD (or a parseable Date) is rejected so we never
+// silently store garbage in the date columns.
+function parseImportDate(raw: string | null | undefined): { value: string | null; error: string | null } {
+  if (raw === null || raw === undefined) return { value: null, error: null };
+  const s = String(raw).trim();
+  if (!s) return { value: null, error: null };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = new Date(`${s}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return { value: null, error: `Invalid date "${raw}"` };
+    return { value: s, error: null };
+  }
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return { value: null, error: `Invalid date "${raw}"` };
+  return { value: d.toISOString().slice(0, 10), error: null };
+}
+
+function csvEscape(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const s = String(value);
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+// Same warranty-state copy the Asset Inventory UI shows in the Warranty
+// column. Mirrored here so the export matches what admins see on screen.
+function exportWarrantyHealth(value: string | null | undefined): string {
+  if (!value) return "No warranty";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  const days = Math.round((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+  if (days < 0) return "Expired";
+  if (days < 30) return `Expires in ${days}d`;
+  if (days <= 90) return `Expires in ${Math.round(days / 30)}mo`;
+  if (days < 365) return `Expires in ${Math.round(days / 30)}mo`;
+  const years = Math.floor(days / 365);
+  const months = Math.round((days % 365) / 30);
+  return `Expires in ${years}y${months ? ` ${months}mo` : ""}`;
+}
 
 async function listNotifications(user: PortalUser) {
   const result = await pool.query("select * from notifications where user_id = $1 or role = $2 or (user_id is null and role is null) order by read asc, created_at desc", [user.id, user.role]);

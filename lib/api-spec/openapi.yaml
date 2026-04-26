@@ -1415,6 +1415,54 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AssetAssignmentHistory"
+  /assets/bulk-import:
+    post:
+      operationId: bulkImportAssets
+      tags: [portal]
+      summary: Bulk-create assets from a parsed CSV
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BulkImportAssetsInput"
+      responses:
+        "200":
+          description: Per-row results plus a summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkImportAssetsResult"
+  /assets/export.csv:
+    get:
+      operationId: exportAssetsCsv
+      tags: [portal]
+      summary: Stream the asset inventory as CSV
+      description: |
+        Returns the asset inventory as a CSV file with stable column order:
+        `id,assetTag,category,assignedUserEmail,assignedClientName,serialNumber,
+        purchaseDate,warrantyDate,status,location,notes,warrantyHealth`.
+        Round-trips cleanly through `/assets/bulk-import` (minus the `id` and
+        `warrantyHealth` columns, which the importer ignores). Requires the
+        `assets/export` permission.
+      parameters:
+        - in: query
+          name: ids
+          required: false
+          description: |
+            Optional comma-separated list of asset IDs. When supplied, only
+            those assets are exported (in `asset_tag` order). When omitted or
+            empty, the full inventory is exported.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
   /notifications:
     get:
       operationId: listNotifications
@@ -3454,6 +3502,53 @@ components:
         changedByName: { type: string, nullable: true }
         changedAt: { type: string }
       required: [id, assetId, changedById, changedAt]
+    BulkImportAssetRow:
+      type: object
+      description: One parsed CSV row as the admin previewed it. Field names
+        mirror the columns in the Asset form so the same CSV can round-trip
+        through export and re-import.
+      properties:
+        rowNumber: { type: integer, description: "1-indexed row index in the source CSV (data rows only, header excluded)" }
+        assetTag: { type: string }
+        category: { type: string }
+        assignedUserEmail: { type: string, nullable: true }
+        assignedClientName: { type: string, nullable: true }
+        serialNumber: { type: string }
+        purchaseDate: { type: string, nullable: true }
+        warrantyDate: { type: string, nullable: true }
+        status: { type: string }
+        location: { type: string }
+        notes: { type: string, nullable: true }
+      required: [rowNumber, assetTag, category, serialNumber, status, location]
+    BulkImportAssetsInput:
+      type: object
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkImportAssetRow"
+      required: [rows]
+    BulkImportAssetResultRow:
+      type: object
+      properties:
+        rowNumber: { type: integer }
+        assetTag: { type: string }
+        ok: { type: boolean }
+        assetId: { type: string, nullable: true }
+        errors:
+          type: array
+          items: { type: string }
+      required: [rowNumber, assetTag, ok, errors]
+    BulkImportAssetsResult:
+      type: object
+      properties:
+        imported: { type: integer }
+        skipped: { type: integer }
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/BulkImportAssetResultRow"
+      required: [imported, skipped, results]
     NotificationCategory:
       type: string
       enum:

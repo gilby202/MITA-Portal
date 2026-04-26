@@ -81,7 +81,9 @@
   },
   "dependencies": {
     "@clerk/react": "^6.4.2",
+    "@types/papaparse": "^5.5.2",
     "@uiw/react-md-editor": "^4.1.0",
+    "papaparse": "^5.5.3",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1"
   }

@@ -296,6 +296,12 @@ function inferResponseType(response: Response): "json" | "text" | "blob" {
   const mediaType = getMediaType(response.headers);
 
   if (isJsonMediaType(mediaType)) return "json";
+  // CSV (and other tabular text exports) are treated as binary downloads
+  // because the OpenAPI spec marks them `format: binary` and consumers want
+  // a Blob to drive a save-as / download flow, not a string.
+  if (mediaType === "text/csv" || mediaType === "text/tab-separated-values") {
+    return "blob";
+  }
   if (isTextMediaType(mediaType) || mediaType == null) return "text";
   return "blob";
 }
