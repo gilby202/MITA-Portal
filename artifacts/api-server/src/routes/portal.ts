@@ -7866,8 +7866,9 @@ router.post("/badges/definitions", requirePermission("manage_users"), async (req
        values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,false)`,
       [key, name, description, icon, category, ruleType, JSON.stringify(ruleConfig), enabled, defaultPublic],
     );
-  } catch (err: any) {
-    if (err?.code === "23505") { res.status(409).json({ message: "Badge key already exists" }); return; }
+  } catch (err: unknown) {
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === "23505") { res.status(409).json({ message: "Badge key already exists" }); return; }
     throw err;
   }
   await pool.query(
@@ -7893,19 +7894,18 @@ router.patch("/badges/definitions/:key", requirePermission("manage_users"), asyn
   const description = body.description !== undefined ? String(body.description) : before.description;
   const icon = body.icon !== undefined ? String(body.icon) : before.icon;
   const category = body.category !== undefined ? String(body.category) : before.category;
-  // Rule type / config can only be edited on non-built-in badges so we
-  // never silently change the meaning of a shipped catalogue entry.
+  // Admins may retune the requirements (rule_type / rule_config) on any
+  // badge — including the shipped built-ins — so the catalogue stays
+  // editable as the team's policies evolve.
   let ruleType = before.rule_type as BadgeRuleType;
   let ruleConfig = before.rule_config ?? {};
-  if (!before.built_in) {
-    if (body.ruleType !== undefined) {
-      if (!isBadgeRuleType(body.ruleType)) { res.status(400).json({ message: "Invalid ruleType" }); return; }
-      ruleType = body.ruleType;
-    }
-    if (body.ruleConfig !== undefined) {
-      if (!body.ruleConfig || typeof body.ruleConfig !== "object") { res.status(400).json({ message: "ruleConfig must be an object" }); return; }
-      ruleConfig = body.ruleConfig as Record<string, unknown>;
-    }
+  if (body.ruleType !== undefined) {
+    if (!isBadgeRuleType(body.ruleType)) { res.status(400).json({ message: "Invalid ruleType" }); return; }
+    ruleType = body.ruleType;
+  }
+  if (body.ruleConfig !== undefined) {
+    if (!body.ruleConfig || typeof body.ruleConfig !== "object") { res.status(400).json({ message: "ruleConfig must be an object" }); return; }
+    ruleConfig = body.ruleConfig as Record<string, unknown>;
   }
   const enabled = body.enabled !== undefined ? !!body.enabled : before.enabled;
   const defaultPublic = body.defaultPublic !== undefined ? !!body.defaultPublic : before.default_public;
@@ -8063,6 +8063,15 @@ router.patch("/users/:userId/badges/:badgeKey", async (req: AuthedRequest, res) 
   const isSelf = viewer.id === targetUserId;
   const isAdminLike = viewer.role === "super_admin" || viewer.role === "admin";
   if (!isSelf && !isAdminLike) { res.status(403).json({ message: "Forbidden" }); return; }
+  // Self-edit is gated by the same role permission used elsewhere for
+  // editing one's own profile fields. Admin/super_admin always bypass.
+  if (isSelf && !isAdminLike) {
+    const rolePerms = await getRoleProfilePerms();
+    if (!rolePerms[viewer.role]?.canEditOwn) {
+      res.status(403).json({ message: "Your role can't change badge visibility" });
+      return;
+    }
+  }
   if (typeof req.body?.hidden !== "boolean") { res.status(400).json({ message: "hidden boolean required" }); return; }
   const hidden = !!req.body.hidden;
   const updated = await pool.query(
