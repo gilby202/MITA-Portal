@@ -631,11 +631,49 @@ function activityHrefFor(item: ProfileActivityItem): string | null {
   return null;
 }
 
+type ActivityRangePreset = "all" | "today" | "week" | "month" | "custom";
+
+// Returns YYYY-MM-DD strings sized for the <input type="date"> controls. We
+// keep the values in local-date form (the queryFn converts them to UTC ISO
+// instants) so a "Today" preset means "today in the viewer's timezone".
+function presetDateRange(preset: ActivityRangePreset): { from: string; to: string } {
+  const today = new Date();
+  const ymd = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (preset === "today") {
+    const s = ymd(today);
+    return { from: s, to: s };
+  }
+  if (preset === "week") {
+    // ISO-style week starting Monday.
+    const start = new Date(today);
+    const day = start.getDay(); // 0=Sun..6=Sat
+    const offset = (day + 6) % 7; // Mon=0
+    start.setDate(start.getDate() - offset);
+    return { from: ymd(start), to: ymd(today) };
+  }
+  if (preset === "month") {
+    const start = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { from: ymd(start), to: ymd(today) };
+  }
+  return { from: "", to: "" };
+}
+
 function ActivityTab({ userId }: { userId: string }) {
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
   const [selectedTypes, setSelectedTypes] = useState<Set<ProfileActivityType>>(new Set());
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [rangePreset, setRangePreset] = useState<ActivityRangePreset>("all");
+
+  const applyPreset = (preset: ActivityRangePreset) => {
+    setRangePreset(preset);
+    if (preset !== "custom") {
+      const { from: f, to: t } = presetDateRange(preset);
+      setFrom(f);
+      setTo(t);
+    }
+  };
 
   // We pass the filter set as a stable string so the queryKey is sortable.
   const typesParam = useMemo(
@@ -648,8 +686,20 @@ function ActivityTab({ userId }: { userId: string }) {
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
       const qs = new URLSearchParams();
-      if (from) qs.set("from", new Date(from).toISOString());
-      if (to) qs.set("to", new Date(to + "T23:59:59").toISOString());
+      // Convert YYYY-MM-DD inputs into local-day instants symmetrically so
+      // "Today" / "This week" / "This month" presets respect the viewer's
+      // timezone (otherwise `new Date("YYYY-MM-DD")` parses as UTC midnight
+      // and shifts the window for non-UTC users).
+      const localStart = (s: string) => {
+        const [y, m, d] = s.split("-").map(Number);
+        return new Date(y, m - 1, d, 0, 0, 0, 0).toISOString();
+      };
+      const localEnd = (s: string) => {
+        const [y, m, d] = s.split("-").map(Number);
+        return new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
+      };
+      if (from) qs.set("from", localStart(from));
+      if (to) qs.set("to", localEnd(to));
       if (typesParam) qs.set("types", typesParam);
       qs.set("limit", "30");
       if (pageParam) qs.set("cursor", String(pageParam));
@@ -680,6 +730,7 @@ function ActivityTab({ userId }: { userId: string }) {
     setFrom("");
     setTo("");
     setSelectedTypes(new Set());
+    setRangePreset("all");
   };
 
   const visibleAllowed = ACTIVITY_TYPE_ORDER.filter((t) => allowedTypes.includes(t));
@@ -710,26 +761,57 @@ function ActivityTab({ userId }: { userId: string }) {
       <CardContent className="space-y-4">
         {filtersOpen && (
           <div className="rounded-lg border p-3 space-y-3 bg-muted/30">
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs">From</Label>
-                <Input
-                  type="date"
-                  value={from}
-                  onChange={(e) => setFrom(e.target.value)}
-                  data-testid="activity-from"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">To</Label>
-                <Input
-                  type="date"
-                  value={to}
-                  onChange={(e) => setTo(e.target.value)}
-                  data-testid="activity-to"
-                />
+            <div className="space-y-1">
+              <Label className="text-xs">Date range</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  ["all", "All time"],
+                  ["today", "Today"],
+                  ["week", "This week"],
+                  ["month", "This month"],
+                  ["custom", "Custom range"],
+                ] as Array<[ActivityRangePreset, string]>).map(([value, label]) => {
+                  const active = rangePreset === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => applyPreset(value)}
+                      data-testid={`activity-range-${value}`}
+                      className={`text-xs rounded-full border px-2.5 py-1 transition-colors ${
+                        active
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background hover:bg-muted"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
+            {rangePreset === "custom" && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">From</Label>
+                  <Input
+                    type="date"
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                    data-testid="activity-from"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">To</Label>
+                  <Input
+                    type="date"
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                    data-testid="activity-to"
+                  />
+                </div>
+              </div>
+            )}
             <div className="space-y-1">
               <Label className="text-xs">Event types {selectedTypes.size === 0 && <span className="text-muted-foreground">(all visible)</span>}</Label>
               <div className="flex flex-wrap gap-1.5">
