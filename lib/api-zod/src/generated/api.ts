@@ -177,6 +177,7 @@ export const GetDashboardResponse = zod.object({
       sourceRuleId: zod.string().nullish(),
       sourceRuleTitle: zod.string().nullish(),
       notes: zod.string(),
+      createdAt: zod.string().optional(),
     }),
   ),
   announcements: zod.array(
@@ -1487,6 +1488,7 @@ export const ListTasksResponseItem = zod.object({
   sourceRuleId: zod.string().nullish(),
   sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
+  createdAt: zod.string().optional(),
 });
 export const ListTasksResponse = zod.array(ListTasksResponseItem);
 
@@ -1600,6 +1602,7 @@ export const UpdateTaskResponse = zod.object({
   sourceRuleId: zod.string().nullish(),
   sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
+  createdAt: zod.string().optional(),
 });
 
 /**

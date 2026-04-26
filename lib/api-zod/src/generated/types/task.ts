@@ -25,4 +25,5 @@ export interface Task {
   sourceRuleId?: string | null;
   sourceRuleTitle?: string | null;
   notes: string;
+  createdAt?: string;
 }

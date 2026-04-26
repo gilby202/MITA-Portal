@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   useListTasks, useCreateTask, useUpdateTask, useListRecurringRules,
   useCreateRecurringRule, useUpdateRecurringRule, useDeleteRecurringRule,
@@ -37,7 +37,15 @@ import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { UserAvatar } from "@/components/user-avatar";
 
-type TaskView = "mineToday" | "overdue" | "all" | "recurring";
+type TaskView = "dueToday" | "newlyAssigned" | "overdue" | "all" | "recurring";
+
+const VIEW_TO_API: Record<TaskView, "mineToday" | "overdue" | "all"> = {
+  dueToday: "mineToday",
+  newlyAssigned: "all",
+  overdue: "overdue",
+  all: "all",
+  recurring: "all",
+};
 
 const PRIORITY_COLORS: Record<string, string> = {
   Critical: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400",
@@ -990,7 +998,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
 }
 
 export default function Tasks() {
-  const [view, setView] = useState<TaskView>("mineToday");
+  const [view, setView] = useState<TaskView>("dueToday");
   const [search, setSearch] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -1006,8 +1014,11 @@ export default function Tasks() {
   const canCreateTasks = hasPerm("manage_tasks");
   const canManage = hasPerm("manage_tasks") || hasPerm("manage_team");
 
-  const apiView = view === "recurring" ? "all" : view;
+  const apiView = VIEW_TO_API[view];
   const { data: tasks, isLoading } = useListTasks({ view: apiView }, { query: { enabled: view !== "recurring" } });
+  // Always-on query feeding the "Newly Assigned" tab and its badge count,
+  // even when the user is viewing a different tab.
+  const { data: allTasks } = useListTasks({ view: "all" });
   const { data: allTickets } = useListTickets({ view: "all" });
   const ticketLookup = useMemo(() => {
     const m = new Map<string, { ticketNumber: number; title: string }>();
@@ -1023,9 +1034,89 @@ export default function Tasks() {
     return false;
   }
 
+  const seenStorageKey = currentUserId ? `tasks_seen:${currentUserId}` : null;
+  const [seenIds, setSeenIds] = useState<Set<string>>(() => new Set());
+  const didSeedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!seenStorageKey) return;
+    try {
+      const raw = localStorage.getItem(seenStorageKey);
+      setSeenIds(raw ? new Set(JSON.parse(raw)) : new Set());
+    } catch {
+      setSeenIds(new Set());
+    }
+    didSeedRef.current = null;
+  }, [seenStorageKey]);
+
+  const isAssignedToMe = (t: Task) =>
+    (t.assignedToId && t.assignedToId === currentUserId) ||
+    (t.assignedRole && currentRole && t.assignedRole === currentRole);
+
+  // Seed the "seen" set on first ever load so existing assignments don't all
+  // show up as newly assigned. Keyed by storage key so it re-runs cleanly if
+  // the signed-in user changes within the same session.
+  useEffect(() => {
+    if (!seenStorageKey || !allTasks || !currentUserId) return;
+    if (didSeedRef.current === seenStorageKey) return;
+    if (localStorage.getItem(seenStorageKey) !== null) {
+      didSeedRef.current = seenStorageKey;
+      return;
+    }
+    const initial = new Set<string>();
+    for (const t of allTasks) if (isAssignedToMe(t)) initial.add(t.id);
+    try { localStorage.setItem(seenStorageKey, JSON.stringify([...initial])); } catch { /* ignore */ }
+    setSeenIds(initial);
+    didSeedRef.current = seenStorageKey;
+  }, [seenStorageKey, allTasks, currentUserId, currentRole]);
+
+  const newlyAssignedTasks = useMemo(() => {
+    if (!allTasks || !currentUserId) return [] as Task[];
+    return allTasks
+      .filter(t =>
+        isAssignedToMe(t) &&
+        t.status !== "Completed" &&
+        t.status !== "Cancelled" &&
+        !seenIds.has(t.id),
+      )
+      .sort((a, b) => {
+        const ac = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+        const bc = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        return bc - ac;
+      });
+  }, [allTasks, currentUserId, currentRole, seenIds]);
+
+  // When the user navigates away from the Newly Assigned tab, mark anything
+  // they had visible there as seen so the badge clears.
+  const newlyAssignedSnapshotRef = useRef<string[]>([]);
+  useEffect(() => {
+    if (view === "newlyAssigned") {
+      newlyAssignedSnapshotRef.current = newlyAssignedTasks.map(t => t.id);
+    }
+  }, [view, newlyAssignedTasks]);
+
+  const prevViewRef = useRef<TaskView>(view);
+  useEffect(() => {
+    const prev = prevViewRef.current;
+    if (prev === "newlyAssigned" && view !== "newlyAssigned" && seenStorageKey) {
+      const ids = newlyAssignedSnapshotRef.current;
+      if (ids.length > 0) {
+        setSeenIds(prevSet => {
+          const next = new Set(prevSet);
+          for (const id of ids) next.add(id);
+          try { localStorage.setItem(seenStorageKey, JSON.stringify([...next])); } catch { /* ignore */ }
+          return next;
+        });
+      }
+      newlyAssignedSnapshotRef.current = [];
+    }
+    prevViewRef.current = view;
+  }, [view, seenStorageKey]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = (tasks ?? []).filter(t => {
+    const source = view === "newlyAssigned" ? newlyAssignedTasks : (tasks ?? []);
+    const list = source.filter(t => {
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -1033,6 +1124,7 @@ export default function Tasks() {
         (t.assignedToName ?? "").toLowerCase().includes(q)
       );
     });
+    if (view === "newlyAssigned") return list;
     const now = Date.now();
     const today0 = startOfToday().getTime();
     return [...list].sort((a, b) => {
@@ -1050,7 +1142,7 @@ export default function Tasks() {
       if (aDue !== bDue) return aDue - bDue;
       return (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9);
     });
-  }, [tasks, search, currentUserId]);
+  }, [tasks, search, currentUserId, view, newlyAssignedTasks]);
 
   async function quickComplete(t: Task, e: React.MouseEvent) {
     e.stopPropagation();
@@ -1089,7 +1181,18 @@ export default function Tasks() {
         <div className="p-4 border-b border-gray-200 dark:border-gray-800 flex flex-col sm:flex-row gap-4 justify-between bg-white dark:bg-gray-950 rounded-t-xl">
           <Tabs value={view} onValueChange={v => setView(v as TaskView)}>
             <TabsList className="flex flex-wrap h-auto p-1 gap-0.5">
-              <TabsTrigger value="mineToday" className="text-xs sm:text-sm">Mine Today</TabsTrigger>
+              <TabsTrigger value="dueToday" className="text-xs sm:text-sm">Due Today</TabsTrigger>
+              <TabsTrigger value="newlyAssigned" className="text-xs sm:text-sm relative">
+                Newly Assigned
+                {newlyAssignedTasks.length > 0 && view !== "newlyAssigned" && (
+                  <span
+                    className="ml-1.5 inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[10px] font-semibold bg-primary text-primary-foreground"
+                    aria-label={`${newlyAssignedTasks.length} newly assigned tasks`}
+                  >
+                    {newlyAssignedTasks.length > 99 ? "99+" : newlyAssignedTasks.length}
+                  </span>
+                )}
+              </TabsTrigger>
               <TabsTrigger value="overdue" className="text-xs sm:text-sm">Overdue</TabsTrigger>
               <TabsTrigger value="all" className="text-xs sm:text-sm">All</TabsTrigger>
               <TabsTrigger value="recurring" className="text-xs sm:text-sm">Recurring</TabsTrigger>

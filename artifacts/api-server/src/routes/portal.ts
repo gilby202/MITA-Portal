@@ -229,6 +229,7 @@ function taskRow(row: any) {
     sourceRuleId: row.source_rule_id ?? null,
     sourceRuleTitle: row.source_rule_title ?? null,
     notes: row.notes ?? "",
+    createdAt: iso(row.created_at) ?? "",
   };
 }
 
