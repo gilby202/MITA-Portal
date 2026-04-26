@@ -181,6 +181,7 @@ function ticketRow(row: any) {
     slaResponseHours: row.sla_response_hours ? Number(row.sla_response_hours) : null,
     assignedToId: row.assigned_to_id ?? null,
     assignedToName: row.assigned_to_name ?? null,
+    createdById: row.created_by_id ?? null,
     createdByName: row.created_by_name,
     billingStatus: row.billing_status ?? "Non-billable",
     dueDate: iso(row.due_date) ?? today(),
@@ -3228,12 +3229,13 @@ async function loadProfileUser(userId: string): Promise<ProfileUserRow | null> {
 interface InternalProfileDetails {
   activeAssignedTickets: Array<{ id: string; title: string; status: string; priority: string; clientName: string | null; updatedAt: string | null }>;
   recentWorkSessions: Array<{ id: string; ticketId: string; ticketTitle: string; startedAt: string; stoppedAt: string | null; durationMinutes: number | null }>;
+  assignedTasks: Array<{ id: string; title: string; status: string; priority: string; dueDate: string | null; clientName: string | null; ticketId: string | null }>;
   weeklyHours: number;
   monthlyHours: number;
 }
 
 async function computeInternalProfileDetails(userId: string): Promise<InternalProfileDetails> {
-  const [activeTix, recentSess, weekly, monthly] = await Promise.all([
+  const [activeTix, recentSess, tasks, weekly, monthly] = await Promise.all([
     pool.query<{ id: string; title: string; status: string; priority: string; client_name: string | null; updated_at: Date | string | null }>(
       `select t.id, t.title, t.status, t.priority,
               c.name as client_name,
@@ -3255,6 +3257,17 @@ async function computeInternalProfileDetails(userId: string): Promise<InternalPr
        where s.user_id = $1
        order by s.started_at desc
        limit 10`,
+      [userId],
+    ),
+    pool.query<{ id: string; title: string; status: string; priority: string; due_date: Date | string | null; client_name: string | null; ticket_id: string | null }>(
+      `select t.id, t.title, t.status, t.priority, t.due_date, c.name as client_name, t.ticket_id
+       from tasks t
+       left join clients c on c.id = t.client_id
+       where (t.assigned_to_id = $1 or t.assigned_role = (select role from portal_users where id = $1))
+         and t.status not in ('Completed','Cancelled')
+       order by case t.priority when 'Critical' then 0 when 'High' then 1 when 'Medium' then 2 else 3 end,
+                t.due_date asc nulls last
+       limit 25`,
       [userId],
     ),
     pool.query<{ minutes: number | string | null }>(
@@ -3286,6 +3299,15 @@ async function computeInternalProfileDetails(userId: string): Promise<InternalPr
       startedAt: iso(r.started_at) ?? "",
       stoppedAt: iso(r.stopped_at),
       durationMinutes: r.duration_minutes ?? null,
+    })),
+    assignedTasks: tasks.rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      priority: r.priority,
+      dueDate: iso(r.due_date),
+      clientName: r.client_name,
+      ticketId: r.ticket_id,
     })),
     weeklyHours: Math.round((Number(weekly.rows[0]?.minutes ?? 0) / 60) * 10) / 10,
     monthlyHours: Math.round((Number(monthly.rows[0]?.minutes ?? 0) / 60) * 10) / 10,

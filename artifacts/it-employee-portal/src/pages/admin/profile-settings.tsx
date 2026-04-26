@@ -6,13 +6,14 @@ import {
   useUpdateUserProfileOverride,
   useGetUserProfileOverride,
   getGetUserProfileOverrideQueryKey,
+  getGetProfileSettingsQueryKey,
   useListUsers,
   customFetch,
   type RoleProfilePermissions,
   type ProfileSettings,
   type ProfileAuditEntry,
 } from "@workspace/api-client-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -47,6 +48,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 function GlobalSettingsCard({ settings }: { settings: ProfileSettings }) {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const update = useUpdateProfileSettings();
   const [enabled, setEnabled] = useState(settings.enabled);
   const [statVisibility, setStatVisibility] = useState(settings.statVisibility);
@@ -98,6 +100,7 @@ function GlobalSettingsCard({ settings }: { settings: ProfileSettings }) {
             disabled={!dirty || update.isPending}
             onClick={async () => {
               await update.mutateAsync({ data: { enabled, statVisibility: statVisibility as unknown as Record<string, boolean> } });
+              await qc.invalidateQueries({ queryKey: getGetProfileSettingsQueryKey() });
               toast({ title: "Profile settings saved" });
             }}
             data-testid="save-profile-settings"
@@ -127,6 +130,7 @@ const PERM_LABELS: Record<string, string> = {
 
 function RolePermsCard({ rolePerms }: { rolePerms: RoleProfilePermissions[] }) {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const update = useUpdateRoleProfilePermissions();
   return (
     <Card>
@@ -162,6 +166,7 @@ function RolePermsCard({ rolePerms }: { rolePerms: RoleProfilePermissions[] }) {
                         disabled={row.role === "super_admin" || update.isPending}
                         onCheckedChange={async (checked) => {
                           await update.mutateAsync({ role: row.role, data: { [k]: checked } });
+                          await qc.invalidateQueries({ queryKey: getGetProfileSettingsQueryKey() });
                           toast({ title: `Updated ${ROLE_LABELS[row.role] ?? row.role}` });
                         }}
                         data-testid={`role-perm-${row.role}-${k}`}

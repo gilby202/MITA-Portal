@@ -240,6 +240,7 @@ export interface Ticket {
   slaResponseHours?: number | null;
   assignedToId?: string | null;
   assignedToName?: string | null;
+  createdById?: string | null;
   createdByName: string;
   billingStatus: BillingStatus;
   dueDate: string;
@@ -718,6 +719,16 @@ export interface ProfileRecentWorkSession {
   durationMinutes?: number | null;
 }
 
+export interface ProfileAssignedTask {
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  dueDate?: string | null;
+  clientName?: string | null;
+  ticketId?: string | null;
+}
+
 export interface PublicProfile {
   id: string;
   name: string;
@@ -745,6 +756,7 @@ export interface PublicProfile {
   monthlyHours?: number;
   activeAssignedTickets?: ProfileActiveTicket[];
   recentWorkSessions?: ProfileRecentWorkSession[];
+  assignedTasks?: ProfileAssignedTask[];
 }
 
 export interface UserPreviewCard {

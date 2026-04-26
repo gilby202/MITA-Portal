@@ -127,6 +127,7 @@ export const GetDashboardResponse = zod.object({
       slaResponseHours: zod.number().nullish(),
       assignedToId: zod.string().nullish(),
       assignedToName: zod.string().nullish(),
+      createdById: zod.string().nullish(),
       createdByName: zod.string(),
       billingStatus: zod.enum([
         "Non-billable",
@@ -389,6 +390,7 @@ export const ListTicketsResponseItem = zod.object({
   slaResponseHours: zod.number().nullish(),
   assignedToId: zod.string().nullish(),
   assignedToName: zod.string().nullish(),
+  createdById: zod.string().nullish(),
   createdByName: zod.string(),
   billingStatus: zod.enum([
     "Non-billable",
@@ -463,6 +465,7 @@ export const GetTicketResponse = zod
     slaResponseHours: zod.number().nullish(),
     assignedToId: zod.string().nullish(),
     assignedToName: zod.string().nullish(),
+    createdById: zod.string().nullish(),
     createdByName: zod.string(),
     billingStatus: zod.enum([
       "Non-billable",
@@ -593,6 +596,7 @@ export const UpdateTicketResponse = zod.object({
   slaResponseHours: zod.number().nullish(),
   assignedToId: zod.string().nullish(),
   assignedToName: zod.string().nullish(),
+  createdById: zod.string().nullish(),
   createdByName: zod.string(),
   billingStatus: zod.enum([
     "Non-billable",
@@ -932,6 +936,7 @@ export const GetClientResponse = zod
           slaResponseHours: zod.number().nullish(),
           assignedToId: zod.string().nullish(),
           assignedToName: zod.string().nullish(),
+          createdById: zod.string().nullish(),
           createdByName: zod.string(),
           billingStatus: zod.enum([
             "Non-billable",
@@ -1061,6 +1066,7 @@ export const UpdateClientResponse = zod
           slaResponseHours: zod.number().nullish(),
           assignedToId: zod.string().nullish(),
           assignedToName: zod.string().nullish(),
+          createdById: zod.string().nullish(),
           createdByName: zod.string(),
           billingStatus: zod.enum([
             "Non-billable",
@@ -1456,6 +1462,19 @@ export const GetUserPublicProfileResponse = zod.object({
       }),
     )
     .optional(),
+  assignedTasks: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        priority: zod.string(),
+        dueDate: zod.string().nullish(),
+        clientName: zod.string().nullish(),
+        ticketId: zod.string().nullish(),
+      }),
+    )
+    .optional(),
 });
 
 /**
@@ -1518,6 +1537,19 @@ export const GetUserInternalProfileResponse = zod.object({
         startedAt: zod.string(),
         stoppedAt: zod.string().nullish(),
         durationMinutes: zod.number().nullish(),
+      }),
+    )
+    .optional(),
+  assignedTasks: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        priority: zod.string(),
+        dueDate: zod.string().nullish(),
+        clientName: zod.string().nullish(),
+        ticketId: zod.string().nullish(),
       }),
     )
     .optional(),

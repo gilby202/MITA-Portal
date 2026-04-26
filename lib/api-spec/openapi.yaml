@@ -2515,6 +2515,7 @@ components:
         slaResponseHours: { type: number, nullable: true }
         assignedToId: { type: string, nullable: true }
         assignedToName: { type: string, nullable: true }
+        createdById: { type: string, nullable: true }
         createdByName: { type: string }
         billingStatus:
           $ref: "#/components/schemas/BillingStatus"
@@ -2885,7 +2886,21 @@ components:
         recentWorkSessions:
           type: array
           items: { $ref: "#/components/schemas/ProfileRecentWorkSession" }
+        assignedTasks:
+          type: array
+          items: { $ref: "#/components/schemas/ProfileAssignedTask" }
       required: [id, name, role, isOnline, fieldVisibility, stats, statVisibilitySettings]
+    ProfileAssignedTask:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        status: { type: string }
+        priority: { type: string }
+        dueDate: { type: string, nullable: true }
+        clientName: { type: string, nullable: true }
+        ticketId: { type: string, nullable: true }
+      required: [id, title, status, priority]
     ProfileActiveTicket:
       type: object
       properties:

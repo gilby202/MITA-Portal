@@ -546,7 +546,7 @@ export default function TicketDetail() {
                       <div key={h.id} className="flex items-start gap-3 text-sm">
                         <div className="h-1.5 w-1.5 rounded-full bg-gray-300 dark:bg-gray-600 mt-2 shrink-0" />
                         <div>
-                          <span className="font-medium">{h.actorName}</span>
+                          <UserLink userId={h.actorId} name={h.actorName} className="font-medium" />
                           <span className="text-gray-500"> — {h.summary}</span>
                           <span className="text-xs text-gray-400 block">{formatDistanceToNow(new Date(h.createdAt), { addSuffix: true })}</span>
                         </div>
@@ -663,7 +663,7 @@ export default function TicketDetail() {
 
               <div className="flex justify-between">
                 <span className="text-gray-500">Created By</span>
-                <span className="font-medium">{ticket.createdByName}</span>
+                <UserLink userId={ticket.createdById} name={ticket.createdByName} className="font-medium" />
               </div>
 
               <div className="border-t border-gray-100 dark:border-gray-800 pt-3">

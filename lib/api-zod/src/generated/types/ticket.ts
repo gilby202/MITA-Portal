@@ -26,6 +26,7 @@ export interface Ticket {
   slaResponseHours?: number | null;
   assignedToId?: string | null;
   assignedToName?: string | null;
+  createdById?: string | null;
   createdByName: string;
   billingStatus: BillingStatus;
   dueDate: string;

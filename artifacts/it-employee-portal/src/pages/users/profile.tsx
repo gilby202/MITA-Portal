@@ -20,7 +20,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/user-avatar";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock } from "lucide-react";
+import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock, ListChecks } from "lucide-react";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -384,6 +384,7 @@ function formatMins(minutes: number | null | undefined): string {
 function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
   const active = profile.activeAssignedTickets ?? [];
   const recent = profile.recentWorkSessions ?? [];
+  const tasks = profile.assignedTasks ?? [];
   const weekly = profile.weeklyHours;
   const monthly = profile.monthlyHours;
   const priorityClass: Record<string, string> = {
@@ -447,6 +448,44 @@ function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
               ))}
               {active.length > 10 && (
                 <div className="text-xs text-muted-foreground pt-1">+{active.length - 10} more</div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 flex items-center gap-1.5">
+            <ListChecks className="h-3.5 w-3.5" />
+            Active assigned tasks ({tasks.length})
+          </div>
+          {tasks.length === 0 ? (
+            <div className="text-sm text-muted-foreground py-2">No active tasks.</div>
+          ) : (
+            <div className="space-y-1.5" data-testid="active-tasks-list">
+              {tasks.slice(0, 10).map((task) => {
+                const overdue = task.dueDate ? new Date(task.dueDate).getTime() < Date.now() : false;
+                const row = (
+                  <div className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors" data-testid={`active-task-${task.id}`}>
+                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${priorityClass[task.priority] ?? priorityClass.Low}`}>
+                      {task.priority}
+                    </span>
+                    <span className="flex-1 truncate">{task.title}</span>
+                    {task.dueDate && (
+                      <span className={`text-xs shrink-0 ${overdue ? "text-red-600 dark:text-red-400 font-medium" : "text-muted-foreground"}`}>
+                        {new Date(task.dueDate).toLocaleDateString()}
+                      </span>
+                    )}
+                    <span className="text-xs text-muted-foreground shrink-0">{task.status}</span>
+                  </div>
+                );
+                return task.ticketId ? (
+                  <Link key={task.id} href={`/tickets/${task.ticketId}`}>{row}</Link>
+                ) : (
+                  <div key={task.id}>{row}</div>
+                );
+              })}
+              {tasks.length > 10 && (
+                <div className="text-xs text-muted-foreground pt-1">+{tasks.length - 10} more</div>
               )}
             </div>
           )}

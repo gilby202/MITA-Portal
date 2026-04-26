@@ -83,6 +83,7 @@ export * from "./permissionEntry";
 export * from "./portalUser";
 export * from "./portalUserStatus";
 export * from "./profileActiveTicket";
+export * from "./profileAssignedTask";
 export * from "./profileAuditEntry";
 export * from "./profileRecentWorkSession";
 export * from "./profileSettings";

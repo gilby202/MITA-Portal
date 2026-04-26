@@ -7,6 +7,7 @@
  */
 import type { ContactLink } from "./contactLink";
 import type { ProfileActiveTicket } from "./profileActiveTicket";
+import type { ProfileAssignedTask } from "./profileAssignedTask";
 import type { ProfileRecentWorkSession } from "./profileRecentWorkSession";
 import type { PublicProfileFieldVisibility } from "./publicProfileFieldVisibility";
 import type { PublicProfileStats } from "./publicProfileStats";
@@ -39,4 +40,5 @@ export interface PublicProfile {
   monthlyHours?: number;
   activeAssignedTickets?: ProfileActiveTicket[];
   recentWorkSessions?: ProfileRecentWorkSession[];
+  assignedTasks?: ProfileAssignedTask[];
 }
