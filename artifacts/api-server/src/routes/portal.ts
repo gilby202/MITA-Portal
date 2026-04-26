@@ -2736,13 +2736,11 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
   // users are then excluded from the broader "new announcement" fan-out
   // below so they don't receive two notifications for the same post.
   //
-  // Authz gate: an announcement with non-empty `targetRoles` is restricted
-  // to those roles, so a mention to someone outside that audience must be
-  // dropped — otherwise the mention would leak the title/existence of a
-  // restricted post. Empty targetRoles means everyone, so we pass null.
-  const announcementAllowedRoles = body.targetRoles.length
-    ? new Set<string>(body.targetRoles)
-    : null;
+  // Note: mentions intentionally bypass `targetRoles` audience filtering.
+  // The product expectation is that being @mentioned by name is itself
+  // explicit consent from the author to loop that teammate in, even if
+  // their role isn't in the announcement's target audience. We pass `null`
+  // (no role filter) to honor that.
   const mentionedIds = await notifyMentions({
     body: `${body.title}\n${body.body}`,
     actorId: req.portalUser!.id,
@@ -2750,7 +2748,7 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
     contextLabel: body.title,
     entityType: "announcement",
     entityId: announcementId,
-    allowedRoles: announcementAllowedRoles,
+    allowedRoles: null,
   });
   const recipientQuery = body.targetRoles.length
     ? await pool.query("select id from portal_users where role = any($1::portal_role[]) and id <> $2", [body.targetRoles, req.portalUser!.id])

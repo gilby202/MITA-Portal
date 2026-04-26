@@ -20,6 +20,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChevronDown } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
+import { MentionText } from "@/components/mention-text";
 import { formatDistanceToNow, format, isToday, isYesterday, startOfDay, subDays } from "date-fns";
 import {
   Activity as ActivityIcon,
