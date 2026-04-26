@@ -9,7 +9,10 @@ import type { ClientUpdateInputStatus } from "./clientUpdateInputStatus";
 
 export interface ClientUpdateInput {
   businessName?: string;
+  /** Deprecated. Use mainContactFirst + mainContactLast. */
   mainContact?: string;
+  mainContactFirst?: string;
+  mainContactLast?: string;
   phone?: string;
   email?: string;
   address?: string;

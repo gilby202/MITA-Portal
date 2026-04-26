@@ -49,7 +49,11 @@ import {
   Pencil,
   Ticket,
   Monitor,
+  Download,
+  User,
 } from "lucide-react";
+import { serializeCsv, downloadCsv } from "@/lib/csv";
+import { listAllContacts, getListClientsQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -67,27 +71,46 @@ function AddClientDialog({
 }) {
   const qc = useQueryClient();
   const create = useCreateClient();
-  const [form, setForm] = useState({
+  const { toast } = useToast();
+  const emptyForm = {
     businessName: "",
-    mainContact: "",
+    mainContactFirst: "",
+    mainContactLast: "",
     phone: "",
     email: "",
     address: "",
     website: "",
     industry: "",
     accountManager: "",
-  });
+  };
+  const [form, setForm] = useState(emptyForm);
 
   function handleChange(k: string, v: string) {
     setForm((f) => ({ ...f, [k]: v }));
   }
 
+  // Submit is gated on the same fields the API enforces: a complete primary
+  // contact (first + last), plus phone/email/address. Business name is
+  // optional so individual / sole-trader clients can be added.
+  const isReady = Boolean(
+    form.mainContactFirst.trim() &&
+    form.mainContactLast.trim() &&
+    form.email.trim() &&
+    form.phone.trim() &&
+    form.address.trim()
+  );
+
   async function handleSubmit() {
-    if (!form.businessName || !form.mainContact || !form.email || !form.phone || !form.address) return;
-    await create.mutateAsync({ data: form });
-    qc.invalidateQueries({ queryKey: ["listClients"] });
-    onClose();
-    setForm({ businessName: "", mainContact: "", phone: "", email: "", address: "", website: "", industry: "", accountManager: "" });
+    if (!isReady) return;
+    try {
+      await create.mutateAsync({ data: form });
+      qc.invalidateQueries({ queryKey: ["listClients"] });
+      onClose();
+      setForm(emptyForm);
+    } catch (err: any) {
+      const message = err?.body?.message ?? err?.message ?? "Could not create client.";
+      toast({ title: "Failed to create client", description: message, variant: "destructive" });
+    }
   }
 
   return (
@@ -98,12 +121,16 @@ function AddClientDialog({
         </DialogHeader>
         <div className="grid grid-cols-2 gap-4 py-2">
           <div className="col-span-2 space-y-1">
-            <Label>Business Name *</Label>
-            <Input value={form.businessName} onChange={(e) => handleChange("businessName", e.target.value)} placeholder="Acme Corp" />
+            <Label>Business Name <span className="text-xs text-muted-foreground font-normal">(optional)</span></Label>
+            <Input value={form.businessName} onChange={(e) => handleChange("businessName", e.target.value)} placeholder="Acme Corp (leave blank for individuals)" />
           </div>
           <div className="space-y-1">
-            <Label>Primary Contact *</Label>
-            <Input value={form.mainContact} onChange={(e) => handleChange("mainContact", e.target.value)} placeholder="Jane Smith" />
+            <Label>First Name *</Label>
+            <Input value={form.mainContactFirst} onChange={(e) => handleChange("mainContactFirst", e.target.value)} placeholder="Jane" />
+          </div>
+          <div className="space-y-1">
+            <Label>Last Name *</Label>
+            <Input value={form.mainContactLast} onChange={(e) => handleChange("mainContactLast", e.target.value)} placeholder="Smith" />
           </div>
           <div className="space-y-1">
             <Label>Phone *</Label>
@@ -141,6 +168,13 @@ function AddClientDialog({
   );
 }
 
+function clientDisplayName(c: { businessName?: string; mainContactFirst?: string; mainContactLast?: string; mainContact?: string }): string {
+  const biz = (c.businessName ?? "").trim();
+  if (biz) return biz;
+  const full = `${(c.mainContactFirst ?? "").trim()} ${(c.mainContactLast ?? "").trim()}`.trim();
+  return full || (c.mainContact ?? "").trim() || "(unnamed client)";
+}
+
 export default function Clients() {
   const { data: session } = useGetSession();
   const { data: clients, isLoading } = useListClients();
@@ -165,13 +199,19 @@ export default function Clients() {
     if (statusFilter !== "all") result = result.filter((c) => c.status === statusFilter);
     if (search.trim()) {
       const q = search.toLowerCase();
-      result = result.filter(
-        (c) =>
-          c.businessName.toLowerCase().includes(q) ||
-          c.mainContact.toLowerCase().includes(q) ||
+      result = result.filter((c) => {
+        const first = (c.mainContactFirst ?? "").toLowerCase();
+        const last = (c.mainContactLast ?? "").toLowerCase();
+        return (
+          (c.businessName ?? "").toLowerCase().includes(q) ||
+          first.includes(q) ||
+          last.includes(q) ||
+          `${first} ${last}`.trim().includes(q) ||
+          (c.mainContact ?? "").toLowerCase().includes(q) ||
           c.email.toLowerCase().includes(q) ||
           (c.industry ?? "").toLowerCase().includes(q)
-      );
+        );
+      });
     }
     return result;
   }, [clients, search, statusFilter]);
@@ -200,7 +240,7 @@ export default function Clients() {
     if (!confirm("Archive this client? They will no longer appear in active lists.")) return;
     try {
       await archive.mutateAsync({ id: clientId });
-      qc.invalidateQueries({ queryKey: ["/api/clients"] });
+      qc.invalidateQueries({ queryKey: getListClientsQueryKey() });
       toast({ title: "Client archived", description: "The client has been archived successfully." });
     } catch {
       toast({ title: "Failed to archive", description: "You may not have permission to archive this client.", variant: "destructive" });
@@ -218,9 +258,113 @@ export default function Clients() {
           </p>
         </div>
         {canManage && (
-          <Button onClick={() => setAddOpen(true)}>
-            <Plus className="mr-2 h-4 w-4" /> Add Client
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              onClick={async () => {
+                if (!clients || clients.length === 0) {
+                  toast({ title: "Nothing to export", description: "There are no clients yet." });
+                  return;
+                }
+                try {
+                  const headers = [
+                    "Display Name",
+                    "Business Name",
+                    "First Name",
+                    "Last Name",
+                    "Email",
+                    "Phone",
+                    "Address",
+                    "Website",
+                    "Industry",
+                    "Account Manager",
+                    "SLA Level",
+                    "Status",
+                    "Open Tickets",
+                    "Devices",
+                    "Created",
+                  ];
+                  const rows = clients.map((c) => [
+                    clientDisplayName(c),
+                    c.businessName ?? "",
+                    c.mainContactFirst ?? "",
+                    c.mainContactLast ?? "",
+                    c.email ?? "",
+                    c.phone ?? "",
+                    c.address ?? "",
+                    c.website ?? "",
+                    c.industry ?? "",
+                    c.accountManager ?? "",
+                    c.slaLevelName ?? "",
+                    c.status ?? "",
+                    c.openTickets ?? 0,
+                    c.deviceCount ?? 0,
+                    c.createdAt ?? "",
+                  ]);
+                  const csv = serializeCsv(headers, rows);
+                  const stamp = new Date().toISOString().slice(0, 10);
+                  downloadCsv(`clients-${stamp}.csv`, csv);
+                  toast({ title: "Clients exported", description: `${rows.length} ${rows.length === 1 ? "client" : "clients"} written to CSV.` });
+                } catch (err: any) {
+                  toast({ title: "Export failed", description: err?.message ?? "Could not generate CSV.", variant: "destructive" });
+                }
+              }}
+            >
+              <Download className="mr-2 h-4 w-4" /> Export Clients
+            </Button>
+            <Button
+              variant="outline"
+              onClick={async () => {
+                try {
+                  const contacts = await listAllContacts();
+                  if (!contacts || contacts.length === 0) {
+                    toast({ title: "Nothing to export", description: "There are no contacts yet." });
+                    return;
+                  }
+                  const headers = [
+                    "First Name",
+                    "Last Name",
+                    "Full Name",
+                    "Title",
+                    "Email",
+                    "Phone",
+                    "Client",
+                    "Client First Name",
+                    "Client Last Name",
+                    "Primary Contact",
+                    "Notes",
+                    "Created",
+                  ];
+                  const rows = contacts.map((c) => [
+                    c.firstName ?? "",
+                    c.lastName ?? "",
+                    c.name ?? "",
+                    c.title ?? "",
+                    c.email ?? "",
+                    c.phone ?? "",
+                    c.clientBusinessName || `${(c.clientFirstName ?? "").trim()} ${(c.clientLastName ?? "").trim()}`.trim(),
+                    c.clientFirstName ?? "",
+                    c.clientLastName ?? "",
+                    c.isPrimary ? "yes" : "no",
+                    c.notes ?? "",
+                    c.createdAt ?? "",
+                  ]);
+                  const csv = serializeCsv(headers, rows);
+                  const stamp = new Date().toISOString().slice(0, 10);
+                  downloadCsv(`contacts-${stamp}.csv`, csv);
+                  toast({ title: "Contacts exported", description: `${rows.length} ${rows.length === 1 ? "contact" : "contacts"} written to CSV.` });
+                } catch (err: any) {
+                  const msg = err?.body?.message ?? err?.message ?? "Could not load contacts.";
+                  toast({ title: "Export failed", description: msg, variant: "destructive" });
+                }
+              }}
+            >
+              <User className="mr-2 h-4 w-4" /> Export Contacts
+            </Button>
+            <Button onClick={() => setAddOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" /> Add Client
+            </Button>
+          </div>
         )}
       </div>
 
@@ -285,8 +429,8 @@ export default function Clients() {
                         <Building2 className="h-5 w-5" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="font-semibold text-base truncate">{client.businessName}</h3>
-                        <p className="text-xs text-muted-foreground truncate">{client.industry || client.mainContact}</p>
+                        <h3 className="font-semibold text-base truncate">{clientDisplayName(client)}</h3>
+                        <p className="text-xs text-muted-foreground truncate">{client.industry || `${(client.mainContactFirst ?? "").trim()} ${(client.mainContactLast ?? "").trim()}`.trim() || client.mainContact}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -362,8 +506,8 @@ export default function Clients() {
                 </div>
                 <div className="flex-1 min-w-0 grid grid-cols-4 gap-2 items-center">
                   <div className="col-span-1 min-w-0">
-                    <p className="font-medium text-sm truncate">{client.businessName}</p>
-                    <p className="text-xs text-muted-foreground truncate">{client.mainContact}</p>
+                    <p className="font-medium text-sm truncate">{clientDisplayName(client)}</p>
+                    <p className="text-xs text-muted-foreground truncate">{`${(client.mainContactFirst ?? "").trim()} ${(client.mainContactLast ?? "").trim()}`.trim() || client.mainContact}</p>
                   </div>
                   <div className="col-span-1 min-w-0 hidden sm:block">
                     <p className="text-sm text-muted-foreground truncate">{client.email}</p>

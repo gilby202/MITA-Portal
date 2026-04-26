@@ -10,7 +10,10 @@ import type { ClientStatus } from "./clientStatus";
 export interface Client {
   id: string;
   businessName: string;
+  /** Derived as 'First Last' from mainContactFirst/Last (kept for backwards compatibility). */
   mainContact: string;
+  mainContactFirst: string;
+  mainContactLast: string;
   phone: string;
   email: string;
   address: string;

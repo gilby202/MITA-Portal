@@ -202,7 +202,8 @@ export default function ClientDetail() {
   function startEdit() {
     setEditForm({
       businessName: client!.businessName,
-      mainContact: client!.mainContact,
+      mainContactFirst: client!.mainContactFirst ?? "",
+      mainContactLast: client!.mainContactLast ?? "",
       phone: client!.phone,
       email: client!.email,
       address: client!.address,
@@ -215,16 +216,27 @@ export default function ClientDetail() {
   }
 
   async function saveEdit() {
-    await updateClient.mutateAsync({ id: id!, data: editForm });
-    qc.invalidateQueries({ queryKey: ["getClient", id] });
-    setEditMode(false);
+    try {
+      await updateClient.mutateAsync({ id: id!, data: editForm });
+      qc.invalidateQueries({ queryKey: ["getClient", id] });
+      setEditMode(false);
+    } catch (err: any) {
+      toast({ title: "Failed to save", description: err?.body?.message ?? err?.message ?? "Could not update client.", variant: "destructive" });
+    }
   }
 
+  const displayName = (() => {
+    const biz = (client.businessName ?? "").trim();
+    if (biz) return biz;
+    const full = `${(client.mainContactFirst ?? "").trim()} ${(client.mainContactLast ?? "").trim()}`.trim();
+    return full || (client.mainContact ?? "").trim() || "(unnamed client)";
+  })();
+
   async function handleArchiveClient() {
-    if (!confirm(`Archive ${client!.businessName}? They'll no longer appear in active lists.`)) return;
+    if (!confirm(`Archive ${displayName}? They'll no longer appear in active lists.`)) return;
     try {
       await archiveClient.mutateAsync({ id: id! });
-      toast({ title: "Client archived", description: `${client!.businessName} has been archived.` });
+      toast({ title: "Client archived", description: `${displayName} has been archived.` });
       navigate("/clients");
     } catch {
       toast({ title: "Failed to archive", description: "You may not have permission to archive this client.", variant: "destructive" });
@@ -232,7 +244,7 @@ export default function ClientDetail() {
   }
 
   async function handleDeleteClientPermanently() {
-    const name = client!.businessName;
+    const name = displayName;
     const first = confirm(`Permanently delete "${name}"?\n\nThis will remove the client AND all related tickets, tasks, notes, contacts, and vault items. This cannot be undone.`);
     if (!first) return;
     const typed = prompt(`Type the client name to confirm permanent deletion:\n\n${name}`);
@@ -280,13 +292,30 @@ export default function ClientDetail() {
             </div>
             <div>
               {editMode ? (
-                <Input
-                  value={editForm.businessName ?? ""}
-                  onChange={(e) => setEditForm((f) => ({ ...f, businessName: e.target.value }))}
-                  className="text-2xl font-bold h-auto text-2xl mb-1"
-                />
+                <div className="space-y-1.5">
+                  <Input
+                    value={editForm.businessName ?? ""}
+                    onChange={(e) => setEditForm((f) => ({ ...f, businessName: e.target.value }))}
+                    className="text-2xl font-bold h-auto mb-1"
+                    placeholder="Business name (optional)"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={editForm.mainContactFirst ?? ""}
+                      onChange={(e) => setEditForm((f) => ({ ...f, mainContactFirst: e.target.value }))}
+                      className="h-8 text-sm"
+                      placeholder="First name"
+                    />
+                    <Input
+                      value={editForm.mainContactLast ?? ""}
+                      onChange={(e) => setEditForm((f) => ({ ...f, mainContactLast: e.target.value }))}
+                      className="h-8 text-sm"
+                      placeholder="Last name"
+                    />
+                  </div>
+                </div>
               ) : (
-                <h1 className="text-2xl font-bold tracking-tight">{client.businessName}</h1>
+                <h1 className="text-2xl font-bold tracking-tight">{displayName}</h1>
               )}
               <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <Badge className={`text-xs capitalize border ${STATUS_COLORS[client.status] ?? ""}`}>
@@ -385,8 +414,11 @@ export default function ClientDetail() {
               <CardContent className="space-y-3">
                 <InfoRow icon={<User className="h-4 w-4" />} label="Primary Contact">
                   {editMode ? (
-                    <Input value={editForm.mainContact ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, mainContact: e.target.value }))} className="h-7 text-sm" />
-                  ) : client.mainContact}
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input value={editForm.mainContactFirst ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, mainContactFirst: e.target.value }))} className="h-7 text-sm" placeholder="First" />
+                      <Input value={editForm.mainContactLast ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, mainContactLast: e.target.value }))} className="h-7 text-sm" placeholder="Last" />
+                    </div>
+                  ) : (`${(client.mainContactFirst ?? "").trim()} ${(client.mainContactLast ?? "").trim()}`.trim() || client.mainContact || "—")}
                 </InfoRow>
                 <InfoRow icon={<Phone className="h-4 w-4" />} label="Phone">
                   {editMode ? (

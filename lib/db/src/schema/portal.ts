@@ -99,8 +99,10 @@ export const slaLevelsTable = pgTable("sla_levels", {
 
 export const clientsTable = pgTable("clients", {
   id: text("id").primaryKey(),
-  businessName: text("business_name").notNull(),
-  mainContact: text("main_contact").notNull(),
+  businessName: text("business_name").notNull().default(""),
+  mainContact: text("main_contact").notNull().default(""),
+  mainContactFirst: text("main_contact_first").notNull().default(""),
+  mainContactLast: text("main_contact_last").notNull().default(""),
   phone: text("phone").notNull(),
   email: text("email").notNull(),
   address: text("address").notNull(),

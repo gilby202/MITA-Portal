@@ -18,6 +18,7 @@ import type {
 
 import type {
   ActivityItem,
+  AllContact,
   Announcement,
   AnnouncementEdit,
   AnnouncementInput,
@@ -1796,6 +1797,81 @@ export const useDeleteSlaLevel = <
 > => {
   return useMutation(getDeleteSlaLevelMutationOptions(options));
 };
+
+/**
+ * @summary List every contact across all clients (primary + per-client extras)
+ */
+export const getListAllContactsUrl = () => {
+  return `/api/contacts`;
+};
+
+export const listAllContacts = async (
+  options?: RequestInit,
+): Promise<AllContact[]> => {
+  return customFetch<AllContact[]>(getListAllContactsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAllContactsQueryKey = () => {
+  return [`/api/contacts`] as const;
+};
+
+export const getListAllContactsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAllContacts>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listAllContacts>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAllContactsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllContacts>>> = ({
+    signal,
+  }) => listAllContacts({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAllContacts>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAllContactsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAllContacts>>
+>;
+export type ListAllContactsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List every contact across all clients (primary + per-client extras)
+ */
+
+export function useListAllContacts<
+  TData = Awaited<ReturnType<typeof listAllContacts>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listAllContacts>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAllContactsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Client list

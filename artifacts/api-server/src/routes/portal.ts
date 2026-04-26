@@ -231,11 +231,29 @@ function taskRow(row: any) {
   };
 }
 
+function clientDisplayName(row: { business_name?: string | null; main_contact_first?: string | null; main_contact_last?: string | null; main_contact?: string | null }): string {
+  const business = (row.business_name ?? "").trim();
+  if (business) return business;
+  const first = (row.main_contact_first ?? "").trim();
+  const last = (row.main_contact_last ?? "").trim();
+  const combined = `${first} ${last}`.trim();
+  if (combined) return combined;
+  return (row.main_contact ?? "").trim();
+}
+
 function clientRow(row: any) {
+  const first = (row.main_contact_first ?? "").trim();
+  const last = (row.main_contact_last ?? "").trim();
+  // mainContact stays in the response as the canonical "First Last" string,
+  // derived so any legacy client (tickets, assets, vault, dashboards) that
+  // still reads `client.mainContact` keeps working unchanged.
+  const derivedFullName = `${first} ${last}`.trim() || (row.main_contact ?? "");
   return {
     id: row.id,
-    businessName: row.business_name,
-    mainContact: row.main_contact,
+    businessName: row.business_name ?? "",
+    mainContact: derivedFullName,
+    mainContactFirst: first,
+    mainContactLast: last,
     phone: row.phone,
     email: row.email,
     address: row.address,
@@ -2068,14 +2086,101 @@ router.get("/clients", async (_req, res) => {
   res.json(api.ListClientsResponse.parse(result.rows.map(clientRow)));
 });
 
+// Combined contacts listing: every client's primary contact (synthesised
+// from the client row itself) plus every entry in `client_contacts`.
+// Gated behind `manage_clients` so non-managers cannot harvest the entire
+// contact book.
+router.get("/contacts", requirePermission("manage_clients"), async (_req, res) => {
+  const clientsResult = await pool.query(
+    "select id, business_name, main_contact, main_contact_first, main_contact_last, phone, email, created_at from clients where status <> 'archived' or status is null"
+  );
+  const contactsResult = await pool.query(
+    `select cc.*, c.business_name, c.main_contact_first, c.main_contact_last
+       from client_contacts cc
+       join clients c on c.id = cc.client_id`
+  );
+  const splitName = (name: string): { first: string; last: string } => {
+    const trimmed = (name ?? "").trim();
+    const sp = trimmed.indexOf(" ");
+    if (sp > 0) return { first: trimmed.slice(0, sp), last: trimmed.slice(sp + 1).trim() };
+    return { first: trimmed, last: "" };
+  };
+  const primaries = clientsResult.rows.map((row) => {
+    const first = (row.main_contact_first ?? "").trim();
+    const last = (row.main_contact_last ?? "").trim();
+    const fullName = `${first} ${last}`.trim() || (row.main_contact ?? "").trim();
+    return {
+      id: `${row.id}:primary`,
+      clientId: row.id,
+      clientBusinessName: row.business_name ?? "",
+      clientFirstName: first,
+      clientLastName: last,
+      firstName: first,
+      lastName: last,
+      name: fullName,
+      title: "Primary Contact",
+      phone: row.phone ?? "",
+      email: row.email ?? "",
+      isPrimary: true,
+      notes: "",
+      createdAt: iso(row.created_at) ?? today(),
+    };
+  });
+  const extras = contactsResult.rows.map((row) => {
+    const split = splitName(row.name);
+    return {
+      id: row.id,
+      clientId: row.client_id,
+      clientBusinessName: row.business_name ?? "",
+      clientFirstName: (row.main_contact_first ?? "").trim(),
+      clientLastName: (row.main_contact_last ?? "").trim(),
+      firstName: split.first,
+      lastName: split.last,
+      name: row.name,
+      title: row.title ?? "",
+      phone: row.phone ?? "",
+      email: row.email ?? "",
+      isPrimary: Boolean(row.is_primary),
+      notes: row.notes ?? "",
+      createdAt: iso(row.created_at) ?? today(),
+    };
+  });
+  res.json(api.ListAllContactsResponse.parse([...primaries, ...extras]));
+});
+
 router.post("/clients", requirePermission("manage_clients"), async (req: AuthedRequest, res) => {
   const body = api.CreateClientBody.parse(req.body);
+  // Normalise the new first/last fields. Fall back to splitting the
+  // legacy `mainContact` field on the first space so older clients of
+  // this API (e.g. quick-add from the tickets page) still work.
+  const businessName = (body.businessName ?? "").trim();
+  let mainContactFirst = (body.mainContactFirst ?? "").trim();
+  let mainContactLast = (body.mainContactLast ?? "").trim();
+  if (!mainContactFirst && !mainContactLast && body.mainContact) {
+    const legacy = body.mainContact.trim();
+    const sp = legacy.indexOf(" ");
+    if (sp > 0) {
+      mainContactFirst = legacy.slice(0, sp);
+      mainContactLast = legacy.slice(sp + 1).trim();
+    } else {
+      mainContactFirst = legacy;
+    }
+  }
+  // At least one identifier (business name OR a complete person name) must
+  // be present so the client is never nameless in the UI.
+  const hasPerson = mainContactFirst.length > 0 && mainContactLast.length > 0;
+  if (!businessName && !hasPerson) {
+    res.status(400).json({ message: "Provide a business name or a primary contact's first and last name." });
+    return;
+  }
+  const mainContactFull = `${mainContactFirst} ${mainContactLast}`.trim();
   const clientId = id("c");
   await pool.query(
-    "insert into clients (id,business_name,main_contact,phone,email,address,website,industry,account_manager,assigned_manager_id,tags,sla_level_id,status,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'active','[]','[]','[]')",
-    [clientId, body.businessName, body.mainContact, body.phone, body.email, body.address, body.website ?? "", body.industry ?? "", body.accountManager ?? "", body.assignedManagerId ?? null, JSON.stringify(body.tags ?? []), body.slaLevelId ?? null]
+    "insert into clients (id,business_name,main_contact,main_contact_first,main_contact_last,phone,email,address,website,industry,account_manager,assigned_manager_id,tags,sla_level_id,status,locations,contacts,devices) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'active','[]','[]','[]')",
+    [clientId, businessName, mainContactFull, mainContactFirst, mainContactLast, body.phone, body.email, body.address, body.website ?? "", body.industry ?? "", body.accountManager ?? "", body.assignedManagerId ?? null, JSON.stringify(body.tags ?? []), body.slaLevelId ?? null]
   );
-  await audit(req.portalUser!.id, "client_create", "client", clientId, `${req.portalUser!.name} created client ${body.businessName}`);
+  const displayName = businessName || mainContactFull;
+  await audit(req.portalUser!.id, "client_create", "client", clientId, `${req.portalUser!.name} created client ${displayName}`);
   const result = await pool.query("select c.*, sl.name as sla_level_name, 0 as open_tickets, 0 as device_count from clients c left join sla_levels sl on sl.id = c.sla_level_id where c.id = $1", [clientId]);
   res.status(201).json(api.ListClientsResponseItem.parse(clientRow(result.rows[0])));
 });
@@ -2105,7 +2210,33 @@ router.patch("/clients/:id", requirePermission("manage_clients"), async (req: Au
   const vals: unknown[] = [];
   let i = 1;
   if (body.businessName !== undefined) { fields.push(`business_name = $${i++}`); vals.push(body.businessName); }
-  if (body.mainContact !== undefined) { fields.push(`main_contact = $${i++}`); vals.push(body.mainContact); }
+  // Determine the new first/last values: explicit fields take priority, else
+  // split the legacy `mainContact` patch on the first space.
+  let newFirst: string | undefined;
+  let newLast: string | undefined;
+  if (body.mainContactFirst !== undefined) newFirst = body.mainContactFirst.trim();
+  if (body.mainContactLast !== undefined) newLast = body.mainContactLast.trim();
+  if (newFirst === undefined && newLast === undefined && body.mainContact !== undefined) {
+    const legacy = body.mainContact.trim();
+    const sp = legacy.indexOf(" ");
+    if (sp > 0) { newFirst = legacy.slice(0, sp); newLast = legacy.slice(sp + 1).trim(); }
+    else { newFirst = legacy; newLast = ""; }
+  }
+  if (newFirst !== undefined) { fields.push(`main_contact_first = $${i++}`); vals.push(newFirst); }
+  if (newLast !== undefined) { fields.push(`main_contact_last = $${i++}`); vals.push(newLast); }
+  // Keep the legacy `main_contact` column in sync with first+last so older
+  // queries that still read it stay consistent.
+  if (newFirst !== undefined || newLast !== undefined) {
+    const cur = await pool.query("select main_contact_first, main_contact_last from clients where id = $1", [params.id]);
+    const curFirst = cur.rows[0]?.main_contact_first ?? "";
+    const curLast = cur.rows[0]?.main_contact_last ?? "";
+    const finalFirst = newFirst ?? curFirst;
+    const finalLast = newLast ?? curLast;
+    fields.push(`main_contact = $${i++}`);
+    vals.push(`${finalFirst} ${finalLast}`.trim());
+  } else if (body.mainContact !== undefined) {
+    fields.push(`main_contact = $${i++}`); vals.push(body.mainContact);
+  }
   if (body.phone !== undefined) { fields.push(`phone = $${i++}`); vals.push(body.phone); }
   if (body.email !== undefined) { fields.push(`email = $${i++}`); vals.push(body.email); }
   if (body.address !== undefined) { fields.push(`address = $${i++}`); vals.push(body.address); }
@@ -2154,9 +2285,9 @@ router.delete("/clients/:id/permanent", async (req: AuthedRequest, res) => {
     return;
   }
   const params = api.DeleteClientPermanentlyParams.parse(req.params);
-  const existing = await pool.query("select id, business_name from clients where id = $1", [params.id]);
+  const existing = await pool.query("select id, business_name, main_contact_first, main_contact_last, main_contact from clients where id = $1", [params.id]);
   if (existing.rows.length === 0) { res.status(404).json({ message: "Client not found" }); return; }
-  const businessName = existing.rows[0].business_name;
+  const businessName = clientDisplayName(existing.rows[0]);
   const client = await pool.connect();
   try {
     await client.query("begin");

@@ -735,12 +735,39 @@ export const DeleteSlaLevelParams = zod.object({
 });
 
 /**
+ * @summary List every contact across all clients (primary + per-client extras)
+ */
+export const ListAllContactsResponseItem = zod.object({
+  id: zod.string(),
+  clientId: zod.string(),
+  clientBusinessName: zod.string(),
+  clientFirstName: zod.string(),
+  clientLastName: zod.string(),
+  firstName: zod.string(),
+  lastName: zod.string(),
+  name: zod.string(),
+  title: zod.string(),
+  phone: zod.string(),
+  email: zod.string(),
+  isPrimary: zod.boolean(),
+  notes: zod.string(),
+  createdAt: zod.string(),
+});
+export const ListAllContactsResponse = zod.array(ListAllContactsResponseItem);
+
+/**
  * @summary Client list
  */
 export const ListClientsResponseItem = zod.object({
   id: zod.string(),
   businessName: zod.string(),
-  mainContact: zod.string(),
+  mainContact: zod
+    .string()
+    .describe(
+      "Derived as 'First Last' from mainContactFirst\/Last (kept for backwards compatibility).",
+    ),
+  mainContactFirst: zod.string(),
+  mainContactLast: zod.string(),
   phone: zod.string(),
   email: zod.string(),
   address: zod.string(),
@@ -763,8 +790,18 @@ export const ListClientsResponse = zod.array(ListClientsResponseItem);
  * @summary Create client
  */
 export const CreateClientBody = zod.object({
-  businessName: zod.string(),
-  mainContact: zod.string(),
+  businessName: zod
+    .string()
+    .optional()
+    .describe(
+      "Optional. If empty, the contact's First + Last name is used as the display name.",
+    ),
+  mainContact: zod
+    .string()
+    .optional()
+    .describe("Deprecated. Use mainContactFirst + mainContactLast."),
+  mainContactFirst: zod.string().optional(),
+  mainContactLast: zod.string().optional(),
   phone: zod.string(),
   email: zod.string(),
   address: zod.string(),
@@ -787,7 +824,13 @@ export const GetClientResponse = zod
   .object({
     id: zod.string(),
     businessName: zod.string(),
-    mainContact: zod.string(),
+    mainContact: zod
+      .string()
+      .describe(
+        "Derived as 'First Last' from mainContactFirst\/Last (kept for backwards compatibility).",
+      ),
+    mainContactFirst: zod.string(),
+    mainContactLast: zod.string(),
     phone: zod.string(),
     email: zod.string(),
     address: zod.string(),
@@ -887,7 +930,12 @@ export const UpdateClientParams = zod.object({
 
 export const UpdateClientBody = zod.object({
   businessName: zod.string().optional(),
-  mainContact: zod.string().optional(),
+  mainContact: zod
+    .string()
+    .optional()
+    .describe("Deprecated. Use mainContactFirst + mainContactLast."),
+  mainContactFirst: zod.string().optional(),
+  mainContactLast: zod.string().optional(),
   phone: zod.string().optional(),
   email: zod.string().optional(),
   address: zod.string().optional(),
@@ -905,7 +953,13 @@ export const UpdateClientResponse = zod
   .object({
     id: zod.string(),
     businessName: zod.string(),
-    mainContact: zod.string(),
+    mainContact: zod
+      .string()
+      .describe(
+        "Derived as 'First Last' from mainContactFirst\/Last (kept for backwards compatibility).",
+      ),
+    mainContactFirst: zod.string(),
+    mainContactLast: zod.string(),
     phone: zod.string(),
     email: zod.string(),
     address: zod.string(),

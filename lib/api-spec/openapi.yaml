@@ -316,6 +316,20 @@ paths:
       responses:
         "204":
           description: Deleted
+  /contacts:
+    get:
+      operationId: listAllContacts
+      tags: [portal]
+      summary: List every contact across all clients (primary + per-client extras)
+      responses:
+        "200":
+          description: All contacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AllContact"
   /clients:
     get:
       operationId: listClients
@@ -2178,7 +2192,9 @@ components:
       properties:
         id: { type: string }
         businessName: { type: string }
-        mainContact: { type: string }
+        mainContact: { type: string, description: "Derived as 'First Last' from mainContactFirst/Last (kept for backwards compatibility)." }
+        mainContactFirst: { type: string }
+        mainContactLast: { type: string }
         phone: { type: string }
         email: { type: string }
         address: { type: string }
@@ -2196,7 +2212,7 @@ components:
         deviceCount: { type: number }
         createdAt: { type: string }
         updatedAt: { type: string }
-      required: [id, businessName, mainContact, phone, email, address, website, industry, status, accountManager, tags, openTickets, deviceCount, createdAt, updatedAt]
+      required: [id, businessName, mainContact, mainContactFirst, mainContactLast, phone, email, address, website, industry, status, accountManager, tags, openTickets, deviceCount, createdAt, updatedAt]
     ClientDetail:
       allOf:
         - $ref: "#/components/schemas/Client"
@@ -2224,8 +2240,10 @@ components:
     ClientInput:
       type: object
       properties:
-        businessName: { type: string }
-        mainContact: { type: string }
+        businessName: { type: string, description: "Optional. If empty, the contact's First + Last name is used as the display name." }
+        mainContact: { type: string, description: "Deprecated. Use mainContactFirst + mainContactLast." }
+        mainContactFirst: { type: string }
+        mainContactLast: { type: string }
         phone: { type: string }
         email: { type: string }
         address: { type: string }
@@ -2237,12 +2255,14 @@ components:
           type: array
           items: { type: string }
         slaLevelId: { type: string, nullable: true }
-      required: [businessName, mainContact, phone, email, address]
+      required: [phone, email, address]
     ClientUpdateInput:
       type: object
       properties:
         businessName: { type: string }
-        mainContact: { type: string }
+        mainContact: { type: string, description: "Deprecated. Use mainContactFirst + mainContactLast." }
+        mainContactFirst: { type: string }
+        mainContactLast: { type: string }
         phone: { type: string }
         email: { type: string }
         address: { type: string }
@@ -2269,6 +2289,24 @@ components:
         notes: { type: string }
         createdAt: { type: string }
       required: [id, clientId, name, title, phone, email, isPrimary, notes, createdAt]
+    AllContact:
+      type: object
+      properties:
+        id: { type: string }
+        clientId: { type: string }
+        clientBusinessName: { type: string }
+        clientFirstName: { type: string }
+        clientLastName: { type: string }
+        firstName: { type: string }
+        lastName: { type: string }
+        name: { type: string }
+        title: { type: string }
+        phone: { type: string }
+        email: { type: string }
+        isPrimary: { type: boolean }
+        notes: { type: string }
+        createdAt: { type: string }
+      required: [id, clientId, clientBusinessName, clientFirstName, clientLastName, firstName, lastName, name, title, phone, email, isPrimary, notes, createdAt]
     ClientContactInput:
       type: object
       properties:

@@ -7,8 +7,12 @@
  */
 
 export interface ClientInput {
-  businessName: string;
-  mainContact: string;
+  /** Optional. If empty, the contact's First + Last name is used as the display name. */
+  businessName?: string;
+  /** Deprecated. Use mainContactFirst + mainContactLast. */
+  mainContact?: string;
+  mainContactFirst?: string;
+  mainContactLast?: string;
   phone: string;
   email: string;
   address: string;

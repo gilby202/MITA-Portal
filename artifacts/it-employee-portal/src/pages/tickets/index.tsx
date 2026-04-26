@@ -94,7 +94,8 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
 
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
-  const [newClientContact, setNewClientContact] = useState("");
+  const [newClientContactFirst, setNewClientContactFirst] = useState("");
+  const [newClientContactLast, setNewClientContactLast] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
   const [newClientPhone, setNewClientPhone] = useState("");
   const [saving, setSaving] = useState(false);
@@ -108,12 +109,18 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
   }, [selectedClient?.slaLevelId]);
 
   async function handleAddClient() {
-    if (!newClientName) return;
+    // Quick-add still requires SOMETHING identifying — either a business
+    // name OR both first + last name — so the API's "business OR person"
+    // validator can succeed.
+    const hasBusiness = newClientName.trim().length > 0;
+    const hasPerson = newClientContactFirst.trim().length > 0 && newClientContactLast.trim().length > 0;
+    if (!hasBusiness && !hasPerson) return;
     try {
       const result = await createClient.mutateAsync({
         data: {
           businessName: newClientName,
-          mainContact: newClientContact || newClientName,
+          mainContactFirst: newClientContactFirst,
+          mainContactLast: newClientContactLast,
           email: newClientEmail || "",
           phone: newClientPhone || "",
           address: "",
@@ -125,7 +132,8 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
       setForm(f => ({ ...f, clientId: result.id }));
       setAddingClient(false);
       setNewClientName("");
-      setNewClientContact("");
+      setNewClientContactFirst("");
+      setNewClientContactLast("");
       setNewClientEmail("");
       setNewClientPhone("");
     } catch (_) {}
@@ -194,13 +202,20 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
               <div className="border rounded-lg p-3 space-y-2 bg-gray-50 dark:bg-gray-900">
                 <p className="text-xs font-medium text-gray-600 dark:text-gray-400">New Client</p>
                 <div className="grid grid-cols-2 gap-2">
-                  <Input placeholder="Business Name *" value={newClientName} onChange={e => setNewClientName(e.target.value)} />
-                  <Input placeholder="Main Contact" value={newClientContact} onChange={e => setNewClientContact(e.target.value)} />
+                  <Input placeholder="Business Name (optional)" value={newClientName} onChange={e => setNewClientName(e.target.value)} className="col-span-2" />
+                  <Input placeholder="First Name *" value={newClientContactFirst} onChange={e => setNewClientContactFirst(e.target.value)} />
+                  <Input placeholder="Last Name *" value={newClientContactLast} onChange={e => setNewClientContactLast(e.target.value)} />
                   <Input placeholder="Email" value={newClientEmail} onChange={e => setNewClientEmail(e.target.value)} />
                   <Input placeholder="Phone" value={newClientPhone} onChange={e => setNewClientPhone(e.target.value)} />
                 </div>
+                <p className="text-xs text-muted-foreground">Provide a Business Name OR both First + Last Name.</p>
                 <div className="flex gap-2">
-                  <Button type="button" size="sm" onClick={handleAddClient} disabled={!newClientName || createClient.isPending}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleAddClient}
+                    disabled={createClient.isPending || (!newClientName.trim() && !(newClientContactFirst.trim() && newClientContactLast.trim()))}
+                  >
                     {createClient.isPending ? "Adding..." : "Add Client"}
                   </Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setAddingClient(false)}>Cancel</Button>
@@ -210,12 +225,16 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
               <Select value={form.clientId} onValueChange={v => set("clientId", v)}>
                 <SelectTrigger><SelectValue placeholder="Select client..." /></SelectTrigger>
                 <SelectContent>
-                  {clients?.map(c => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.businessName}
-                      {c.slaLevelName && <span className="ml-2 text-xs text-gray-500">({c.slaLevelName})</span>}
-                    </SelectItem>
-                  ))}
+                  {clients?.map(c => {
+                    const personName = `${(c.mainContactFirst ?? "").trim()} ${(c.mainContactLast ?? "").trim()}`.trim();
+                    const label = (c.businessName ?? "").trim() || personName || c.mainContact || "(unnamed)";
+                    return (
+                      <SelectItem key={c.id} value={c.id}>
+                        {label}
+                        {c.slaLevelName && <span className="ml-2 text-xs text-gray-500">({c.slaLevelName})</span>}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             )}

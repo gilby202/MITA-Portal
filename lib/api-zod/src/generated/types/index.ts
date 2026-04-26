@@ -7,6 +7,7 @@
  */
 
 export * from "./activityItem";
+export * from "./allContact";
 export * from "./announcement";
 export * from "./announcementEdit";
 export * from "./announcementInput";

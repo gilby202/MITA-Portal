@@ -447,7 +447,10 @@ export const ClientStatus = {
 export interface Client {
   id: string;
   businessName: string;
+  /** Derived as 'First Last' from mainContactFirst/Last (kept for backwards compatibility). */
   mainContact: string;
+  mainContactFirst: string;
+  mainContactLast: string;
   phone: string;
   email: string;
   address: string;
@@ -495,8 +498,12 @@ export type ClientDetail = Client & {
 };
 
 export interface ClientInput {
-  businessName: string;
-  mainContact: string;
+  /** Optional. If empty, the contact's First + Last name is used as the display name. */
+  businessName?: string;
+  /** Deprecated. Use mainContactFirst + mainContactLast. */
+  mainContact?: string;
+  mainContactFirst?: string;
+  mainContactLast?: string;
   phone: string;
   email: string;
   address: string;
@@ -519,7 +526,10 @@ export const ClientUpdateInputStatus = {
 
 export interface ClientUpdateInput {
   businessName?: string;
+  /** Deprecated. Use mainContactFirst + mainContactLast. */
   mainContact?: string;
+  mainContactFirst?: string;
+  mainContactLast?: string;
   phone?: string;
   email?: string;
   address?: string;
@@ -531,6 +541,23 @@ export interface ClientUpdateInput {
   tags?: string[];
   slaLevelId?: string | null;
   internalNotes?: string;
+}
+
+export interface AllContact {
+  id: string;
+  clientId: string;
+  clientBusinessName: string;
+  clientFirstName: string;
+  clientLastName: string;
+  firstName: string;
+  lastName: string;
+  name: string;
+  title: string;
+  phone: string;
+  email: string;
+  isPrimary: boolean;
+  notes: string;
+  createdAt: string;
 }
 
 export interface ClientContactInput {
