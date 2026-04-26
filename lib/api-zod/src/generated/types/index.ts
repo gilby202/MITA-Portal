@@ -83,6 +83,7 @@ export * from "./listTasksParams";
 export * from "./listTasksView";
 export * from "./listTicketsParams";
 export * from "./listTicketsView";
+export * from "./listUserBadgeHistoryParams";
 export * from "./metricCard";
 export * from "./myProfileInput";
 export * from "./myProfileVisibilityInput";

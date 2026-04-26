@@ -75,6 +75,7 @@ import type {
   ListProfileActivityParams,
   ListTasksParams,
   ListTicketsParams,
+  ListUserBadgeHistoryParams,
   MyProfileInput,
   MyProfileVisibilityInput,
   MyProfileVisibilityResponse,
@@ -11499,7 +11500,7 @@ export const useCreateBadgeDefinition = <
 };
 
 /**
- * @summary Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+ * @summary Update a badge definition (super_admin / admin; built-in badges cannot be deleted but all editable fields including rules are allowed)
  */
 export const getUpdateBadgeDefinitionUrl = (key: string) => {
   return `/api/badges/definitions/${key}`;
@@ -11563,7 +11564,7 @@ export type UpdateBadgeDefinitionMutationBody = BodyType<BadgeDefinitionUpdate>;
 export type UpdateBadgeDefinitionMutationError = ErrorType<unknown>;
 
 /**
- * @summary Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+ * @summary Update a badge definition (super_admin / admin; built-in badges cannot be deleted but all editable fields including rules are allowed)
  */
 export const useUpdateBadgeDefinition = <
   TError = ErrorType<unknown>,
@@ -11586,7 +11587,7 @@ export const useUpdateBadgeDefinition = <
 };
 
 /**
- * @summary Delete a custom badge (built-in badges cannot be deleted)
+ * @summary Delete a custom badge (super_admin / admin; built-in badges cannot be deleted)
  */
 export const getDeleteBadgeDefinitionUrl = (key: string) => {
   return `/api/badges/definitions/${key}`;
@@ -11647,7 +11648,7 @@ export type DeleteBadgeDefinitionMutationResult = NonNullable<
 export type DeleteBadgeDefinitionMutationError = ErrorType<unknown>;
 
 /**
- * @summary Delete a custom badge (built-in badges cannot be deleted)
+ * @summary Delete a custom badge (super_admin / admin; built-in badges cannot be deleted)
  */
 export const useDeleteBadgeDefinition = <
   TError = ErrorType<unknown>,
@@ -11670,7 +11671,7 @@ export const useDeleteBadgeDefinition = <
 };
 
 /**
- * @summary Cross-badge admin audit feed
+ * @summary Cross-badge audit feed (super_admin / admin)
  */
 export const getListBadgeAuditLogUrl = (params?: ListBadgeAuditLogParams) => {
   const normalizedParams = new URLSearchParams();
@@ -11740,7 +11741,7 @@ export type ListBadgeAuditLogQueryResult = NonNullable<
 export type ListBadgeAuditLogQueryError = ErrorType<unknown>;
 
 /**
- * @summary Cross-badge admin audit feed
+ * @summary Cross-badge audit feed (super_admin / admin)
  */
 
 export function useListBadgeAuditLog<
@@ -11854,7 +11855,7 @@ export function useListUserBadges<
 }
 
 /**
- * @summary Toggle hide / show on an earned badge
+ * @summary Toggle hide / show on an earned badge (self if role allows; super_admin / admin)
  */
 export const getUpdateUserBadgeVisibilityUrl = (
   userId: string,
@@ -11938,7 +11939,7 @@ export type UpdateUserBadgeVisibilityMutationBody =
 export type UpdateUserBadgeVisibilityMutationError = ErrorType<unknown>;
 
 /**
- * @summary Toggle hide / show on an earned badge
+ * @summary Toggle hide / show on an earned badge (self if role allows; super_admin / admin)
  */
 export const useUpdateUserBadgeVisibility = <
   TError = ErrorType<unknown>,
@@ -11969,7 +11970,7 @@ export const useUpdateUserBadgeVisibility = <
 };
 
 /**
- * @summary Manually award a badge (admin / super_admin / manager)
+ * @summary Manually award a badge (super_admin / admin)
  */
 export const getAwardUserBadgeUrl = (userId: string, badgeKey: string) => {
   return `/api/users/${userId}/badges/${badgeKey}/award`;
@@ -12034,7 +12035,7 @@ export type AwardUserBadgeMutationBody = BodyType<BadgeAwardInput>;
 export type AwardUserBadgeMutationError = ErrorType<unknown>;
 
 /**
- * @summary Manually award a badge (admin / super_admin / manager)
+ * @summary Manually award a badge (super_admin / admin)
  */
 export const useAwardUserBadge = <
   TError = ErrorType<unknown>,
@@ -12057,7 +12058,7 @@ export const useAwardUserBadge = <
 };
 
 /**
- * @summary Revoke a badge (admin / super_admin / manager)
+ * @summary Revoke a badge (super_admin / admin)
  */
 export const getRevokeUserBadgeUrl = (userId: string, badgeKey: string) => {
   return `/api/users/${userId}/badges/${badgeKey}/revoke`;
@@ -12122,7 +12123,7 @@ export type RevokeUserBadgeMutationBody = BodyType<BadgeAwardInput>;
 export type RevokeUserBadgeMutationError = ErrorType<unknown>;
 
 /**
- * @summary Revoke a badge (admin / super_admin / manager)
+ * @summary Revoke a badge (super_admin / admin)
  */
 export const useRevokeUserBadge = <
   TError = ErrorType<unknown>,
@@ -12145,24 +12146,49 @@ export const useRevokeUserBadge = <
 };
 
 /**
- * @summary Per-user badge audit history
+ * @summary Per-user badge audit history (self / super_admin / admin / manager; read-only)
  */
-export const getListUserBadgeHistoryUrl = (userId: string) => {
-  return `/api/users/${userId}/badges/history`;
+export const getListUserBadgeHistoryUrl = (
+  userId: string,
+  params?: ListUserBadgeHistoryParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/users/${userId}/badges/history?${stringifiedParams}`
+    : `/api/users/${userId}/badges/history`;
 };
 
 export const listUserBadgeHistory = async (
   userId: string,
+  params?: ListUserBadgeHistoryParams,
   options?: RequestInit,
 ): Promise<BadgeAuditEntry[]> => {
-  return customFetch<BadgeAuditEntry[]>(getListUserBadgeHistoryUrl(userId), {
-    ...options,
-    method: "GET",
-  });
+  return customFetch<BadgeAuditEntry[]>(
+    getListUserBadgeHistoryUrl(userId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
 };
 
-export const getListUserBadgeHistoryQueryKey = (userId: string) => {
-  return [`/api/users/${userId}/badges/history`] as const;
+export const getListUserBadgeHistoryQueryKey = (
+  userId: string,
+  params?: ListUserBadgeHistoryParams,
+) => {
+  return [
+    `/api/users/${userId}/badges/history`,
+    ...(params ? [params] : []),
+  ] as const;
 };
 
 export const getListUserBadgeHistoryQueryOptions = <
@@ -12170,6 +12196,7 @@ export const getListUserBadgeHistoryQueryOptions = <
   TError = ErrorType<unknown>,
 >(
   userId: string,
+  params?: ListUserBadgeHistoryParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof listUserBadgeHistory>>,
@@ -12182,12 +12209,12 @@ export const getListUserBadgeHistoryQueryOptions = <
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
-    queryOptions?.queryKey ?? getListUserBadgeHistoryQueryKey(userId);
+    queryOptions?.queryKey ?? getListUserBadgeHistoryQueryKey(userId, params);
 
   const queryFn: QueryFunction<
     Awaited<ReturnType<typeof listUserBadgeHistory>>
   > = ({ signal }) =>
-    listUserBadgeHistory(userId, { signal, ...requestOptions });
+    listUserBadgeHistory(userId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -12207,7 +12234,7 @@ export type ListUserBadgeHistoryQueryResult = NonNullable<
 export type ListUserBadgeHistoryQueryError = ErrorType<unknown>;
 
 /**
- * @summary Per-user badge audit history
+ * @summary Per-user badge audit history (self / super_admin / admin / manager; read-only)
  */
 
 export function useListUserBadgeHistory<
@@ -12215,6 +12242,7 @@ export function useListUserBadgeHistory<
   TError = ErrorType<unknown>,
 >(
   userId: string,
+  params?: ListUserBadgeHistoryParams,
   options?: {
     query?: UseQueryOptions<
       Awaited<ReturnType<typeof listUserBadgeHistory>>,
@@ -12224,7 +12252,11 @@ export function useListUserBadgeHistory<
     request?: SecondParameter<typeof customFetch>;
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
-  const queryOptions = getListUserBadgeHistoryQueryOptions(userId, options);
+  const queryOptions = getListUserBadgeHistoryQueryOptions(
+    userId,
+    params,
+    options,
+  );
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

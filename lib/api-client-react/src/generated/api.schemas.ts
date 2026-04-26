@@ -1849,6 +1849,14 @@ export type ListBadgeAuditLogParams = {
   limit?: number;
 };
 
+export type ListUserBadgeHistoryParams = {
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
+};
+
 export type GlobalSearchParams = {
   q: string;
 };

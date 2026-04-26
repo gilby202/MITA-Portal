@@ -4102,7 +4102,7 @@ export const CreateBadgeDefinitionBody = zod.object({
 });
 
 /**
- * @summary Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+ * @summary Update a badge definition (super_admin / admin; built-in badges cannot be deleted but all editable fields including rules are allowed)
  */
 export const UpdateBadgeDefinitionParams = zod.object({
   key: zod.coerce.string(),
@@ -4161,14 +4161,14 @@ export const UpdateBadgeDefinitionResponse = zod.object({
 });
 
 /**
- * @summary Delete a custom badge (built-in badges cannot be deleted)
+ * @summary Delete a custom badge (super_admin / admin; built-in badges cannot be deleted)
  */
 export const DeleteBadgeDefinitionParams = zod.object({
   key: zod.coerce.string(),
 });
 
 /**
- * @summary Cross-badge admin audit feed
+ * @summary Cross-badge audit feed (super_admin / admin)
  */
 export const listBadgeAuditLogQueryLimitMax = 500;
 
@@ -4232,7 +4232,7 @@ export const ListUserBadgesResponseItem = zod.object({
 export const ListUserBadgesResponse = zod.array(ListUserBadgesResponseItem);
 
 /**
- * @summary Toggle hide / show on an earned badge
+ * @summary Toggle hide / show on an earned badge (self if role allows; super_admin / admin)
  */
 export const UpdateUserBadgeVisibilityParams = zod.object({
   userId: zod.coerce.string(),
@@ -4259,7 +4259,7 @@ export const UpdateUserBadgeVisibilityResponse = zod.object({
 });
 
 /**
- * @summary Manually award a badge (admin / super_admin / manager)
+ * @summary Manually award a badge (super_admin / admin)
  */
 export const AwardUserBadgeParams = zod.object({
   userId: zod.coerce.string(),
@@ -4271,7 +4271,7 @@ export const AwardUserBadgeBody = zod.object({
 });
 
 /**
- * @summary Revoke a badge (admin / super_admin / manager)
+ * @summary Revoke a badge (super_admin / admin)
  */
 export const RevokeUserBadgeParams = zod.object({
   userId: zod.coerce.string(),
@@ -4283,10 +4283,21 @@ export const RevokeUserBadgeBody = zod.object({
 });
 
 /**
- * @summary Per-user badge audit history
+ * @summary Per-user badge audit history (self / super_admin / admin / manager; read-only)
  */
-export const ListUserBadgeHistoryParams = zod.object({
+export const ListUserBadgeHistoryParamsPathParams = zod.object({
   userId: zod.coerce.string(),
+});
+
+export const listUserBadgeHistoryQueryLimitDefault = 100;
+export const listUserBadgeHistoryQueryLimitMax = 500;
+
+export const ListUserBadgeHistoryQueryParams = zod.object({
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listUserBadgeHistoryQueryLimitMax)
+    .default(listUserBadgeHistoryQueryLimitDefault),
 });
 
 export const ListUserBadgeHistoryResponseItem = zod.object({
