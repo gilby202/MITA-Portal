@@ -159,7 +159,7 @@ function AddClientDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleSubmit} disabled={create.isPending}>
+          <Button onClick={handleSubmit} disabled={create.isPending || !isReady}>
             {create.isPending ? "Creating..." : "Create Client"}
           </Button>
         </DialogFooter>
@@ -321,7 +321,7 @@ export default function Clients() {
                 }
               }}
             >
-              <Download className="mr-2 h-4 w-4" /> Export Clients
+              <Download className="mr-2 h-4 w-4" /> Export CSV
             </Button>
             <Button
               variant="outline"
@@ -373,7 +373,7 @@ export default function Clients() {
                 }
               }}
             >
-              <User className="mr-2 h-4 w-4" /> Export Contacts
+              <User className="mr-2 h-4 w-4" /> Export Contacts CSV
             </Button>
             <Button onClick={() => setAddOpen(true)}>
               <Plus className="mr-2 h-4 w-4" /> Add Client
