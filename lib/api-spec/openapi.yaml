@@ -2304,7 +2304,7 @@ paths:
     delete:
       operationId: deleteBadgeDefinition
       tags: [portal]
-      summary: Delete a custom badge (built-in badges cannot be deleted)
+      summary: Delete a custom badge (super_admin / admin; built-in badges cannot be deleted)
       parameters:
         - name: key
           in: path
@@ -2317,7 +2317,7 @@ paths:
     get:
       operationId: listBadgeAuditLog
       tags: [portal]
-      summary: Cross-badge admin audit feed
+      summary: Cross-badge audit feed (super_admin / admin)
       parameters:
         - name: limit
           in: query
@@ -2355,7 +2355,7 @@ paths:
     patch:
       operationId: updateUserBadgeVisibility
       tags: [portal]
-      summary: Toggle hide / show on an earned badge
+      summary: Toggle hide / show on an earned badge (self if role allows; super_admin / admin)
       parameters:
         - name: userId
           in: path

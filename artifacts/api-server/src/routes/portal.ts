@@ -7830,6 +7830,19 @@ export async function runBadgeSweeps(): Promise<void> {
 
 // ---- Endpoints ----
 
+// Explicit role guard for badge management. We don't piggyback on
+// `manage_users` here because product policy says award/revoke/edit-
+// definition must remain super_admin/admin only — even if `manage_users`
+// is ever granted to another role via the role-permission matrix.
+function requireBadgeAdmin(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const role = req.portalUser?.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  next();
+}
+
 router.get("/badges/definitions", async (req: AuthedRequest, res) => {
   await seed();
   const includeDisabled = req.query.includeDisabled === "true";
@@ -7845,7 +7858,7 @@ router.get("/badges/definitions", async (req: AuthedRequest, res) => {
   res.json(rows.rows.map(badgeDefDto));
 });
 
-router.post("/badges/definitions", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.post("/badges/definitions", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const actor = req.portalUser!;
   const body = req.body ?? {};
@@ -7881,7 +7894,7 @@ router.post("/badges/definitions", requirePermission("manage_users"), async (req
   res.status(201).json(badgeDefDto(fresh.rows[0]));
 });
 
-router.patch("/badges/definitions/:key", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.patch("/badges/definitions/:key", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const actor = req.portalUser!;
   const key = String(req.params.key);
@@ -7934,7 +7947,7 @@ router.patch("/badges/definitions/:key", requirePermission("manage_users"), asyn
   res.json(badgeDefDto(fresh.rows[0]));
 });
 
-router.delete("/badges/definitions/:key", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.delete("/badges/definitions/:key", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const actor = req.portalUser!;
   const key = String(req.params.key);
@@ -7969,7 +7982,7 @@ router.delete("/badges/definitions/:key", requirePermission("manage_users"), asy
   res.status(204).end();
 });
 
-router.get("/badges/audit", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.get("/badges/audit", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const limit = Math.min(Math.max(Number(req.query.limit ?? 100), 1), 500);
   const r = await pool.query(
@@ -8032,7 +8045,7 @@ router.get("/users/:userId/badges", async (req: AuthedRequest, res) => {
   res.json(items);
 });
 
-router.post("/users/:userId/badges/:badgeKey/award", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.post("/users/:userId/badges/:badgeKey/award", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const actor = req.portalUser!;
   const targetUserId = String(req.params.userId);
@@ -8052,7 +8065,7 @@ router.post("/users/:userId/badges/:badgeKey/award", requirePermission("manage_u
   res.status(201).json(userBadgeDto(fresh.rows[0]));
 });
 
-router.post("/users/:userId/badges/:badgeKey/revoke", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+router.post("/users/:userId/badges/:badgeKey/revoke", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const actor = req.portalUser!;
   const targetUserId = String(req.params.userId);
