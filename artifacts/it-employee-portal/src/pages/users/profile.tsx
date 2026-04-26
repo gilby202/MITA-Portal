@@ -1188,6 +1188,22 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
       customFetch<BadgeAuditDto[]>(`/users/${userId}/badges/history?limit=50`),
     enabled: isHistoryViewer,
   });
+  // Backend gates self hide/show on the role's `canEditOwn` perm; mirror
+  // that here so users without permission don't see a control that 403s.
+  const profileSettingsQuery = useQuery({
+    queryKey: ["badges-profile-settings"],
+    queryFn: () =>
+      customFetch<{ rolePerms: Array<{ role: string; canEditOwn: boolean }> }>(
+        `/profile-settings`,
+      ),
+    enabled: isSelf,
+    staleTime: 60_000,
+  });
+  const canSelfHide = isSelf
+    ? (profileSettingsQuery.data?.rolePerms ?? []).find(
+        (r) => r.role === viewerRole,
+      )?.canEditOwn ?? true
+    : false;
 
   const [awardDialog, setAwardDialog] = useState<{ open: boolean; badgeKey: string; reason: string }>({
     open: false,
@@ -1292,7 +1308,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                       </p>
                       {b.reason && <p className="text-[11px] italic text-muted-foreground mt-0.5">"{b.reason}"</p>}
                     </div>
-                    {(isSelf || isAdminLike) && (
+                    {((isSelf && canSelfHide) || isAdminLike) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" className="h-7 w-7 -mr-1" data-testid={`button-badge-menu-${b.badgeKey}`}>
@@ -1300,7 +1316,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {isSelf && (
+                          {isSelf && canSelfHide && (
                             <DropdownMenuItem
                               onClick={() => toggleHidden.mutate({ badgeKey: b.badgeKey, hidden: !b.hidden })}
                               data-testid={`menu-toggle-hidden-${b.badgeKey}`}

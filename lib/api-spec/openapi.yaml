@@ -2282,7 +2282,7 @@ paths:
     patch:
       operationId: updateBadgeDefinition
       tags: [portal]
-      summary: Update a badge definition (built-in badges accept name/desc/icon/enabled only)
+      summary: Update a badge definition (super_admin / admin; built-in badges cannot be deleted but all editable fields including rules are allowed)
       parameters:
         - name: key
           in: path
@@ -2382,7 +2382,7 @@ paths:
     post:
       operationId: awardUserBadge
       tags: [portal]
-      summary: Manually award a badge (admin / super_admin / manager)
+      summary: Manually award a badge (super_admin / admin)
       parameters:
         - name: userId
           in: path
@@ -2409,7 +2409,7 @@ paths:
     post:
       operationId: revokeUserBadge
       tags: [portal]
-      summary: Revoke a badge (admin / super_admin / manager)
+      summary: Revoke a badge (super_admin / admin)
       parameters:
         - name: userId
           in: path
@@ -2432,12 +2432,16 @@ paths:
     get:
       operationId: listUserBadgeHistory
       tags: [portal]
-      summary: Per-user badge audit history
+      summary: Per-user badge audit history (self / super_admin / admin / manager; read-only)
       parameters:
         - name: userId
           in: path
           required: true
           schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
       responses:
         "200":
           description: History entries
