@@ -849,6 +849,13 @@ async function seed() {
   `);
   await pool.query("create index if not exists asset_assignment_history_asset_idx on asset_assignment_history (asset_id, changed_at desc)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
+  await pool.query("alter table checklist_items add column if not exists task_id text");
+  await pool.query("create index if not exists checklist_items_task_idx on checklist_items (task_id)");
+  // Partial unique index makes the (checklist, task) dedupe race-safe so two
+  // concurrent "add to checklist" requests can't double-insert the same task.
+  // Partial (where task_id is not null) so the templated checklist items
+  // (which always have task_id = null) remain unaffected.
+  await pool.query("create unique index if not exists checklist_items_checklist_task_uniq on checklist_items (checklist_id, task_id) where task_id is not null");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
   await pool.query(`
     create table if not exists push_subscriptions (
@@ -1301,6 +1308,74 @@ async function todayChecklist(user: PortalUser) {
     result = await pool.query("select * from daily_checklists where id = $1", [checklistId]);
   }
   return checklistFromRow(result.rows[0]);
+}
+
+/**
+ * Add an ad-hoc item to a user's checklist for `today`. Used when a manager
+ * creates or updates a task and wants the assignee to see it on their daily
+ * checklist alongside the templated items. Idempotent per (checklist, taskId)
+ * so calling it twice for the same task does not produce duplicates.
+ */
+async function addTaskToTodayChecklist(
+  assigneeId: string,
+  taskId: string,
+  label: string,
+): Promise<{ checklistId: string; itemId: string; created: boolean } | null> {
+  const userRow = await pool.query("select id, role from portal_users where id = $1 and status = 'active'", [assigneeId]);
+  if (!userRow.rows[0]) return null;
+  const role = userRow.rows[0].role as string;
+  const date = dateOnly();
+
+  // Look up or lazily create today's checklist for the assignee. Mirrors
+  // todayChecklist() but bypasses the PortalUser shape since we don't have
+  // a session for the assignee here.
+  let checklist = await pool.query("select id from daily_checklists where user_id = $1 and date = $2", [assigneeId, date]);
+  if (!checklist.rows[0]) {
+    const checklistId = id("cl");
+    await pool.query("insert into daily_checklists (id, user_id, role, date) values ($1,$2,$3,$4)", [checklistId, assigneeId, role, date]);
+    const tplResult = await pool.query("select label from checklist_templates where role = $1 order by sort_order, id", [role]);
+    const labels = tplResult.rows.length > 0
+      ? tplResult.rows.map((r) => r.label as string)
+      : ["Review assigned work", "Update notes before handoff", "Check notifications"];
+    for (let i = 0; i < labels.length; i++) {
+      await pool.query("insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)", [id("cli"), checklistId, labels[i], i]);
+    }
+    checklist = await pool.query("select id from daily_checklists where id = $1", [checklistId]);
+  }
+  const checklistId = checklist.rows[0].id as string;
+
+  // Dedupe by (checklistId, taskId). If it's already there, return the
+  // existing item id so callers can render success without surprising the user.
+  const existing = await pool.query(
+    "select id from checklist_items where checklist_id = $1 and task_id = $2",
+    [checklistId, taskId],
+  );
+  if (existing.rows[0]) {
+    return { checklistId, itemId: existing.rows[0].id as string, created: false };
+  }
+
+  const nextSort = await pool.query(
+    "select coalesce(max(sort_order), -1) + 1 as next from checklist_items where checklist_id = $1",
+    [checklistId],
+  );
+  const itemId = id("cli");
+  // ON CONFLICT covers the race where two concurrent requests both pass the
+  // pre-check above and try to insert the same (checklist, task). The partial
+  // unique index `checklist_items_checklist_task_uniq` is the conflict target.
+  const inserted = await pool.query<{ id: string }>(
+    "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order, task_id) values ($1,$2,$3,false,'',$4,$5) on conflict (checklist_id, task_id) where task_id is not null do nothing returning id",
+    [itemId, checklistId, label, nextSort.rows[0].next as number, taskId],
+  );
+  if (inserted.rows[0]) {
+    return { checklistId, itemId: inserted.rows[0].id, created: true };
+  }
+  // Lost the race — another request inserted it first. Fetch and report
+  // back as already-present so the caller still treats it as success.
+  const winner = await pool.query<{ id: string }>(
+    "select id from checklist_items where checklist_id = $1 and task_id = $2",
+    [checklistId, taskId],
+  );
+  return { checklistId, itemId: winner.rows[0]?.id ?? itemId, created: false };
 }
 
 async function checklistHistory(user: PortalUser, limit: number) {
@@ -2826,6 +2901,15 @@ router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedReque
   const taskId = id("task");
   await pool.query("insert into tasks (id,title,assigned_to_id,assigned_role,client_id,ticket_id,due_date,priority,status,notes,created_by_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [taskId, body.title, body.assignedToId ?? null, body.assignedRole ?? null, body.clientId ?? null, body.ticketId ?? null, body.dueDate, body.priority, body.status, body.notes ?? "", req.portalUser!.id]);
   await audit(req.portalUser!.id, "task_create", "task", taskId, `${req.portalUser!.name} created task ${body.title}`);
+  // Optional convenience: drop the task into the assignee's daily checklist
+  // for today so it shows up alongside their templated items. Only meaningful
+  // when the task is assigned to a specific user.
+  if (body.addToDailyChecklist && body.assignedToId) {
+    const added = await addTaskToTodayChecklist(body.assignedToId, taskId, body.title);
+    if (added?.created) {
+      await audit(req.portalUser!.id, "checklist_task_add", "checklist", added.checklistId, `${req.portalUser!.name} added task "${body.title}" to today's checklist`);
+    }
+  }
   if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
     await notify({
       userId: body.assignedToId,
@@ -2915,6 +2999,42 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
   }
   const [updated] = await tasks("where tasks.id = $1", [params.id]);
   res.json(api.UpdateTaskResponse.parse(updated));
+});
+
+// Push an already-created task onto someone's daily checklist for today.
+// Useful when the manager forgot to tick "add to daily checklist" at create
+// time, or when a task is reassigned and the new owner needs a reminder.
+router.post("/tasks/:id/checklist", async (req: AuthedRequest, res) => {
+  const params = api.AddTaskToChecklistParams.parse(req.params);
+  const current = await pool.query("select * from tasks where id = $1", [params.id]);
+  if (!current.rows[0]) { res.status(404).json({ message: "Task not found" }); return; }
+  const cur = current.rows[0];
+  // Same authorization rules as PATCH /tasks/:id: managers, the task owner,
+  // or anyone in the assigned role can drop the task onto a checklist.
+  const owns = cur.assigned_to_id === req.portalUser!.id || cur.assigned_role === req.portalUser!.role;
+  if (!owns && !can(req.portalUser!.role, "manage_tasks") && !can(req.portalUser!.role, "manage_team")) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const assigneeId: string | null = cur.assigned_to_id ?? null;
+  if (!assigneeId) {
+    res.status(400).json({ message: "Task must be assigned to a specific user before adding to a daily checklist" });
+    return;
+  }
+  const added = await addTaskToTodayChecklist(assigneeId, params.id, cur.title as string);
+  if (!added) {
+    res.status(404).json({ message: "Assignee not found or inactive" });
+    return;
+  }
+  if (added.created) {
+    await audit(req.portalUser!.id, "checklist_task_add", "checklist", added.checklistId, `${req.portalUser!.name} added task "${cur.title}" to today's checklist`);
+  }
+  // 204 keeps the response shape simple and avoids the orval naming collision
+  // between the auto-generated zod schema and the auto-generated TS interface
+  // when both end in `Response`. The frontend only needs success vs failure
+  // here; if we ever want to surface "alreadyOnChecklist" in the UI we can
+  // promote this back to a JSON response with a non-conflicting schema name.
+  res.status(204).end();
 });
 
 type RecurringRuleRow = {

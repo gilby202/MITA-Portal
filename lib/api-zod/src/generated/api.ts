@@ -258,6 +258,12 @@ export const GetDashboardResponse = zod.object({
         label: zod.string(),
         completed: zod.boolean(),
         notes: zod.string(),
+        taskId: zod
+          .string()
+          .nullish()
+          .describe(
+            "When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task.",
+          ),
       }),
     ),
   }),
@@ -1511,6 +1517,12 @@ export const CreateTaskBody = zod.object({
     "Cancelled",
   ]),
   notes: zod.string().optional(),
+  addToDailyChecklist: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When true and assignedToId is set, also add this task to the assignee's daily checklist for today.",
+    ),
 });
 
 /**
@@ -1582,6 +1594,17 @@ export const UpdateTaskResponse = zod.object({
   sourceRuleId: zod.string().nullish(),
   sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
+});
+
+/**
+ * Drops the task onto the assigned user's daily checklist for the current day.
+Returns 200 if it was already there (idempotent). The task must be assigned
+to a specific user (assignedToId set); role-only assignments are rejected.
+
+ * @summary Add an existing task to the assignee's daily checklist for today
+ */
+export const AddTaskToChecklistParams = zod.object({
+  id: zod.coerce.string(),
 });
 
 /**
@@ -2540,6 +2563,12 @@ export const GetTodayChecklistResponse = zod.object({
       label: zod.string(),
       completed: zod.boolean(),
       notes: zod.string(),
+      taskId: zod
+        .string()
+        .nullish()
+        .describe(
+          "When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task.",
+        ),
     }),
   ),
 });
@@ -2571,6 +2600,12 @@ export const ListChecklistHistoryResponseItem = zod.object({
       label: zod.string(),
       completed: zod.boolean(),
       notes: zod.string(),
+      taskId: zod
+        .string()
+        .nullish()
+        .describe(
+          "When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task.",
+        ),
     }),
   ),
 });
@@ -2677,6 +2712,12 @@ export const UpdateChecklistItemResponse = zod.object({
       label: zod.string(),
       completed: zod.boolean(),
       notes: zod.string(),
+      taskId: zod
+        .string()
+        .nullish()
+        .describe(
+          "When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task.",
+        ),
     }),
   ),
 });

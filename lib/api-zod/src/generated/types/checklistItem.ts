@@ -11,4 +11,6 @@ export interface ChecklistItem {
   label: string;
   completed: boolean;
   notes: string;
+  /** When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task. */
+  taskId?: string | null;
 }

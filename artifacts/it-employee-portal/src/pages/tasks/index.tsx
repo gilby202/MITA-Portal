@@ -4,6 +4,7 @@ import {
   useCreateRecurringRule, useUpdateRecurringRule, useDeleteRecurringRule,
   useListClients, useListTickets, useGetSession, customFetch,
   getListTasksQueryKey, getListRecurringRulesQueryKey,
+  useAddTaskToChecklist,
 } from "@workspace/api-client-react";
 import type {
   Task, TaskStatus, TicketPriority, UserRole, TaskInput, TaskUpdateInput,
@@ -23,6 +24,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
@@ -118,6 +120,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
   });
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
+  const addToChecklist = useAddTaskToChecklist();
 
   const defaultDue = useMemo(() => {
     const d = new Date();
@@ -138,6 +141,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
     priority: TicketPriority;
     status: TaskStatus;
     notes: string;
+    addToDailyChecklist: boolean;
   }>({
     title: "",
     assignType: "employee",
@@ -149,6 +153,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
     priority: "Medium",
     status: "Pending",
     notes: "",
+    addToDailyChecklist: false,
   });
   const [saving, setSaving] = useState(false);
 
@@ -166,6 +171,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
         priority: task.priority,
         status: task.status,
         notes: task.notes ?? "",
+        addToDailyChecklist: false,
       });
     } else {
       setForm({
@@ -179,6 +185,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
         priority: "Medium",
         status: "Pending",
         notes: "",
+        addToDailyChecklist: false,
       });
     }
   }, [open, task, defaultDue]);
@@ -224,9 +231,20 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
           priority: form.priority,
           status: form.status,
           notes: form.notes,
+          // Only forward the flag when it actually means something. Sending
+          // `false` is harmless but leaving it out keeps payloads tidy and
+          // matches the rest of the form's optional fields.
+          ...(form.addToDailyChecklist && assignedToId
+            ? { addToDailyChecklist: true }
+            : {}),
         };
         await createTask.mutateAsync({ data });
-        toast({ title: "Task created" });
+        toast({
+          title: "Task created",
+          description: form.addToDailyChecklist && assignedToId
+            ? "Also added to today's checklist."
+            : undefined,
+        });
       }
       await qc.invalidateQueries({
         predicate: q => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/tasks"),
@@ -359,6 +377,62 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             <Label>Notes</Label>
             <Textarea value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Any context for this task..." rows={3} disabled={disabled} />
           </div>
+
+          {/*
+            Daily checklist option. Only meaningful for tasks assigned to a
+            specific user — role/unassigned tasks have no single inbox to drop
+            the item into. In edit mode this becomes a one-shot button so a
+            manager can push an existing task to the assignee's checklist
+            without re-saving the whole task.
+          */}
+          {canEdit && form.assignType === "employee" && form.assignedToId && (
+            isEdit && task ? (
+              <div className="rounded-md border border-dashed border-gray-300 dark:border-gray-700 p-3 flex items-center justify-between gap-3">
+                <div className="text-sm">
+                  <div className="font-medium">Add to assignee's daily checklist</div>
+                  <div className="text-xs text-gray-500 mt-0.5">
+                    Drops this task onto today's checklist for the selected employee.
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={addToChecklist.isPending}
+                  onClick={async () => {
+                    try {
+                      await addToChecklist.mutateAsync({ id: task.id });
+                      // Refresh today-checklist views so the assignee (or
+                      // any open viewer) sees the new item without a reload.
+                      await qc.invalidateQueries({
+                        predicate: q => typeof q.queryKey?.[0] === "string" && (q.queryKey[0] as string).startsWith("/api/checklists"),
+                      });
+                      toast({ title: "Added to today's checklist" });
+                    } catch (err) {
+                      const msg = err instanceof Error ? err.message : "Unknown error";
+                      toast({ title: "Could not add to checklist", description: msg, variant: "destructive" });
+                    }
+                  }}
+                >
+                  {addToChecklist.isPending ? "Adding..." : "Add to today's checklist"}
+                </Button>
+              </div>
+            ) : (
+              <label className="flex items-start gap-2 cursor-pointer text-sm select-none">
+                <Checkbox
+                  checked={form.addToDailyChecklist}
+                  onCheckedChange={(v) => set("addToDailyChecklist", v === true)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="font-medium">Also add to assignee's daily checklist (today)</span>
+                  <span className="block text-xs text-gray-500 mt-0.5">
+                    The task will appear on today's checklist for the selected employee.
+                  </span>
+                </span>
+              </label>
+            )
+          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>{canEdit ? "Cancel" : "Close"}</Button>

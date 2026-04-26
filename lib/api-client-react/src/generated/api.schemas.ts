@@ -322,6 +322,8 @@ export interface ChecklistItem {
   label: string;
   completed: boolean;
   notes: string;
+  /** When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task. */
+  taskId?: string | null;
 }
 
 export interface DailyChecklist {
@@ -687,6 +689,8 @@ export interface TaskInput {
   priority: TicketPriority;
   status: TaskStatus;
   notes?: string;
+  /** When true and assignedToId is set, also add this task to the assignee's daily checklist for today. */
+  addToDailyChecklist?: boolean;
 }
 
 export interface TaskUpdateInput {
@@ -1103,6 +1107,13 @@ export const PtoUpdateInputStatus = {
 export interface PtoUpdateInput {
   status: PtoUpdateInputStatus;
   notes?: string;
+}
+
+export interface AddTaskToChecklistResponse {
+  checklistId: string;
+  itemId: string;
+  /** True when the task was already on the assignee's checklist for today; the existing item is returned unchanged. */
+  alreadyOnChecklist: boolean;
 }
 
 export interface ChecklistItemUpdateInput {

@@ -4124,6 +4124,94 @@ export const useUpdateTask = <
 };
 
 /**
+ * Drops the task onto the assigned user's daily checklist for the current day.
+Returns 200 if it was already there (idempotent). The task must be assigned
+to a specific user (assignedToId set); role-only assignments are rejected.
+
+ * @summary Add an existing task to the assignee's daily checklist for today
+ */
+export const getAddTaskToChecklistUrl = (id: string) => {
+  return `/api/tasks/${id}/checklist`;
+};
+
+export const addTaskToChecklist = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getAddTaskToChecklistUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getAddTaskToChecklistMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addTaskToChecklist>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addTaskToChecklist>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["addTaskToChecklist"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addTaskToChecklist>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return addTaskToChecklist(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddTaskToChecklistMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addTaskToChecklist>>
+>;
+
+export type AddTaskToChecklistMutationError = ErrorType<void>;
+
+/**
+ * @summary Add an existing task to the assignee's daily checklist for today
+ */
+export const useAddTaskToChecklist = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addTaskToChecklist>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addTaskToChecklist>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getAddTaskToChecklistMutationOptions(options));
+};
+
+/**
  * @summary Recurring task rules
  */
 export const getListRecurringRulesUrl = () => {

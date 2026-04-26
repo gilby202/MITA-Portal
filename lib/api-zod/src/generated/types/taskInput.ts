@@ -19,4 +19,6 @@ export interface TaskInput {
   priority: TicketPriority;
   status: TaskStatus;
   notes?: string;
+  /** When true and assignedToId is set, also add this task to the assignee's daily checklist for today. */
+  addToDailyChecklist?: boolean;
 }

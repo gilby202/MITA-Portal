@@ -312,6 +312,7 @@ export const checklistItemsTable = pgTable("checklist_items", {
   label: text("label").notNull(),
   completed: boolean("completed").notNull().default(false),
   notes: text("notes").notNull().default(""),
+  taskId: text("task_id"),
 });
 
 export const activityLogsTable = pgTable("activity_logs", {

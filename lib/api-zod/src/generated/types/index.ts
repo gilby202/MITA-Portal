@@ -7,6 +7,7 @@
  */
 
 export * from "./activityItem";
+export * from "./addTaskToChecklistResponse";
 export * from "./allContact";
 export * from "./announcement";
 export * from "./announcementEdit";
