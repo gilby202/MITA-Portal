@@ -231,6 +231,15 @@ function taskRow(row: any) {
   };
 }
 
+// SQL fragment that resolves a client's display name with the same fallback
+// the JS `clientDisplayName()` helper uses: business name -> "first last"
+// -> legacy main_contact -> the literal "(unnamed client)". Pass the alias
+// the clients table is bound to in the surrounding query (e.g. "c", "pc",
+// "clients").
+function clientDisplayNameSql(alias: string): string {
+  return `coalesce(nullif(trim(${alias}.business_name), ''), nullif(trim(coalesce(${alias}.main_contact_first, '') || ' ' || coalesce(${alias}.main_contact_last, '')), ''), nullif(trim(${alias}.main_contact), ''), '(unnamed client)')`;
+}
+
 function clientDisplayName(row: { business_name?: string | null; main_contact_first?: string | null; main_contact_last?: string | null; main_contact?: string | null }): string {
   const business = (row.business_name ?? "").trim();
   if (business) return business;
@@ -1161,7 +1170,7 @@ function requireAnyPermission(...permissions: string[]) {
 
 async function tickets(where = "", params: unknown[] = []) {
   const result = await pool.query(
-    `select t.*, c.business_name as client_name, assignee.name as assigned_to_name, creator.name as created_by_name,
+    `select t.*, ${clientDisplayNameSql("c")} as client_name, assignee.name as assigned_to_name, creator.name as created_by_name,
             sl.name as sla_level_name, sl.response_hours as sla_response_hours,
             coalesce(
               (select sum(extract(epoch from (coalesce(ws.stopped_at, now()) - ws.started_at))/60)
@@ -1190,7 +1199,7 @@ async function tickets(where = "", params: unknown[] = []) {
 
 async function tasks(where = "", params: unknown[] = []) {
   const result = await pool.query(
-    `select tasks.*, users.name as assigned_to_name, clients.business_name as client_name,
+    `select tasks.*, users.name as assigned_to_name, ${clientDisplayNameSql("clients")} as client_name,
             rr.title as source_rule_title
      from tasks
      left join portal_users users on users.id = tasks.assigned_to_id
@@ -1772,7 +1781,7 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
   if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
     const meta = await pool.query<{ ticket_number: number; business_name: string }>(
-      "select t.ticket_number, c.business_name from tickets t join clients c on c.id = t.client_id where t.id = $1",
+      `select t.ticket_number, ${clientDisplayNameSql("c")} as business_name from tickets t join clients c on c.id = t.client_id where t.id = $1`,
       [ticketId],
     );
     const ticketNumber = meta.rows[0]?.ticket_number;
@@ -1916,7 +1925,7 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
     if (newAssignee && newAssignee !== oldAssignee && newAssignee !== user.id) {
       const ticketTitle: string = body.title ?? current.rows[0].title;
       const meta = await pool.query<{ ticket_number: number; business_name: string }>(
-        "select t.ticket_number, c.business_name from tickets t join clients c on c.id = t.client_id where t.id = $1",
+        `select t.ticket_number, ${clientDisplayNameSql("c")} as business_name from tickets t join clients c on c.id = t.client_id where t.id = $1`,
         [params.id],
       );
       const ticketNumber = meta.rows[0]?.ticket_number;
@@ -2679,7 +2688,7 @@ function mapRecurringRule(row: RecurringRuleRow) {
 const RECURRING_RULE_SELECT = `
   select rr.*,
     case when rr.assignment_type = 'employee' then u.name else null end as assignee_name,
-    c.business_name as client_name,
+    ${clientDisplayNameSql("c")} as client_name,
     t.ticket_number as ticket_number,
     t.title as ticket_title,
     gen.last_run_at as last_run_at,
@@ -3668,7 +3677,7 @@ function assetAssignmentHistoryRow(row: Record<string, unknown>): Record<string,
   };
 }
 
-const ASSET_SELECT = "select a.*, u.name as assigned_user_name, c.business_name as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id";
+const ASSET_SELECT = `select a.*, u.name as assigned_user_name, ${clientDisplayNameSql("c")} as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id`;
 
 /**
  * Notify a teammate that an asset was just assigned to them. Skips when the
@@ -3748,8 +3757,8 @@ router.get("/assets/:id/assignment-history", async (req: AuthedRequest, res) => 
     `select h.*,
        pu.name as prev_user_name,
        nu.name as new_user_name,
-       pc.business_name as prev_client_name,
-       nc.business_name as new_client_name,
+       ${clientDisplayNameSql("pc")} as prev_client_name,
+       ${clientDisplayNameSql("nc")} as new_client_name,
        cb.name as changed_by_name
      from asset_assignment_history h
      left join portal_users pu on pu.id = h.prev_user_id
@@ -4412,7 +4421,7 @@ router.get("/reports/tickets", async (req: AuthedRequest, res) => {
     pool.query(`select status as label, count(*)::int as value from tickets t where t.created_at >= $1 and t.created_at <= $2 ${uf} group by status order by value desc`, p),
     pool.query(`select priority as label, count(*)::int as value from tickets t where t.created_at >= $1 and t.created_at <= $2 ${uf} group by priority order by value desc`, p),
     pool.query(`select coalesce(u.name,'Unassigned') as label, count(*)::int as value from tickets t left join portal_users u on u.id = t.assigned_to_id where t.created_at >= $1 and t.created_at <= $2 ${uf} group by u.name order by value desc limit 10`, p),
-    pool.query(`select c.business_name as label, count(*)::int as value from tickets t join clients c on c.id = t.client_id where t.created_at >= $1 and t.created_at <= $2 ${uf} group by c.business_name order by value desc limit 10`, p),
+    pool.query(`select ${clientDisplayNameSql("c")} as label, count(*)::int as value from tickets t join clients c on c.id = t.client_id where t.created_at >= $1 and t.created_at <= $2 ${uf} group by ${clientDisplayNameSql("c")} order by value desc limit 10`, p),
     pool.query(`select avg(extract(epoch from (t.updated_at - t.created_at))/3600)::float as avg from tickets t where (t.status='Closed' or t.status='Resolved') and t.created_at >= $1 and t.created_at <= $2 ${uf}`, p),
   ]);
 
@@ -4530,8 +4539,8 @@ router.get("/reports/clients", async (req: AuthedRequest, res) => {
 
   const [totalR, volR, openR] = await Promise.all([
     pool.query("select count(*)::int as total, count(*) filter (where exists (select 1 from tickets t where t.client_id = c.id and t.created_at >= $1 and t.created_at <= $2))::int as active from clients c", p),
-    pool.query(`select c.business_name as label, count(t.id)::int as value from clients c left join tickets t on t.client_id = c.id and t.created_at >= $1 and t.created_at <= $2 group by c.business_name order by value desc limit 12`, p),
-    pool.query(`select c.business_name as label, count(t.id)::int as value from clients c left join tickets t on t.client_id = c.id and t.status not in ('Closed','Resolved') group by c.business_name order by value desc limit 12`),
+    pool.query(`select ${clientDisplayNameSql("c")} as label, count(t.id)::int as value from clients c left join tickets t on t.client_id = c.id and t.created_at >= $1 and t.created_at <= $2 group by ${clientDisplayNameSql("c")} order by value desc limit 12`, p),
+    pool.query(`select ${clientDisplayNameSql("c")} as label, count(t.id)::int as value from clients c left join tickets t on t.client_id = c.id and t.status not in ('Closed','Resolved') group by ${clientDisplayNameSql("c")} order by value desc limit 12`),
   ]);
 
   res.json(api.GetReportClientsResponse.parse({
@@ -4753,8 +4762,22 @@ router.get("/search", async (req: AuthedRequest, res) => {
   const parsed = api.GlobalSearchQueryParams.parse(req.query);
   const q = `%${parsed.q}%`;
   const results: Array<{ id: string; type: string; title: string; subtitle: string; url: string }> = [];
-  const clients = await pool.query("select id, business_name, main_contact from clients where business_name ilike $1 or main_contact ilike $1 limit 8", [q]);
-  results.push(...clients.rows.map((row) => ({ id: row.id, type: "Client", title: row.business_name, subtitle: row.main_contact, url: `/clients?id=${row.id}` })));
+  // Search across business name, the new split contact fields, AND the
+  // legacy main_contact column so individuals (clients with no business
+  // name) are still findable. Display title falls back through the same
+  // chain — never expose a blank label to the user.
+  const clients = await pool.query(
+    `select id, business_name, main_contact, main_contact_first, main_contact_last,
+            ${clientDisplayNameSql("clients")} as display_name
+       from clients
+      where business_name ilike $1
+         or main_contact ilike $1
+         or main_contact_first ilike $1
+         or main_contact_last ilike $1
+      limit 8`,
+    [q],
+  );
+  results.push(...clients.rows.map((row) => ({ id: row.id, type: "Client", title: row.display_name, subtitle: row.main_contact, url: `/clients?id=${row.id}` })));
   const foundTickets = await pool.query("select id, title, status from tickets where title ilike $1 limit 8", [q]);
   results.push(...foundTickets.rows.map((row) => ({ id: row.id, type: "Ticket", title: row.title, subtitle: row.status, url: `/tickets?id=${row.id}` })));
   const foundTasks = await pool.query("select id, title, status from tasks where title ilike $1 limit 8", [q]);
