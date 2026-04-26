@@ -12,14 +12,23 @@ type UserLinkProps = {
   className?: string;
   showAvatar?: boolean;
   avatarSize?: "xs" | "sm" | "md" | "lg" | "xl";
+  /** When true, hide the name label and render only the avatar inside the link. */
+  avatarOnly?: boolean;
+  /** Forwarded to the inner UserAvatar fallback color (for status-tinted avatars). */
+  avatarColorClass?: string;
   children?: ReactNode;
   variant?: "text" | "chip";
+  testIdSuffix?: string;
 };
 
 /**
- * Wraps any user reference in a clickable link to /users/:userId with a
- * hover card preview. Used everywhere a user name/avatar appears so the
- * viewer can drill into the user's public profile.
+ * Wraps any user reference (avatar, name, or both) in a clickable link to
+ * /users/:userId with a hover card preview. Used everywhere a user name or
+ * avatar appears so the viewer can drill into the user's public profile.
+ *
+ * - `showAvatar` renders the avatar to the left of the label.
+ * - `avatarOnly` renders only the avatar (no label) — useful when an avatar
+ *   sits visually separate from the name (e.g. comment thread, list rows).
  */
 export function UserLink({
   userId,
@@ -28,16 +37,21 @@ export function UserLink({
   className,
   showAvatar = false,
   avatarSize = "sm",
+  avatarOnly = false,
+  avatarColorClass,
   children,
   variant = "text",
+  testIdSuffix,
 }: UserLinkProps) {
   if (!userId) {
-    return (
-      <span className={className}>{children ?? name}</span>
-    );
+    if (avatarOnly) {
+      return <UserAvatar name={name} avatarUrl={avatarUrl ?? null} size={avatarSize} colorClass={avatarColorClass} />;
+    }
+    return <span className={className}>{children ?? name}</span>;
   }
-  const baseClass =
-    variant === "chip"
+  const baseClass = avatarOnly
+    ? "inline-flex shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    : variant === "chip"
       ? "inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-primary font-medium text-[0.95em] mx-px align-baseline hover:bg-primary/20 transition-colors"
       : "inline-flex items-center gap-2 hover:underline text-foreground";
   return (
@@ -46,10 +60,17 @@ export function UserLink({
         <Link
           href={`/users/${userId}`}
           className={cn(baseClass, className)}
-          data-testid={`user-link-${userId}`}
+          data-testid={`user-link-${testIdSuffix ?? userId}`}
+          aria-label={avatarOnly ? `Open profile of ${name}` : undefined}
         >
-          {showAvatar && <UserAvatar name={name} avatarUrl={avatarUrl ?? null} size={avatarSize} />}
-          {children ?? name}
+          {avatarOnly ? (
+            <UserAvatar name={name} avatarUrl={avatarUrl ?? null} size={avatarSize} colorClass={avatarColorClass} />
+          ) : (
+            <>
+              {showAvatar && <UserAvatar name={name} avatarUrl={avatarUrl ?? null} size={avatarSize} colorClass={avatarColorClass} />}
+              {children ?? name}
+            </>
+          )}
         </Link>
       </HoverCardTrigger>
       <UserHoverCardBody userId={userId} />

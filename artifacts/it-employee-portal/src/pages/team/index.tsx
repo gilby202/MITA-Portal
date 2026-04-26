@@ -96,13 +96,16 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
   return (
     <div className="px-5 py-4 flex items-start gap-3 hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors">
       <div className="relative shrink-0 mt-0.5">
-        <UserAvatar
+        <UserLink
+          userId={user.id}
           name={user.name}
           avatarUrl={user.avatarUrl}
-          size="lg"
-          colorClass={!user.avatarUrl ? statusColors[status] : undefined}
+          avatarOnly
+          avatarSize="lg"
+          avatarColorClass={!user.avatarUrl ? statusColors[status] : undefined}
+          testIdSuffix={`team-avatar-${user.id}`}
         />
-        <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-gray-950 ${cfg.dot} ${status === "active" ? "animate-pulse" : ""}`} />
+        <span className={`pointer-events-none absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-gray-950 ${cfg.dot} ${status === "active" ? "animate-pulse" : ""}`} />
       </div>
 
       <div className="flex-1 min-w-0">

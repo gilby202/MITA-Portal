@@ -1430,6 +1430,32 @@ export const GetUserPublicProfileResponse = zod.object({
   managerId: zod.string().nullish(),
   status: zod.string().optional(),
   ptoBalanceHours: zod.number().optional(),
+  weeklyHours: zod.number().optional(),
+  monthlyHours: zod.number().optional(),
+  activeAssignedTickets: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        priority: zod.string(),
+        clientName: zod.string().nullish(),
+        updatedAt: zod.string().nullish(),
+      }),
+    )
+    .optional(),
+  recentWorkSessions: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        ticketId: zod.string(),
+        ticketTitle: zod.string(),
+        startedAt: zod.string(),
+        stoppedAt: zod.string().nullish(),
+        durationMinutes: zod.number().nullish(),
+      }),
+    )
+    .optional(),
 });
 
 /**
@@ -1469,6 +1495,32 @@ export const GetUserInternalProfileResponse = zod.object({
   managerId: zod.string().nullish(),
   status: zod.string().optional(),
   ptoBalanceHours: zod.number().optional(),
+  weeklyHours: zod.number().optional(),
+  monthlyHours: zod.number().optional(),
+  activeAssignedTickets: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        title: zod.string(),
+        status: zod.string(),
+        priority: zod.string(),
+        clientName: zod.string().nullish(),
+        updatedAt: zod.string().nullish(),
+      }),
+    )
+    .optional(),
+  recentWorkSessions: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        ticketId: zod.string(),
+        ticketTitle: zod.string(),
+        startedAt: zod.string(),
+        stoppedAt: zod.string().nullish(),
+        durationMinutes: zod.number().nullish(),
+      }),
+    )
+    .optional(),
 });
 
 /**

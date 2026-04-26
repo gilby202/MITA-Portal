@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ContactLink } from "./contactLink";
+import type { ProfileActiveTicket } from "./profileActiveTicket";
+import type { ProfileRecentWorkSession } from "./profileRecentWorkSession";
 import type { PublicProfileFieldVisibility } from "./publicProfileFieldVisibility";
 import type { PublicProfileStats } from "./publicProfileStats";
 import type { PublicProfileStatVisibilitySettings } from "./publicProfileStatVisibilitySettings";
@@ -33,4 +35,8 @@ export interface PublicProfile {
   managerId?: string | null;
   status?: string;
   ptoBalanceHours?: number;
+  weeklyHours?: number;
+  monthlyHours?: number;
+  activeAssignedTickets?: ProfileActiveTicket[];
+  recentWorkSessions?: ProfileRecentWorkSession[];
 }

@@ -700,6 +700,24 @@ export type PublicProfileStats = { [key: string]: number | null };
 
 export type PublicProfileStatVisibilitySettings = { [key: string]: boolean };
 
+export interface ProfileActiveTicket {
+  id: string;
+  title: string;
+  status: string;
+  priority: string;
+  clientName?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface ProfileRecentWorkSession {
+  id: string;
+  ticketId: string;
+  ticketTitle: string;
+  startedAt: string;
+  stoppedAt?: string | null;
+  durationMinutes?: number | null;
+}
+
 export interface PublicProfile {
   id: string;
   name: string;
@@ -723,6 +741,10 @@ export interface PublicProfile {
   managerId?: string | null;
   status?: string;
   ptoBalanceHours?: number;
+  weeklyHours?: number;
+  monthlyHours?: number;
+  activeAssignedTickets?: ProfileActiveTicket[];
+  recentWorkSessions?: ProfileRecentWorkSession[];
 }
 
 export interface UserPreviewCard {

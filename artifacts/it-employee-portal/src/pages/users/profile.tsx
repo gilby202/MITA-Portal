@@ -20,7 +20,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/user-avatar";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield } from "lucide-react";
+import { Loader2, Pencil, Save, X, Eye, EyeOff, Mail, Phone, Briefcase, Building2, Globe, History, Shield, Ticket as TicketIcon, Timer, Clock } from "lucide-react";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -372,6 +372,119 @@ function FieldVisibilityCard({ profile, canEdit, onSaved }: { profile: PublicPro
   );
 }
 
+function formatMins(minutes: number | null | undefined): string {
+  if (minutes == null) return "—";
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+}
+
+function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
+  const active = profile.activeAssignedTickets ?? [];
+  const recent = profile.recentWorkSessions ?? [];
+  const weekly = profile.weeklyHours;
+  const monthly = profile.monthlyHours;
+  const priorityClass: Record<string, string> = {
+    Critical: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+    High: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
+    Medium: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+    Low: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+  };
+  return (
+    <Card data-testid="internal-workload-card">
+      <CardHeader>
+        <CardTitle className="text-base flex items-center gap-2">
+          <Shield className="h-4 w-4" /> Workload &amp; time tracking
+        </CardTitle>
+        <CardDescription>Internal-only view of current assignments and recent activity.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        {(weekly !== undefined || monthly !== undefined) && (
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg border p-3 bg-muted/30">
+              <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" /> Hours this week
+              </div>
+              <div className="text-2xl font-semibold mt-1" data-testid="weekly-hours">
+                {weekly !== undefined ? `${weekly}h` : "—"}
+              </div>
+            </div>
+            <div className="rounded-lg border p-3 bg-muted/30">
+              <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" /> Hours this month
+              </div>
+              <div className="text-2xl font-semibold mt-1" data-testid="monthly-hours">
+                {monthly !== undefined ? `${monthly}h` : "—"}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div>
+          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 flex items-center gap-1.5">
+            <TicketIcon className="h-3.5 w-3.5" />
+            Active assigned tickets ({active.length})
+          </div>
+          {active.length === 0 ? (
+            <div className="text-sm text-muted-foreground py-2">No active assignments.</div>
+          ) : (
+            <div className="space-y-1.5" data-testid="active-tickets-list">
+              {active.slice(0, 10).map((t) => (
+                <Link
+                  key={t.id}
+                  href={`/tickets/${t.id}`}
+                  className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors"
+                  data-testid={`active-ticket-${t.id}`}
+                >
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${priorityClass[t.priority] ?? priorityClass.Low}`}>
+                    {t.priority}
+                  </span>
+                  <span className="flex-1 truncate">{t.title}</span>
+                  <span className="text-xs text-muted-foreground shrink-0">{t.status}</span>
+                </Link>
+              ))}
+              {active.length > 10 && (
+                <div className="text-xs text-muted-foreground pt-1">+{active.length - 10} more</div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 flex items-center gap-1.5">
+            <Timer className="h-3.5 w-3.5" />
+            Recent work sessions ({recent.length})
+          </div>
+          {recent.length === 0 ? (
+            <div className="text-sm text-muted-foreground py-2">No recent sessions.</div>
+          ) : (
+            <div className="space-y-1.5" data-testid="recent-sessions-list">
+              {recent.map((s) => (
+                <Link
+                  key={s.id}
+                  href={`/tickets/${s.ticketId}`}
+                  className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors"
+                  data-testid={`recent-session-${s.id}`}
+                >
+                  <span className="flex-1 truncate">{s.ticketTitle}</span>
+                  <span className="text-xs text-muted-foreground shrink-0">
+                    {new Date(s.startedAt).toLocaleDateString()}
+                  </span>
+                  <span className="text-xs font-medium tabular-nums shrink-0 w-16 text-right">
+                    {s.stoppedAt ? formatMins(s.durationMinutes ?? null) : <span className="text-emerald-600 dark:text-emerald-400">active</span>}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function AuditCard({ userId }: { userId: string }) {
   const { data, isLoading } = useQuery<ProfileAuditEntry[]>({
     queryKey: ["/api/users", userId, "profile/audit"],
@@ -524,6 +637,9 @@ export default function PublicProfilePage() {
               </CardHeader>
               <CardContent className="text-sm whitespace-pre-wrap">{profile.adminNotes}</CardContent>
             </Card>
+          )}
+          {mode === "internal" && canSeeInternal && (
+            <InternalWorkloadCard profile={profile} />
           )}
           {((mode === "internal" && canSeeInternal) || isSelf) && <AuditCard userId={userId} />}
         </div>

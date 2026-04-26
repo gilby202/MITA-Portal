@@ -447,7 +447,14 @@ export default function TicketDetail() {
                   ) : ticket.comments.map(c => (
                     <div key={c.id} className="flex gap-3">
                       <div className="shrink-0">
-                        <UserAvatar name={c.actorName ?? "?"} avatarUrl={c.actorAvatarUrl} size="sm" />
+                        <UserLink
+                          userId={c.actorId}
+                          name={c.actorName ?? "?"}
+                          avatarUrl={c.actorAvatarUrl}
+                          avatarOnly
+                          avatarSize="sm"
+                          testIdSuffix={`comment-avatar-${c.id}`}
+                        />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-baseline gap-2 mb-1 flex-wrap">
@@ -501,10 +508,14 @@ export default function TicketDetail() {
                       <div key={s.id} className={`rounded-lg border p-3 ${!s.stoppedAt ? "border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-900/20" : "border-gray-100 dark:border-gray-800"}`}>
                         <div className="flex items-center justify-between mb-1">
                           <div className="flex items-center gap-2">
-                            <UserAvatar name={s.userName ?? "?"} avatarUrl={s.avatarUrl} size="xs" />
-                            <UserLink userId={s.userId} name={s.userName}>
-                              <span className="text-sm font-medium">{s.userName}</span>
-                            </UserLink>
+                            <UserLink
+                              userId={s.userId}
+                              name={s.userName ?? "?"}
+                              avatarUrl={s.avatarUrl}
+                              showAvatar
+                              avatarSize="xs"
+                              className="text-sm font-medium"
+                            />
                             {!s.stoppedAt && (
                               <span className="flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded-full">
                                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Active

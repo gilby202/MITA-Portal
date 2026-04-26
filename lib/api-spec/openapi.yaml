@@ -2877,7 +2877,35 @@ components:
         managerId: { type: string, nullable: true }
         status: { type: string }
         ptoBalanceHours: { type: number }
+        weeklyHours: { type: number }
+        monthlyHours: { type: number }
+        activeAssignedTickets:
+          type: array
+          items: { $ref: "#/components/schemas/ProfileActiveTicket" }
+        recentWorkSessions:
+          type: array
+          items: { $ref: "#/components/schemas/ProfileRecentWorkSession" }
       required: [id, name, role, isOnline, fieldVisibility, stats, statVisibilitySettings]
+    ProfileActiveTicket:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        status: { type: string }
+        priority: { type: string }
+        clientName: { type: string, nullable: true }
+        updatedAt: { type: string, nullable: true }
+      required: [id, title, status, priority]
+    ProfileRecentWorkSession:
+      type: object
+      properties:
+        id: { type: string }
+        ticketId: { type: string }
+        ticketTitle: { type: string }
+        startedAt: { type: string }
+        stoppedAt: { type: string, nullable: true }
+        durationMinutes: { type: number, nullable: true }
+      required: [id, ticketId, ticketTitle, startedAt]
     UserPreviewCard:
       type: object
       properties:

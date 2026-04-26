@@ -216,8 +216,15 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
               {filtered.map((u) => (
                 <div key={u.id} className="flex items-center gap-3 px-6 py-3 hover:bg-muted/40 transition-colors">
                   <div className="relative flex-shrink-0">
-                    <UserAvatar name={u.name} avatarUrl={u.avatarUrl} size="md" />
-                    <span className="absolute -bottom-0.5 -right-0.5">
+                    <UserLink
+                      userId={u.id}
+                      name={u.name}
+                      avatarUrl={u.avatarUrl}
+                      avatarOnly
+                      avatarSize="md"
+                      testIdSuffix={`admin-users-avatar-${u.id}`}
+                    />
+                    <span className="pointer-events-none absolute -bottom-0.5 -right-0.5">
                       <OnlineDot isOnline={u.isOnline} timeoutMinutes={timeoutMinutes} />
                     </span>
                   </div>

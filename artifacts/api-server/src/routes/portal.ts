@@ -3225,6 +3225,73 @@ async function loadProfileUser(userId: string): Promise<ProfileUserRow | null> {
   return r.rows[0];
 }
 
+interface InternalProfileDetails {
+  activeAssignedTickets: Array<{ id: string; title: string; status: string; priority: string; clientName: string | null; updatedAt: string | null }>;
+  recentWorkSessions: Array<{ id: string; ticketId: string; ticketTitle: string; startedAt: string; stoppedAt: string | null; durationMinutes: number | null }>;
+  weeklyHours: number;
+  monthlyHours: number;
+}
+
+async function computeInternalProfileDetails(userId: string): Promise<InternalProfileDetails> {
+  const [activeTix, recentSess, weekly, monthly] = await Promise.all([
+    pool.query<{ id: string; title: string; status: string; priority: string; client_name: string | null; updated_at: Date | string | null }>(
+      `select t.id, t.title, t.status, t.priority,
+              c.name as client_name,
+              t.updated_at
+       from tickets t
+       left join clients c on c.id = t.client_id
+       where t.assigned_to_id = $1 and t.status not in ('Closed','Resolved','Cancelled')
+       order by case t.priority when 'Critical' then 0 when 'High' then 1 when 'Medium' then 2 else 3 end,
+                t.updated_at desc nulls last
+       limit 25`,
+      [userId],
+    ),
+    pool.query<{ id: string; ticket_id: string; ticket_title: string; started_at: Date | string; stopped_at: Date | string | null; duration_minutes: number | null }>(
+      `select s.id, s.ticket_id, t.title as ticket_title, s.started_at, s.stopped_at,
+              case when s.stopped_at is null then null
+                   else floor(extract(epoch from (s.stopped_at - s.started_at)) / 60)::int end as duration_minutes
+       from ticket_work_sessions s
+       join tickets t on t.id = s.ticket_id
+       where s.user_id = $1
+       order by s.started_at desc
+       limit 10`,
+      [userId],
+    ),
+    pool.query<{ minutes: number | string | null }>(
+      `select coalesce(sum(extract(epoch from (coalesce(stopped_at, now()) - started_at)) / 60), 0)::int as minutes
+       from ticket_work_sessions
+       where user_id = $1 and started_at >= now() - interval '7 days'`,
+      [userId],
+    ),
+    pool.query<{ minutes: number | string | null }>(
+      `select coalesce(sum(extract(epoch from (coalesce(stopped_at, now()) - started_at)) / 60), 0)::int as minutes
+       from ticket_work_sessions
+       where user_id = $1 and started_at >= now() - interval '30 days'`,
+      [userId],
+    ),
+  ]);
+  return {
+    activeAssignedTickets: activeTix.rows.map((r) => ({
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      priority: r.priority,
+      clientName: r.client_name,
+      updatedAt: iso(r.updated_at),
+    })),
+    recentWorkSessions: recentSess.rows.map((r) => ({
+      id: r.id,
+      ticketId: r.ticket_id,
+      ticketTitle: r.ticket_title,
+      startedAt: iso(r.started_at) ?? "",
+      stoppedAt: iso(r.stopped_at),
+      durationMinutes: r.duration_minutes ?? null,
+    })),
+    weeklyHours: Math.round((Number(weekly.rows[0]?.minutes ?? 0) / 60) * 10) / 10,
+    monthlyHours: Math.round((Number(monthly.rows[0]?.minutes ?? 0) / 60) * 10) / 10,
+  };
+}
+
 async function computeUserStats(userId: string) {
   const [tickets, work, assets] = await Promise.all([
     pool.query(
@@ -3318,7 +3385,7 @@ router.patch("/admin/profile-settings", requirePermission("manage_users"), async
 
 router.patch("/admin/profile-permissions/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const actor = req.portalUser!;
-  const role = req.params.role;
+  const role = String(req.params.role);
   if (role === "super_admin") { res.status(400).json({ message: "super_admin permissions are fixed" }); return; }
   const body = req.body as Partial<RoleProfilePerms>;
   const prevRow = (await getRoleProfilePerms())[role];
@@ -3355,10 +3422,11 @@ router.patch("/admin/profile-permissions/:role", requirePermission("manage_users
 });
 
 router.get("/admin/profile-overrides/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const override = await getUserProfileOverride(req.params.userId);
+  const userId = String(req.params.userId);
+  const override = await getUserProfileOverride(userId);
   res.json(
     override ?? {
-      userId: req.params.userId,
+      userId,
       publicEnabled: null,
       fieldOverrides: {},
       adminNotes: "",
@@ -3368,7 +3436,7 @@ router.get("/admin/profile-overrides/:userId", requirePermission("manage_users")
 
 router.patch("/admin/profile-overrides/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const actor = req.portalUser!;
-  const targetUserId = req.params.userId;
+  const targetUserId = String(req.params.userId);
   const body = req.body as { publicEnabled?: boolean | null; fieldOverrides?: Record<string, "visible" | "hidden">; adminNotes?: string };
   const prev = await getUserProfileOverride(targetUserId);
   const nextOverrides = body.fieldOverrides ?? prev?.fieldOverrides ?? {};
@@ -3501,6 +3569,7 @@ function buildPublicProfile(opts: {
   override: Awaited<ReturnType<typeof getUserProfileOverride>>;
   viewer: PortalUser;
   isInternal: boolean;
+  internalDetails?: InternalProfileDetails;
 }) {
   const { row, stats, settings, rolePerms, override, viewer, isInternal } = opts;
   const ownVis = (row.profile_visibility ?? {}) as Record<string, "hidden" | "visible">;
@@ -3561,13 +3630,19 @@ function buildPublicProfile(opts: {
     out.managerId = row.manager_id ?? null;
     out.status = row.status;
     out.ptoBalanceHours = Number(row.pto_balance_hours ?? 0);
+    if (opts.internalDetails) {
+      out.activeAssignedTickets = opts.internalDetails.activeAssignedTickets;
+      out.recentWorkSessions = opts.internalDetails.recentWorkSessions;
+      out.weeklyHours = opts.internalDetails.weeklyHours;
+      out.monthlyHours = opts.internalDetails.monthlyHours;
+    }
   }
   return out;
 }
 
 router.get("/users/:userId/profile", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
-  const userId = req.params.userId;
+  const userId = String(req.params.userId);
   const [row, settings, rolePerms, override] = await Promise.all([
     loadProfileUser(userId),
     getProfileSettings(),
@@ -3589,6 +3664,7 @@ router.get("/users/:userId/profile", async (req: AuthedRequest, res) => {
 
 router.get("/users/:userId/profile/internal", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
+  const userId = String(req.params.userId);
   // Internal view is the admin/manager-only mode that surfaces additional
   // privileged context (manager id, PTO balance, status, admin notes when the
   // viewer is admin). Self does NOT get internal mode — the user's own page
@@ -3596,27 +3672,31 @@ router.get("/users/:userId/profile/internal", async (req: AuthedRequest, res) =>
   const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
   if (!isAdminish) { res.status(403).json({ message: "Internal profile view requires admin or manager role" }); return; }
   const [row, settings, rolePerms, override] = await Promise.all([
-    loadProfileUser(req.params.userId),
+    loadProfileUser(userId),
     getProfileSettings(),
     getRoleProfilePerms(),
-    getUserProfileOverride(req.params.userId),
+    getUserProfileOverride(userId),
   ]);
   if (!row) { res.status(404).json({ message: "User not found" }); return; }
-  const stats = await computeUserStats(req.params.userId);
-  res.json(buildPublicProfile({ row, stats, settings, rolePerms, override, viewer, isInternal: true }));
+  const [stats, internalDetails] = await Promise.all([
+    computeUserStats(userId),
+    computeInternalProfileDetails(userId),
+  ]);
+  res.json(buildPublicProfile({ row, stats, settings, rolePerms, override, viewer, isInternal: true, internalDetails }));
 });
 
 router.get("/users/:userId/preview", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
+  const userId = String(req.params.userId);
   const [row, settings, rolePerms, override] = await Promise.all([
-    loadProfileUser(req.params.userId),
+    loadProfileUser(userId),
     getProfileSettings(),
     getRoleProfilePerms(),
-    getUserProfileOverride(req.params.userId),
+    getUserProfileOverride(userId),
   ]);
   if (!row) { res.status(404).json({ message: "User not found" }); return; }
   const visibility = isProfileVisibleToViewer({
-    viewerId: viewer.id, viewerRole: viewer.role, targetUserId: req.params.userId,
+    viewerId: viewer.id, viewerRole: viewer.role, targetUserId: userId,
     globalEnabled: settings.enabled, override,
   });
   // Always expose the bare-minimum identity even when the public profile is
@@ -3630,7 +3710,7 @@ router.get("/users/:userId/preview", async (req: AuthedRequest, res) => {
        (select count(*)::int from tickets where assigned_to_id = $1 and status in ('Closed','Resolved')) as tickets_closed,
        (select count(*)::int from tickets where assigned_to_id = $1 and status not in ('Closed','Resolved','Cancelled')) as active_tickets,
        exists(select 1 from time_entries where user_id = $1 and clock_out_at is null) as clocked_in`,
-    [req.params.userId],
+    [userId],
   );
   const ownVis = (row.profile_visibility ?? {}) as Record<string, "hidden" | "visible">;
   const fieldOverrides = override?.fieldOverrides ?? undefined;
@@ -3663,6 +3743,7 @@ router.get("/users/:userId/preview", async (req: AuthedRequest, res) => {
 
 router.get("/users/:userId/profile/audit", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
+  const userId = String(req.params.userId);
   const isAdminish = viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
   if (!isAdminish) { res.status(403).json({ message: "Audit log requires admin or manager role" }); return; }
   const r = await pool.query(
@@ -3674,7 +3755,7 @@ router.get("/users/:userId/profile/audit", async (req: AuthedRequest, res) => {
      where pal.target_user_id = $1 or (pal.target_user_id is null and pal.scope = 'global')
      order by pal.created_at desc
      limit 200`,
-    [req.params.userId],
+    [userId],
   );
   res.json(r.rows.map((row) => ({ ...row, createdAt: iso(row.createdAt) })));
 });
