@@ -1241,9 +1241,10 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
     onError: (err: unknown) => toast({ title: "Couldn't revoke", description: err instanceof Error ? err.message : "Try again.", variant: "destructive" }),
   });
 
-  const earned = earnedQuery.data ?? [];
+  const earned: UserBadgeDto[] = Array.isArray(earnedQuery.data) ? earnedQuery.data : [];
   const earnedKeys = new Set(earned.map((b) => b.badgeKey));
-  const availableToAward = (defsQuery.data ?? []).filter((d) => d.enabled && !earnedKeys.has(d.key));
+  const allDefs: BadgeDefDto[] = Array.isArray(defsQuery.data) ? defsQuery.data : [];
+  const availableToAward = allDefs.filter((d) => d.enabled && !earnedKeys.has(d.key));
 
   return (
     <div className="space-y-4">
@@ -1361,14 +1362,14 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading…
               </div>
-            ) : (historyQuery.data ?? []).length === 0 ? (
+            ) : (Array.isArray(historyQuery.data) ? historyQuery.data : []).length === 0 ? (
               <p className="text-sm text-muted-foreground">No badge activity yet.</p>
             ) : (
               <ul
                 className="space-y-2 max-h-[360px] overflow-auto"
                 data-testid="list-user-badge-history"
               >
-                {(historyQuery.data ?? []).map((entry) => (
+                {(Array.isArray(historyQuery.data) ? historyQuery.data : []).map((entry) => (
                   <li
                     key={entry.id}
                     className="text-xs flex items-center gap-2 flex-wrap"
