@@ -114,6 +114,7 @@ import type {
   PushVapidPublicKey,
   RecurringRule,
   RecurringRuleInput,
+  RecurringRuleRun,
   RecurringRuleUpdateInput,
   ReportAudit,
   ReportClients,
@@ -5961,6 +5962,95 @@ export const useRunRecurringRule = <
 > => {
   return useMutation(getRunRecurringRuleMutationOptions(options));
 };
+
+/**
+ * Returns the most recent runs (manual or scheduled) for a recurring rule, newest first. Used to show who ran a rule on demand alongside the scheduler's runs.
+ * @summary Recent run history for a recurring rule
+ */
+export const getListRecurringRuleRunsUrl = (id: string) => {
+  return `/api/recurring-rules/${id}/runs`;
+};
+
+export const listRecurringRuleRuns = async (
+  id: string,
+  options?: RequestInit,
+): Promise<RecurringRuleRun[]> => {
+  return customFetch<RecurringRuleRun[]>(getListRecurringRuleRunsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListRecurringRuleRunsQueryKey = (id: string) => {
+  return [`/api/recurring-rules/${id}/runs`] as const;
+};
+
+export const getListRecurringRuleRunsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listRecurringRuleRuns>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listRecurringRuleRuns>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListRecurringRuleRunsQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listRecurringRuleRuns>>
+  > = ({ signal }) => listRecurringRuleRuns(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listRecurringRuleRuns>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListRecurringRuleRunsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listRecurringRuleRuns>>
+>;
+export type ListRecurringRuleRunsQueryError = ErrorType<void>;
+
+/**
+ * @summary Recent run history for a recurring rule
+ */
+
+export function useListRecurringRuleRuns<
+  TData = Awaited<ReturnType<typeof listRecurringRuleRuns>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listRecurringRuleRuns>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListRecurringRuleRunsQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Announcements board

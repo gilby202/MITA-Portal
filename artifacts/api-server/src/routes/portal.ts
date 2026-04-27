@@ -4948,12 +4948,22 @@ type RecurringRuleRow = {
   next_run_at: Date | string | null;
   active: boolean;
   last_run_at: Date | string | null;
+  last_run_created_by_id: string | null;
+  last_run_by_name: string | null;
   generated_count: number | string | null;
   open_count: number | string | null;
   completed_count: number | string | null;
 };
 
+function recurringRunSource(createdById: string | null | undefined): "manual" | "scheduled" | null {
+  if (!createdById) return null;
+  return createdById === "system" ? "scheduled" : "manual";
+}
+
 function mapRecurringRule(row: RecurringRuleRow) {
+  const lastSource = recurringRunSource(row.last_run_created_by_id);
+  const lastRunByName = lastSource === "manual" ? row.last_run_by_name ?? null : null;
+  const lastRunById = lastSource === "manual" ? row.last_run_created_by_id ?? null : null;
   return {
     id: row.id,
     title: row.title,
@@ -4973,12 +4983,21 @@ function mapRecurringRule(row: RecurringRuleRow) {
     nextRunAt: iso(row.next_run_at) ?? today(),
     active: Boolean(row.active),
     lastRunAt: iso(row.last_run_at),
+    lastRunSource: lastSource,
+    lastRunById,
+    lastRunByName,
     generatedCount: Number(row.generated_count ?? 0),
     openCount: Number(row.open_count ?? 0),
     completedCount: Number(row.completed_count ?? 0),
   };
 }
 
+// `last` finds the most recently generated task for the rule and exposes its
+// creator id (and the creator's display name when they are a real portal
+// user). The `created_by_id` column distinguishes scheduler runs ("system")
+// from manual "Run now" clicks (the actor's user id), so the UI can surface
+// who triggered the most recent run rather than blending both sources into a
+// single "Last run" timestamp.
 const RECURRING_RULE_SELECT = `
   select rr.*,
     case when rr.assignment_type = 'employee' then u.name else null end as assignee_name,
@@ -4986,6 +5005,8 @@ const RECURRING_RULE_SELECT = `
     t.ticket_number as ticket_number,
     t.title as ticket_title,
     gen.last_run_at as last_run_at,
+    last.created_by_id as last_run_created_by_id,
+    last_actor.name as last_run_by_name,
     coalesce(gen.generated_count, 0) as generated_count,
     coalesce(gen.open_count, 0) as open_count,
     coalesce(gen.completed_count, 0) as completed_count
@@ -5003,6 +5024,14 @@ const RECURRING_RULE_SELECT = `
     where source_rule_id is not null
     group by source_rule_id
   ) gen on gen.source_rule_id = rr.id
+  left join lateral (
+    select created_by_id
+      from tasks
+     where source_rule_id = rr.id
+     order by created_at desc
+     limit 1
+  ) last on true
+  left join portal_users last_actor on last_actor.id = last.created_by_id
 `;
 
 /**
@@ -5514,6 +5543,46 @@ router.post("/recurring-rules/:id/run", requireAnyPermission("manage_tasks", "ma
 
   const [created] = await tasks("where tasks.id = $1", [taskId]);
   res.status(201).json(api.ListTasksResponseItem.parse(created));
+});
+
+// Recent run history for a single rule. Each generated task is one "run":
+// scheduler runs use the literal "system" creator id, manual "Run now" clicks
+// use the triggering portal user's id. Surfaced in the Recurring tab so a
+// teammate can tell at a glance whether the most recent task came from the
+// scheduler or from a coworker, without leaving the page for the global
+// activity feed.
+router.get("/recurring-rules/:id/runs", async (req, res) => {
+  const params = api.ListRecurringRuleRunsParams.parse(req.params);
+  const exists = await pool.query("select 1 from recurring_rules where id = $1", [params.id]);
+  if (exists.rowCount === 0) { res.status(404).json({ message: "Recurring rule not found" }); return; }
+  const result = await pool.query<{
+    task_id: string;
+    task_title: string;
+    created_at: Date | string;
+    created_by_id: string | null;
+    actor_name: string | null;
+  }>(
+    `select t.id as task_id, t.title as task_title, t.created_at, t.created_by_id,
+            u.name as actor_name
+       from tasks t
+       left join portal_users u on u.id = t.created_by_id
+      where t.source_rule_id = $1
+      order by t.created_at desc
+      limit 20`,
+    [params.id],
+  );
+  const runs = result.rows.map(row => {
+    const source = recurringRunSource(row.created_by_id) ?? "scheduled";
+    return {
+      at: iso(row.created_at)!,
+      source,
+      actorId: source === "manual" ? row.created_by_id : null,
+      actorName: source === "manual" ? row.actor_name ?? null : null,
+      taskId: row.task_id,
+      taskTitle: row.task_title,
+    };
+  });
+  res.json(api.ListRecurringRuleRunsResponse.parse(runs));
 });
 
 function isAnnouncementAdmin(user: PortalUser) {

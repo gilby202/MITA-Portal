@@ -1029,6 +1029,18 @@ export const RecurringRuleAssignmentType = {
   team: "team",
 } as const;
 
+/**
+ * Source of the most recent run. `manual` when a user clicked Run now, `scheduled` when the scheduler fired, null if never run.
+ */
+export type RecurringRuleLastRunSource =
+  | (typeof RecurringRuleLastRunSource)[keyof typeof RecurringRuleLastRunSource]
+  | null;
+
+export const RecurringRuleLastRunSource = {
+  manual: "manual",
+  scheduled: "scheduled",
+} as const;
+
 export interface RecurringRule {
   id: string;
   title: string;
@@ -1056,11 +1068,40 @@ export interface RecurringRule {
   nextRunAt: string;
   active: boolean;
   lastRunAt: string | null;
+  /** Source of the most recent run. `manual` when a user clicked Run now, `scheduled` when the scheduler fired, null if never run. */
+  lastRunSource: RecurringRuleLastRunSource;
+  /** User id who triggered the most recent manual run. Null when the last run was scheduled or there is no run yet. */
+  lastRunById: string | null;
+  /** Display name of the user who triggered the most recent manual run. */
+  lastRunByName: string | null;
   generatedCount: number;
   /** Generated tasks that are still open (not Completed or Cancelled). */
   openCount: number;
   /** Generated tasks that are finished (Completed or Cancelled). */
   completedCount: number;
+}
+
+export type RecurringRuleRunSource =
+  (typeof RecurringRuleRunSource)[keyof typeof RecurringRuleRunSource];
+
+export const RecurringRuleRunSource = {
+  manual: "manual",
+  scheduled: "scheduled",
+} as const;
+
+/**
+ * A single occurrence where a recurring rule produced a task, either by the scheduler firing or by a user clicking Run now.
+ */
+export interface RecurringRuleRun {
+  /** When the task was generated. */
+  at: string;
+  source: RecurringRuleRunSource;
+  /** User id who triggered the run. Null for scheduled runs. */
+  actorId: string | null;
+  /** Display name of the triggering user. Null for scheduled runs. */
+  actorName: string | null;
+  taskId: string;
+  taskTitle: string;
 }
 
 export type RecurringRuleInputCadence =

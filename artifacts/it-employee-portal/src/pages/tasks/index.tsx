@@ -2,9 +2,10 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   useListTasks, useCreateTask, useUpdateTask, useListRecurringRules,
   useCreateRecurringRule, useUpdateRecurringRule, useDeleteRecurringRule,
-  useRunRecurringRule,
+  useRunRecurringRule, useListRecurringRuleRuns,
   useListClients, useListTickets, useGetSession, customFetch,
   getListTasksQueryKey, getListRecurringRulesQueryKey,
+  getListRecurringRuleRunsQueryKey,
   useAddTaskToChecklist,
 } from "@workspace/api-client-react";
 import type {
@@ -26,7 +27,10 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight, Zap } from "lucide-react";
+import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight, Zap, History, User as UserIcon, Calendar as CalendarIcon } from "lucide-react";
+import {
+  Popover, PopoverTrigger, PopoverContent,
+} from "@/components/ui/popover";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
@@ -856,6 +860,91 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
   );
 }
 
+interface RunHistoryPopoverProps {
+  ruleId: string;
+  ruleTitle: string;
+}
+
+// Inline popover that surfaces the recent run history for a recurring rule
+// (manual "Run now" clicks vs. scheduled runs, who, when), so a teammate can
+// see at a glance who triggered the most recent task without leaving the
+// Recurring tab for the global activity feed. The list is loaded lazily on
+// first open to avoid fanning out one extra request per rule on page load.
+function RunHistoryPopover({ ruleId, ruleTitle }: RunHistoryPopoverProps) {
+  const [open, setOpen] = useState(false);
+  const { data: runs, isLoading } = useListRecurringRuleRuns(ruleId, {
+    query: { enabled: open },
+  });
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          onClick={e => e.stopPropagation()}
+          className="inline-flex items-center gap-1 text-xs text-primary hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+          aria-label={`Show recent runs for ${ruleTitle}`}
+        >
+          <History className="h-3 w-3" /> Run history
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-80 p-0"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="px-3 py-2 border-b border-gray-100 dark:border-gray-800">
+          <div className="text-xs font-semibold text-gray-700 dark:text-gray-200">Recent runs</div>
+          <div className="text-[11px] text-gray-500 truncate" title={ruleTitle}>{ruleTitle}</div>
+        </div>
+        {isLoading ? (
+          <div className="p-3 space-y-2">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+        ) : !runs || runs.length === 0 ? (
+          <div className="px-3 py-4 text-xs text-gray-500 italic">No runs yet.</div>
+        ) : (
+          <ul className="max-h-72 overflow-y-auto divide-y divide-gray-100 dark:divide-gray-800">
+            {runs.map(run => {
+              const isManual = run.source === "manual";
+              const when = new Date(run.at);
+              const absolute = when.toLocaleString([], {
+                month: "short", day: "numeric",
+                hour: "numeric", minute: "2-digit",
+                year: when.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+              });
+              return (
+                <li key={run.taskId} className="px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border text-[10px] font-medium ${
+                        isManual
+                          ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-900/50"
+                          : "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700"
+                      }`}
+                    >
+                      {isManual ? (<><Zap className="h-3 w-3" /> Manual</>) : (<><CalendarIcon className="h-3 w-3" /> Scheduled</>)}
+                    </span>
+                    <span className="text-gray-500" title={when.toISOString()}>
+                      {describeRelative(run.at)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-1 text-gray-600 dark:text-gray-300">
+                    <UserIcon className="h-3 w-3 text-gray-400" />
+                    <span>{isManual ? (run.actorName ?? "Unknown user") : "Scheduler"}</span>
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-gray-500" title={absolute}>{absolute}</div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 interface RecurringTabProps {
   canManage: boolean;
   onNew: () => void;
@@ -889,10 +978,15 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
     setRunningRuleId(r.id);
     try {
       const task = await runRule.mutateAsync({ id: r.id });
-      // Refresh the rule list so Last run / generated count update without a
-      // full reload, and refresh task lists in case the new task should appear.
-      await qc.invalidateQueries({ queryKey: getListRecurringRulesQueryKey() });
-      await qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+      // Refresh the rule list so Last run / generated count / who-ran-it
+      // update without a full reload, refresh task lists in case the new task
+      // should appear, and refresh this rule's run history so the popover
+      // shows the new manual run on next open.
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: getListRecurringRulesQueryKey() }),
+        qc.invalidateQueries({ queryKey: getListTasksQueryKey() }),
+        qc.invalidateQueries({ queryKey: getListRecurringRuleRunsQueryKey(r.id) }),
+      ]);
       toast({
         title: "Task generated",
         description: `Created "${task.title}" from "${r.title}".`,
@@ -953,6 +1047,8 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
           const openCount = r.openCount ?? 0;
           const completedCount = r.completedCount ?? 0;
           const lastRunLabel = r.lastRunAt ? `Last run ${describeRelative(r.lastRunAt)}` : "Never run";
+          const lastRunIsManual = r.lastRunSource === "manual";
+          const lastRunByLabel = lastRunIsManual ? (r.lastRunByName ?? "a teammate") : null;
           const generatedLabel = generatedCount === 0
             ? "0 tasks generated"
             : `${generatedCount} task${generatedCount === 1 ? "" : "s"} generated`;
@@ -1012,6 +1108,22 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" /> {lastRunLabel}
                     </span>
+                    {lastRunIsManual && (
+                      <span
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-900/50 text-[10px] font-medium"
+                        title={`Manually triggered by ${lastRunByLabel}`}
+                      >
+                        <Zap className="h-3 w-3" /> Run now by {lastRunByLabel}
+                      </span>
+                    )}
+                    {r.lastRunAt && !lastRunIsManual && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] text-gray-400"
+                        title="Generated automatically by the scheduler"
+                      >
+                        Scheduled
+                      </span>
+                    )}
                     <span>·</span>
                     <span className="inline-flex items-center gap-1">
                       <Repeat className="h-3 w-3" /> {generatedLabel}
@@ -1020,6 +1132,12 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                       <>
                         <span>·</span>
                         <span className="text-gray-700 dark:text-gray-300">{breakdownLabel}</span>
+                      </>
+                    )}
+                    {generatedCount > 0 && (
+                      <>
+                        <span>·</span>
+                        <RunHistoryPopover ruleId={r.id} ruleTitle={r.title} />
                       </>
                     )}
                   </div>

@@ -7,6 +7,7 @@
  */
 import type { RecurringRuleAssignmentType } from "./recurringRuleAssignmentType";
 import type { RecurringRuleCadence } from "./recurringRuleCadence";
+import type { RecurringRuleLastRunSource } from "./recurringRuleLastRunSource";
 import type { TicketPriority } from "./ticketPriority";
 
 export interface RecurringRule {
@@ -36,6 +37,12 @@ export interface RecurringRule {
   nextRunAt: string;
   active: boolean;
   lastRunAt: string | null;
+  /** Source of the most recent run. `manual` when a user clicked Run now, `scheduled` when the scheduler fired, null if never run. */
+  lastRunSource: RecurringRuleLastRunSource;
+  /** User id who triggered the most recent manual run. Null when the last run was scheduled or there is no run yet. */
+  lastRunById: string | null;
+  /** Display name of the user who triggered the most recent manual run. */
+  lastRunByName: string | null;
   generatedCount: number;
   /** Generated tasks that are still open (not Completed or Cancelled). */
   openCount: number;

@@ -2183,6 +2183,24 @@ export const ListRecurringRulesResponseItem = zod.object({
   nextRunAt: zod.string(),
   active: zod.boolean(),
   lastRunAt: zod.string().nullable(),
+  lastRunSource: zod
+    .enum(["manual", "scheduled"])
+    .nullable()
+    .describe(
+      "Source of the most recent run. `manual` when a user clicked Run now, `scheduled` when the scheduler fired, null if never run.",
+    ),
+  lastRunById: zod
+    .string()
+    .nullable()
+    .describe(
+      "User id who triggered the most recent manual run. Null when the last run was scheduled or there is no run yet.",
+    ),
+  lastRunByName: zod
+    .string()
+    .nullable()
+    .describe(
+      "Display name of the user who triggered the most recent manual run.",
+    ),
   generatedCount: zod.number(),
   openCount: zod
     .number()
@@ -2293,6 +2311,24 @@ export const UpdateRecurringRuleResponse = zod.object({
   nextRunAt: zod.string(),
   active: zod.boolean(),
   lastRunAt: zod.string().nullable(),
+  lastRunSource: zod
+    .enum(["manual", "scheduled"])
+    .nullable()
+    .describe(
+      "Source of the most recent run. `manual` when a user clicked Run now, `scheduled` when the scheduler fired, null if never run.",
+    ),
+  lastRunById: zod
+    .string()
+    .nullable()
+    .describe(
+      "User id who triggered the most recent manual run. Null when the last run was scheduled or there is no run yet.",
+    ),
+  lastRunByName: zod
+    .string()
+    .nullable()
+    .describe(
+      "Display name of the user who triggered the most recent manual run.",
+    ),
   generatedCount: zod.number(),
   openCount: zod
     .number()
@@ -2318,6 +2354,38 @@ export const DeleteRecurringRuleParams = zod.object({
 export const RunRecurringRuleParams = zod.object({
   id: zod.coerce.string(),
 });
+
+/**
+ * Returns the most recent runs (manual or scheduled) for a recurring rule, newest first. Used to show who ran a rule on demand alongside the scheduler's runs.
+ * @summary Recent run history for a recurring rule
+ */
+export const ListRecurringRuleRunsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListRecurringRuleRunsResponseItem = zod
+  .object({
+    at: zod.string().describe("When the task was generated."),
+    source: zod.enum(["manual", "scheduled"]),
+    actorId: zod
+      .string()
+      .nullable()
+      .describe("User id who triggered the run. Null for scheduled runs."),
+    actorName: zod
+      .string()
+      .nullable()
+      .describe(
+        "Display name of the triggering user. Null for scheduled runs.",
+      ),
+    taskId: zod.string(),
+    taskTitle: zod.string(),
+  })
+  .describe(
+    "A single occurrence where a recurring rule produced a task, either by the scheduler firing or by a user clicking Run now.",
+  );
+export const ListRecurringRuleRunsResponse = zod.array(
+  ListRecurringRuleRunsResponseItem,
+);
 
 /**
  * @summary Announcements board
