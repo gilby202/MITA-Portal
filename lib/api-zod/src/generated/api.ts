@@ -106,6 +106,7 @@ export const GetDashboardResponse = zod.object({
     zod.object({
       id: zod.string(),
       ticketNumber: zod.number(),
+      ticketCode: zod.string().nullish(),
       title: zod.string(),
       description: zod.string(),
       clientId: zod.string(),
@@ -369,6 +370,7 @@ export const ListTicketsQueryParams = zod.object({
 export const ListTicketsResponseItem = zod.object({
   id: zod.string(),
   ticketNumber: zod.number(),
+  ticketCode: zod.string().nullish(),
   title: zod.string(),
   description: zod.string(),
   clientId: zod.string(),
@@ -444,6 +446,7 @@ export const GetTicketResponse = zod
   .object({
     id: zod.string(),
     ticketNumber: zod.number(),
+    ticketCode: zod.string().nullish(),
     title: zod.string(),
     description: zod.string(),
     clientId: zod.string(),
@@ -575,6 +578,7 @@ export const UpdateTicketBody = zod.object({
 export const UpdateTicketResponse = zod.object({
   id: zod.string(),
   ticketNumber: zod.number(),
+  ticketCode: zod.string().nullish(),
   title: zod.string(),
   description: zod.string(),
   clientId: zod.string(),
@@ -915,6 +919,7 @@ export const GetClientResponse = zod
         zod.object({
           id: zod.string(),
           ticketNumber: zod.number(),
+          ticketCode: zod.string().nullish(),
           title: zod.string(),
           description: zod.string(),
           clientId: zod.string(),
@@ -1045,6 +1050,7 @@ export const UpdateClientResponse = zod
         zod.object({
           id: zod.string(),
           ticketNumber: zod.number(),
+          ticketCode: zod.string().nullish(),
           title: zod.string(),
           description: zod.string(),
           clientId: zod.string(),

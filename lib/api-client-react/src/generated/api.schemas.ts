@@ -227,6 +227,7 @@ export const BillingStatus = {
 export interface Ticket {
   id: string;
   ticketNumber: number;
+  ticketCode?: string | null;
   title: string;
   description: string;
   clientId: string;

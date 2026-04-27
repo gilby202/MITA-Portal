@@ -156,6 +156,7 @@ export const clientsTable = pgTable("clients", {
 export const ticketsTable = pgTable("tickets", {
   id: text("id").primaryKey(),
   ticketNumber: serial("ticket_number").notNull(),
+  ticketCode: text("ticket_code"),
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   clientId: text("client_id").notNull(),

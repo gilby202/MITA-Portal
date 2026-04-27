@@ -2951,6 +2951,7 @@ components:
       properties:
         id: { type: string }
         ticketNumber: { type: number }
+        ticketCode: { type: string, nullable: true }
         title: { type: string }
         description: { type: string }
         clientId: { type: string }

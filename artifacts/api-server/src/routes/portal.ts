@@ -168,6 +168,7 @@ function ticketRow(row: any) {
   return {
     id: row.id,
     ticketNumber: Number(row.ticket_number ?? 0),
+    ticketCode: row.ticket_code ?? null,
     title: row.title,
     description: row.description ?? "",
     clientId: row.client_id,
@@ -993,6 +994,9 @@ async function seed() {
   // role_profile_permissions.can_appear_on_leaderboard. Global config
   // (master switch, per-category enabled, sensitive flags, manager scope)
   // lives in system_settings under key 'leaderboards'.
+  await pool.query(`
+    alter table tickets add column if not exists ticket_code text
+  `);
   await pool.query(`
     create table if not exists leaderboard_excluded_users (
       user_id text primary key,
@@ -2238,9 +2242,25 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
   const body = api.CreateTicketBody.parse(req.body);
   const ticketId = id("t");
   const rolesArray = body.allowedRoles && body.allowedRoles.length > 0 ? body.allowedRoles : [];
+  const now = new Date();
+  const yy = String(now.getUTCFullYear() % 100).padStart(2, "0");
+  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(now.getUTCDate()).padStart(2, "0");
+  const datePart = `${yy}${mm}${dd}`;
+  let ticketCode: string | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let rand = "";
+    for (let i = 0; i < 5; i++) {
+      const n = Math.floor(Math.random() * 36);
+      rand += n < 10 ? String(n) : String.fromCharCode(97 + n - 10);
+    }
+    const candidate = `TKT-${datePart}-${rand.toUpperCase()}`;
+    const existing = await pool.query("select 1 from tickets where ticket_code = $1", [candidate]);
+    if (existing.rows.length === 0) { ticketCode = candidate; break; }
+  }
   await pool.query(
-    "insert into tickets (id,title,description,client_id,category,source,priority,status,sla_level_id,assigned_to_id,created_by_id,due_date,billing_status,internal_notes,allowed_roles) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
-    [ticketId, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? "", rolesArray],
+    "insert into tickets (id,ticket_code,title,description,client_id,category,source,priority,status,sla_level_id,assigned_to_id,created_by_id,due_date,billing_status,internal_notes,allowed_roles) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+    [ticketId, ticketCode, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? "", rolesArray],
   );
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
   if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {

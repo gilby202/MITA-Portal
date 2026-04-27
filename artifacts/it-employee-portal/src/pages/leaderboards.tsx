@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { UserLink } from "@/components/user-link";
-import { Trophy, Medal, Lock, AlertTriangle } from "lucide-react";
+import { Trophy, Medal, Lock, AlertTriangle, ShieldAlert } from "lucide-react";
+import { useCanPermissionState } from "@/hooks/use-can-permission";
 
 const PERIOD_OPTIONS: { value: GetLeaderboardsPeriod; label: string }[] = [
   { value: "daily", label: "Today" },

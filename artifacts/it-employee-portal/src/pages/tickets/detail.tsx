@@ -336,7 +336,7 @@ export default function TicketDetail() {
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="text-xs font-mono text-gray-400 bg-gray-100 dark:bg-gray-800 px-2 py-0.5 rounded">
-                #{ticket.ticketNumber}
+                {ticket.ticketCode ?? `#${ticket.ticketNumber}`}
               </span>
               <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS_COLORS[ticket.status] ?? ""}`}>
                 {ticket.status}

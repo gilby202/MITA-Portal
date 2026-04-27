@@ -486,12 +486,12 @@ export default function Tickets() {
                 <Link key={ticket.id} href={`/tickets/${ticket.id}`}>
                   <div className="p-4 hover:bg-gray-50 dark:hover:bg-gray-900/50 transition-colors cursor-pointer group">
                     <div className="flex flex-col sm:flex-row sm:items-start gap-3">
-                      <div className="flex-shrink-0 text-xs font-mono text-gray-400 pt-0.5 w-14 text-right hidden sm:block">
-                        #{ticket.ticketNumber}
+                      <div className="flex-shrink-0 text-xs font-mono text-gray-400 pt-0.5 w-28 text-right hidden sm:block">
+                        {ticket.ticketCode ?? `#${ticket.ticketNumber}`}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                          <span className="text-xs font-mono text-gray-400 sm:hidden">#{ticket.ticketNumber}</span>
+                          <span className="text-xs font-mono text-gray-400 sm:hidden">{ticket.ticketCode ?? `#${ticket.ticketNumber}`}</span>
                           <span className="text-sm font-medium text-gray-900 dark:text-gray-100 group-hover:text-primary transition-colors">
                             {ticket.title}
                           </span>
