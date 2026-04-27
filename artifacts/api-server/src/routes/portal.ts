@@ -43,86 +43,25 @@ import {
   resolveRecipientIds,
   type CreateNotificationInput,
 } from "../lib/notificationHelpers";
+import {
+  type Role,
+  type PortalUser,
+  type AuthedRequest,
+  rolePermissions,
+  can,
+  loadDbPermissions,
+  invalidatePermCache,
+  canDb,
+  canDbWithOverride,
+  requirePermission,
+  requirePermissionDb,
+  requireAnyPermission,
+} from "../lib/permissions";
 
 export type { CreateNotificationInput } from "../lib/notificationHelpers";
 export { defaultLinkFor } from "../lib/notificationHelpers";
 
 const router: IRouter = Router();
-
-type Role = "super_admin" | "admin" | "manager" | "technician" | "dispatcher" | "sales" | "billing" | "read_only";
-type PortalUser = {
-  id: string;
-  clerkId?: string | null;
-  name: string;
-  email: string;
-  role: Role;
-  department: string;
-  managerId?: string | null;
-  status: string;
-  lastLoginAt?: string | null;
-  lastSeenAt?: string | null;
-  isOnline: boolean;
-  ptoBalanceHours: number;
-  avatarUrl?: string | null;
-};
-type AuthedRequest = Request & { portalUser?: PortalUser; permissions?: string[] };
-
-const rolePermissions: Record<Role, string[]> = {
-  super_admin: ["*"] ,
-  admin: ["manage_users", "manage_operations", "manage_clients", "view_sensitive", "edit_time", "approve_pto", "publish", "reporting", "export"],
-  manager: ["manage_team", "manage_tickets", "manage_tasks", "view_management", "edit_time", "approve_pto", "publish", "reporting", "export"],
-  technician: ["work_tickets", "work_tasks", "time_clock", "view_clients", "view_general_notes"],
-  dispatcher: ["dispatch", "manage_tickets", "schedule", "view_clients", "publish_limited"],
-  sales: ["view_clients", "view_sales_notes", "manage_sales_notes"],
-  billing: ["billing", "view_clients", "view_billing_notes"],
-  read_only: ["read_only", "view_general_notes"],
-};
-
-type PermCache = Record<string, Record<string, boolean>>;
-let dbPermCache: { roles: Record<Role, PermCache>; expiresAt: number } | null = null;
-const PERM_CACHE_TTL_MS = 60_000;
-
-async function loadDbPermissions(): Promise<Record<Role, PermCache>> {
-  if (dbPermCache && Date.now() < dbPermCache.expiresAt) return dbPermCache.roles;
-  const result = await pool.query<{ role: string; feature_key: string; action: string; allowed: boolean }>(
-    `SELECT role, feature_key, action, allowed FROM role_permissions`
-  );
-  const roles: Record<Role, PermCache> = {} as any;
-  for (const row of result.rows) {
-    const r = row.role as Role;
-    if (!roles[r]) roles[r] = {};
-    if (!roles[r][row.feature_key]) roles[r][row.feature_key] = {};
-    roles[r][row.feature_key][row.action] = row.allowed;
-  }
-  dbPermCache = { roles, expiresAt: Date.now() + PERM_CACHE_TTL_MS };
-  return roles;
-}
-
-function invalidatePermCache() {
-  dbPermCache = null;
-}
-
-async function canDb(role: Role, featureKey: string, action: string): Promise<boolean> {
-  if (role === "super_admin") return true;
-  try {
-    const perms = await loadDbPermissions();
-    return perms[role]?.[featureKey]?.[action] === true;
-  } catch {
-    return can(role, featureKey);
-  }
-}
-
-async function canDbWithOverride(userId: string, role: Role, featureKey: string, action: string): Promise<boolean> {
-  if (role === "super_admin") return true;
-  try {
-    const override = await pool.query<{ allowed: boolean }>(
-      `SELECT allowed FROM user_permission_overrides WHERE user_id = $1 AND feature_key = $2 AND action = $3`,
-      [userId, featureKey, action]
-    );
-    if (override.rows.length > 0) return override.rows[0].allowed;
-  } catch { /* fall through */ }
-  return canDb(role, featureKey, action);
-}
 
 let seeded = false;
 
@@ -345,11 +284,6 @@ function activityRow(row: any) {
     summary: row.summary,
     createdAt: iso(row.created_at) ?? today(),
   };
-}
-
-function can(role: Role, permission: string) {
-  const permissions = rolePermissions[role] ?? [];
-  return permissions.includes("*") || permissions.includes(permission);
 }
 
 function visibleTo(role: Role, visibility: string) {
@@ -1503,44 +1437,6 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   req.permissions = rolePermissions[user.role] ?? [];
   await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
   next();
-}
-
-function requirePermission(permission: string) {
-  return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const user = req.portalUser;
-    if (!user || !can(user.role, permission)) {
-      res.status(403).json({ message: "Forbidden" });
-      return;
-    }
-    next();
-  };
-}
-
-function requirePermissionDb(featureKey: string, action: string) {
-  return async (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const user = req.portalUser;
-    if (!user) {
-      res.status(401).json({ message: "Unauthorized" });
-      return;
-    }
-    const allowed = await canDbWithOverride(user.id, user.role, featureKey, action);
-    if (!allowed) {
-      res.status(403).json({ message: "Forbidden" });
-      return;
-    }
-    next();
-  };
-}
-
-function requireAnyPermission(...permissions: string[]) {
-  return (req: AuthedRequest, res: Response, next: NextFunction) => {
-    const user = req.portalUser;
-    if (!user || !permissions.some((p) => can(user.role, p))) {
-      res.status(403).json({ message: "Forbidden" });
-      return;
-    }
-    next();
-  };
 }
 
 async function tickets(where = "", params: unknown[] = []) {
