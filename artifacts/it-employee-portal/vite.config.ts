@@ -66,6 +66,19 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
+    // Optional /api proxy used by self-contained test runs (e.g. Playwright in
+    // CI) where the platform's path-based router isn't available. Production
+    // and the normal Replit dev workflow leave VITE_API_PROXY_TARGET unset and
+    // continue to rely on the upstream router.
+    proxy: process.env.VITE_API_PROXY_TARGET
+      ? {
+          "/api": {
+            target: process.env.VITE_API_PROXY_TARGET,
+            changeOrigin: true,
+            ws: false,
+          },
+        }
+      : undefined,
   },
   preview: {
     port,

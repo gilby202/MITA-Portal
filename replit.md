@@ -25,6 +25,7 @@ Key architectural decisions and features include:
 -   **Web Push Notifications**: Integration with browser push notifications for real-time alerts, using VAPID keys.
 -   **Badges & Achievements**: A system for awarding badges based on predefined rules (e.g., tickets closed, assets assigned, SOP edits), with an audit log and user-specific visibility settings. Built-in badges are provided and are immutable in terms of rules.
 -   **Build Process**: `esbuild` for CJS bundle.
+-   **Visual Regression Tests**: Playwright snapshot suite under `artifacts/it-employee-portal/tests/visual/` covers Dashboard, Tickets/Tasks/Clients lists + their create dialogs, the Admin People (Users) tab + Add User dialog, and the Profile page at three viewports (375×812, 768×1024, 1440×900). Baselines live in `__screenshots__/`. Two run modes: `pnpm --filter @workspace/it-employee-portal test:visual` reuses Replit's dev workflows on `http://localhost:80`, while `pnpm --filter @workspace/it-employee-portal test:visual:ci` is self-contained — Playwright's `webServer` invokes `artifacts/it-employee-portal/scripts/start-test-stack.sh` to boot the api-server and the portal (with a `/api` Vite proxy gated by `VITE_API_PROXY_TARGET`). Refresh baselines with `…test:visual:update`. CI is wired in `.github/workflows/visual-regression.yml` (Postgres service, `pnpm --filter @workspace/db run push-force`, cached Playwright Chromium, failure-only `playwright-report` upload).
 
 # External Dependencies
 
