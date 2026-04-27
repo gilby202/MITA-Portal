@@ -151,6 +151,15 @@ function formatDateTime(d: string | Date | null | undefined): string {
   return date.toLocaleString();
 }
 
+// The timesheet API returns weekStart/weekEnd as ISO strings pinned to UTC
+// midnight (e.g. "2026-04-27T00:00:00.000Z"). Render them as short dates in
+// UTC so the displayed weekday doesn't drift across timezones.
+function formatWeekRange(start: string, end: string): string {
+  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
+  const fmt = (s: string) => new Date(s).toLocaleDateString(undefined, opts);
+  return `${fmt(start)} → ${fmt(end)}`;
+}
+
 function formatHours(h: number): string {
   const total = Math.max(0, Math.round(h * 60));
   const hh = Math.floor(total / 60);
@@ -605,7 +614,7 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Clock className="h-4 w-4" /> Weekly timesheet</CardTitle>
           <CardDescription>
-            {timesheet ? `Week of ${timesheet.weekStart} → ${timesheet.weekEnd}` : "Loading..."}
+            {timesheet ? `Week of ${formatWeekRange(timesheet.weekStart, timesheet.weekEnd)}` : "Loading..."}
           </CardDescription>
         </CardHeader>
         <CardContent>
