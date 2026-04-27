@@ -4,6 +4,7 @@ import { Clock, Play, Square, User as UserIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import {
+  useGetSession,
   useGetTimeClockStatus,
   useClockIn,
   useClockOut,
@@ -22,6 +23,8 @@ function formatHMS(ms: number) {
 }
 
 export function TimeClockWidget() {
+  const { data: session } = useGetSession();
+  const profileHref = session?.user.id ? `/users/${session.user.id}` : "/profile";
   const { data: status } = useGetTimeClockStatus({ query: { queryKey: TIME_CLOCK_STATUS_KEY, refetchInterval: 30000 } });
   const clockIn = useClockIn();
   const clockOut = useClockOut();
@@ -116,7 +119,7 @@ export function TimeClockWidget() {
           </Button>
         </>
       )}
-      <Link href="/profile" className="ml-1 hidden sm:inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100">
+      <Link href={profileHref} className="ml-1 hidden sm:inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-gray-100">
         <UserIcon className="h-4 w-4" />
         <span className="hidden lg:inline">Profile</span>
       </Link>

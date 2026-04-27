@@ -29,8 +29,8 @@ import Reports from "@/pages/reports";
 import Team from "@/pages/team";
 import Leaderboards from "@/pages/leaderboards";
 import Admin from "@/pages/admin";
-import Profile from "@/pages/profile";
 import PublicProfilePage from "@/pages/users/profile";
+import { useGetSession } from "@workspace/api-client-react";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 
@@ -151,6 +151,16 @@ function HomeRedirect() {
   return <Redirect to="/sign-in" />;
 }
 
+// Old `/profile` route is now an alias that resolves the current user and
+// forwards to the unified `/users/:userId` profile page (which knows how to
+// render the self-only Work tab and editing affordances).
+function MyProfileRedirect() {
+  const { data: session, isLoading } = useGetSession();
+  if (isLoading) return null;
+  if (!session?.user?.id) return <Redirect to="/sign-in" />;
+  return <Redirect to={`/users/${session.user.id}`} />;
+}
+
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
   const demoUserId = useDemoUserId();
@@ -244,7 +254,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/team" component={() => <ProtectedRoute component={Team} />} />
           <Route path="/leaderboards" component={() => <ProtectedRoute component={Leaderboards} />} />
           <Route path="/admin" component={() => <ProtectedRoute component={Admin} />} />
-          <Route path="/profile" component={() => <ProtectedRoute component={Profile} />} />
+          <Route path="/profile" component={() => <ProtectedRoute component={MyProfileRedirect} />} />
           <Route path="/users/:userId" component={() => <ProtectedRoute component={PublicProfilePage} />} />
           <Route path="/search" component={() => <ProtectedRoute component={Search} />} />
 
