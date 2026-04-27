@@ -805,68 +805,20 @@ paths:
     post:
       operationId: exportUserReport
       tags: [portal]
-      summary: Generate a branded PDF report for a user (permission-gated)
-      description: |
-        Builds and returns a branded PDF report for the target user. The
-        report's contents and the requester's permission are determined by
-        `reportType` and the requester's role:
-
-        * `public_profile` — anyone who can view the profile.
-        * `internal_manager` — admins, super admins, or the user's manager.
-        * `time_tracking`, `ticket_performance`, `asset_assignment`,
-          `badges`, `full_performance` — admins, super admins, the user's
-          manager, or the user themselves (when their role grants
-          `canExportReport`).
-
-        Field-level visibility from `profileVisibility` and per-user
-        overrides is honored for non-privileged exporters. Each export is
-        recorded in the global activity log and the profile audit log.
+      summary: Generate a simple PDF report for a user
       parameters:
         - name: userId
           in: path
           required: true
           schema: { type: string }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                reportType:
-                  type: string
-                  enum:
-                    - public_profile
-                    - internal_manager
-                    - time_tracking
-                    - ticket_performance
-                    - asset_assignment
-                    - badges
-                    - full_performance
-                dateFrom:
-                  type: string
-                  nullable: true
-                  description: Inclusive start date (YYYY-MM-DD or ISO timestamp).
-                dateTo:
-                  type: string
-                  nullable: true
-                  description: Inclusive end date (YYYY-MM-DD or ISO timestamp).
-                includeTickets: { type: boolean }
-                includeTime: { type: boolean }
-                includeAssets: { type: boolean }
-                includeBadges: { type: boolean }
-                includeManagerNotes: { type: boolean }
-              required: [reportType]
       responses:
         "200":
-          description: Branded PDF report
+          description: PDF report
           content:
             application/pdf:
               schema:
                 type: string
                 format: binary
-        "403":
-          description: Requester is not allowed to export this report
         "404":
           description: User not found
   /users/{userId}/profile/audit:

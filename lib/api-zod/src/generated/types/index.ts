@@ -58,8 +58,6 @@ export * from "./dailyChecklist";
 export * from "./dashboardResponse";
 export * from "./exportAssetsCsvParams";
 export * from "./exportLogInput";
-export * from "./exportUserReportBody";
-export * from "./exportUserReportBodyReportType";
 export * from "./feature";
 export * from "./getCurrentChecklistParams";
 export * from "./getDashboardParams";

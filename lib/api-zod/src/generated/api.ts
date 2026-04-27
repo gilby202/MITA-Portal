@@ -1583,50 +1583,10 @@ export const GetUserPreviewResponse = zod.object({
 });
 
 /**
- * Builds and returns a branded PDF report for the target user. The
-report's contents and the requester's permission are determined by
-`reportType` and the requester's role:
-
-* `public_profile` — anyone who can view the profile.
-* `internal_manager` — admins, super admins, or the user's manager.
-* `time_tracking`, `ticket_performance`, `asset_assignment`,
-  `badges`, `full_performance` — admins, super admins, the user's
-  manager, or the user themselves (when their role grants
-  `canExportReport`).
-
-Field-level visibility from `profileVisibility` and per-user
-overrides is honored for non-privileged exporters. Each export is
-recorded in the global activity log and the profile audit log.
-
- * @summary Generate a branded PDF report for a user (permission-gated)
+ * @summary Generate a simple PDF report for a user
  */
 export const ExportUserReportParams = zod.object({
   userId: zod.coerce.string(),
-});
-
-export const ExportUserReportBody = zod.object({
-  reportType: zod.enum([
-    "public_profile",
-    "internal_manager",
-    "time_tracking",
-    "ticket_performance",
-    "asset_assignment",
-    "badges",
-    "full_performance",
-  ]),
-  dateFrom: zod
-    .string()
-    .nullish()
-    .describe("Inclusive start date (YYYY-MM-DD or ISO timestamp)."),
-  dateTo: zod
-    .string()
-    .nullish()
-    .describe("Inclusive end date (YYYY-MM-DD or ISO timestamp)."),
-  includeTickets: zod.boolean().optional(),
-  includeTime: zod.boolean().optional(),
-  includeAssets: zod.boolean().optional(),
-  includeBadges: zod.boolean().optional(),
-  includeManagerNotes: zod.boolean().optional(),
 });
 
 /**

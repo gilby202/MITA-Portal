@@ -7,6 +7,7 @@ import {
   useEditTimeEntry,
   useDeleteTimeEntry,
   useListTickets,
+  useExportUserReport,
   getGetMyTimesheetQueryKey,
   getGetTimeClockStatusQueryKey,
   type TimeEntry as Entry,
@@ -30,7 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { Clock, CalendarDays, Pencil, Camera, Trash2, Loader2, Ticket as TicketIcon } from "lucide-react";
+import { Clock, CalendarDays, Pencil, Camera, Trash2, Loader2, Ticket as TicketIcon, Download } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
 import { customFetch } from "@workspace/api-client-react";
 
@@ -382,11 +383,43 @@ export default function Profile() {
     }
   };
 
+  const exportReport = useExportUserReport();
+  const handleExportPdf = async () => {
+    if (!session?.user.id) return;
+    try {
+      const blob = await exportReport.mutateAsync({ userId: session.user.id });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `profile_${session.user.name.replace(/[^A-Za-z0-9_-]+/g, "_")}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast({ title: "Could not export PDF", variant: "destructive" });
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
-        <p className="text-sm text-muted-foreground">Photo, schedule, hours, and time entries.</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">My Profile</h1>
+          <p className="text-sm text-muted-foreground">Photo, schedule, hours, and time entries.</p>
+        </div>
+        <Button
+          variant="outline"
+          onClick={handleExportPdf}
+          disabled={!session?.user.id || exportReport.isPending}
+        >
+          {exportReport.isPending ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="mr-2 h-4 w-4" />
+          )}
+          Export PDF
+        </Button>
       </div>
 
       {session && (

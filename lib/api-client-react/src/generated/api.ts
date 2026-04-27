@@ -54,7 +54,6 @@ import type {
   DashboardResponse,
   ExportAssetsCsvParams,
   ExportLogInput,
-  ExportUserReportBody,
   Feature,
   GetCurrentChecklistParams,
   GetDashboardParams,
@@ -4252,22 +4251,7 @@ export function useGetUserPreview<
 }
 
 /**
- * Builds and returns a branded PDF report for the target user. The
-report's contents and the requester's permission are determined by
-`reportType` and the requester's role:
-
-* `public_profile` — anyone who can view the profile.
-* `internal_manager` — admins, super admins, or the user's manager.
-* `time_tracking`, `ticket_performance`, `asset_assignment`,
-  `badges`, `full_performance` — admins, super admins, the user's
-  manager, or the user themselves (when their role grants
-  `canExportReport`).
-
-Field-level visibility from `profileVisibility` and per-user
-overrides is honored for non-privileged exporters. Each export is
-recorded in the global activity log and the profile audit log.
-
- * @summary Generate a branded PDF report for a user (permission-gated)
+ * @summary Generate a simple PDF report for a user
  */
 export const getExportUserReportUrl = (userId: string) => {
   return `/api/users/${userId}/report`;
@@ -4275,14 +4259,11 @@ export const getExportUserReportUrl = (userId: string) => {
 
 export const exportUserReport = async (
   userId: string,
-  exportUserReportBody: ExportUserReportBody,
   options?: RequestInit,
 ): Promise<Blob> => {
   return customFetch<Blob>(getExportUserReportUrl(userId), {
     ...options,
     method: "POST",
-    headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(exportUserReportBody),
   });
 };
 
@@ -4293,14 +4274,14 @@ export const getExportUserReportMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof exportUserReport>>,
     TError,
-    { userId: string; data: BodyType<ExportUserReportBody> },
+    { userId: string },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof exportUserReport>>,
   TError,
-  { userId: string; data: BodyType<ExportUserReportBody> },
+  { userId: string },
   TContext
 > => {
   const mutationKey = ["exportUserReport"];
@@ -4314,11 +4295,11 @@ export const getExportUserReportMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof exportUserReport>>,
-    { userId: string; data: BodyType<ExportUserReportBody> }
+    { userId: string }
   > = (props) => {
-    const { userId, data } = props ?? {};
+    const { userId } = props ?? {};
 
-    return exportUserReport(userId, data, requestOptions);
+    return exportUserReport(userId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4327,11 +4308,11 @@ export const getExportUserReportMutationOptions = <
 export type ExportUserReportMutationResult = NonNullable<
   Awaited<ReturnType<typeof exportUserReport>>
 >;
-export type ExportUserReportMutationBody = BodyType<ExportUserReportBody>;
+
 export type ExportUserReportMutationError = ErrorType<void>;
 
 /**
- * @summary Generate a branded PDF report for a user (permission-gated)
+ * @summary Generate a simple PDF report for a user
  */
 export const useExportUserReport = <
   TError = ErrorType<void>,
@@ -4340,14 +4321,14 @@ export const useExportUserReport = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof exportUserReport>>,
     TError,
-    { userId: string; data: BodyType<ExportUserReportBody> },
+    { userId: string },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof exportUserReport>>,
   TError,
-  { userId: string; data: BodyType<ExportUserReportBody> },
+  { userId: string },
   TContext
 > => {
   return useMutation(getExportUserReportMutationOptions(options));
