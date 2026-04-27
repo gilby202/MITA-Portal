@@ -184,11 +184,11 @@ export function BadgesAdminCard() {
 
   const definitionsQuery = useQuery({
     queryKey: definitionsKey,
-    queryFn: () => customFetch<BadgeDef[]>("/badges/definitions?includeDisabled=true"),
+    queryFn: () => customFetch<BadgeDef[]>("/api/badges/definitions?includeDisabled=true"),
   });
   const auditQuery = useQuery({
     queryKey: auditKey,
-    queryFn: () => customFetch<AuditEntry[]>("/badges/audit?limit=100"),
+    queryFn: () => customFetch<AuditEntry[]>("/api/badges/audit?limit=100"),
   });
 
   const [edit, setEdit] = useState<EditState>(EMPTY_EDIT);
@@ -213,12 +213,12 @@ export function BadgesAdminCard() {
       payload["ruleConfig"] = parsedConfig;
       if (state.isNew) {
         payload["key"] = state.key.trim();
-        return customFetch<BadgeDef>("/badges/definitions", {
+        return customFetch<BadgeDef>("/api/badges/definitions", {
           method: "POST",
           body: JSON.stringify(payload),
         });
       }
-      return customFetch<BadgeDef>(`/badges/definitions/${encodeURIComponent(state.key)}`, {
+      return customFetch<BadgeDef>(`/api/badges/definitions/${encodeURIComponent(state.key)}`, {
         method: "PATCH",
         body: JSON.stringify(payload),
       });
@@ -239,7 +239,7 @@ export function BadgesAdminCard() {
 
   const remove = useMutation({
     mutationFn: async (key: string) =>
-      customFetch<void>(`/badges/definitions/${encodeURIComponent(key)}`, { method: "DELETE" }),
+      customFetch<void>(`/api/badges/definitions/${encodeURIComponent(key)}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: definitionsKey });
       queryClient.invalidateQueries({ queryKey: auditKey });
@@ -259,7 +259,7 @@ export function BadgesAdminCard() {
 
   const usersQuery = useQuery({
     queryKey: ["badges-admin-users"],
-    queryFn: () => customFetch<UserRow[]>("/admin/users"),
+    queryFn: () => customFetch<UserRow[]>("/api/admin/users"),
   });
 
   const userBadgesKey = ["badges-admin-user-badges", selectedUserId];
@@ -267,13 +267,13 @@ export function BadgesAdminCard() {
 
   const userBadgesQuery = useQuery({
     queryKey: userBadgesKey,
-    queryFn: () => customFetch<EarnedBadge[]>(`/users/${selectedUserId}/badges`),
+    queryFn: () => customFetch<EarnedBadge[]>(`/api/users/${selectedUserId}/badges`),
     enabled: !!selectedUserId,
   });
 
   const userHistoryQuery = useQuery({
     queryKey: userHistoryKey,
-    queryFn: () => customFetch<AuditEntry[]>(`/users/${selectedUserId}/badges/history`),
+    queryFn: () => customFetch<AuditEntry[]>(`/api/users/${selectedUserId}/badges/history`),
     enabled: !!selectedUserId,
   });
 
@@ -287,7 +287,7 @@ export function BadgesAdminCard() {
     mutationFn: async () => {
       if (!selectedUserId || !awardKey) throw new Error("Pick a user and a badge");
       return customFetch<EarnedBadge>(
-        `/users/${selectedUserId}/badges/${encodeURIComponent(awardKey)}/award`,
+        `/api/users/${selectedUserId}/badges/${encodeURIComponent(awardKey)}/award`,
         { method: "POST", body: JSON.stringify({ reason: awardReason }) },
       );
     },
@@ -308,7 +308,7 @@ export function BadgesAdminCard() {
     mutationFn: async (badgeKey: string) => {
       const reason = window.prompt("Reason for revoking? (optional)") ?? "";
       return customFetch<void>(
-        `/users/${selectedUserId}/badges/${encodeURIComponent(badgeKey)}/revoke`,
+        `/api/users/${selectedUserId}/badges/${encodeURIComponent(badgeKey)}/revoke`,
         { method: "POST", body: JSON.stringify({ reason }) },
       );
     },
