@@ -2640,6 +2640,40 @@ export const ListSopRevisionsResponseItem = zod.object({
 export const ListSopRevisionsResponse = zod.array(ListSopRevisionsResponseItem);
 
 /**
+ * @summary Restore an earlier SOP revision (writes a new revision)
+ */
+export const RestoreSopRevisionParams = zod.object({
+  id: zod.coerce.string(),
+  revId: zod.coerce.string(),
+});
+
+export const RestoreSopRevisionResponse = zod.object({
+  id: zod.string(),
+  title: zod.string(),
+  description: zod.string(),
+  content: zod.string(),
+  category: zod.string(),
+  version: zod.string(),
+  ownerId: zod.string(),
+  ownerName: zod.string(),
+  createdAt: zod.string(),
+  lastUpdatedAt: zod.string(),
+  canManage: zod.boolean(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+});
+
+/**
  * @summary Asset inventory
  */
 export const ListAssetsResponseItem = zod.object({

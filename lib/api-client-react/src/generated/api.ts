@@ -6871,6 +6871,91 @@ export function useListSopRevisions<
 }
 
 /**
+ * @summary Restore an earlier SOP revision (writes a new revision)
+ */
+export const getRestoreSopRevisionUrl = (id: string, revId: string) => {
+  return `/api/sops/${id}/revisions/${revId}/restore`;
+};
+
+export const restoreSopRevision = async (
+  id: string,
+  revId: string,
+  options?: RequestInit,
+): Promise<Sop> => {
+  return customFetch<Sop>(getRestoreSopRevisionUrl(id, revId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRestoreSopRevisionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreSopRevision>>,
+    TError,
+    { id: string; revId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restoreSopRevision>>,
+  TError,
+  { id: string; revId: string },
+  TContext
+> => {
+  const mutationKey = ["restoreSopRevision"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restoreSopRevision>>,
+    { id: string; revId: string }
+  > = (props) => {
+    const { id, revId } = props ?? {};
+
+    return restoreSopRevision(id, revId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RestoreSopRevisionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restoreSopRevision>>
+>;
+
+export type RestoreSopRevisionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Restore an earlier SOP revision (writes a new revision)
+ */
+export const useRestoreSopRevision = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreSopRevision>>,
+    TError,
+    { id: string; revId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof restoreSopRevision>>,
+  TError,
+  { id: string; revId: string },
+  TContext
+> => {
+  return useMutation(getRestoreSopRevisionMutationOptions(options));
+};
+
+/**
  * @summary Asset inventory
  */
 export const getListAssetsUrl = () => {

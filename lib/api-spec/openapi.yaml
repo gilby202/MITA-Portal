@@ -1365,6 +1365,24 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/SopRevision"
+  /sops/{id}/revisions/{revId}/restore:
+    post:
+      operationId: restoreSopRevision
+      tags: [portal]
+      summary: Restore an earlier SOP revision (writes a new revision)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+        - name: revId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated SOP after restore
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Sop"
   /assets:
     get:
       operationId: listAssets

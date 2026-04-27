@@ -5,13 +5,14 @@ import {
   useUpdateSop,
   useGetSession,
   useListSopRevisions,
+  useRestoreSopRevision,
   deleteSop,
   getListSopsQueryKey,
   getListSopRevisionsQueryKey,
 } from "@workspace/api-client-react";
 import type { Sop, SopInput, SopRevision, UserRole } from "@workspace/api-client-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { History as HistoryIcon, ArrowLeft } from "lucide-react";
+import { History as HistoryIcon, ArrowLeft, RotateCcw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -377,9 +378,33 @@ function formatDateTime(iso: string) {
   });
 }
 
-function HistoryTab({ sopId }: { sopId: string }) {
+function HistoryTab({ sopId, canManage }: { sopId: string; canManage: boolean }) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useListSopRevisions(sopId);
+  const restore = useRestoreSopRevision();
   const [viewing, setViewing] = useState<SopRevision | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState<SopRevision | null>(null);
+
+  async function handleRestore(rev: SopRevision) {
+    setConfirmRestore(null);
+    try {
+      await restore.mutateAsync({ id: sopId, revId: rev.id });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: getListSopsQueryKey() }),
+        qc.invalidateQueries({ queryKey: getListSopRevisionsQueryKey(sopId) }),
+      ]);
+      setViewing(null);
+      toast({ title: `Restored v${rev.version}` });
+    } catch (err) {
+      const status = (err as { status?: number } | undefined)?.status;
+      const description =
+        status === 403 || status === 404
+          ? "You don't have permission to restore this version."
+          : err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Couldn't restore version", description, variant: "destructive" });
+    }
+  }
 
   if (isLoading) {
     return (
@@ -414,16 +439,52 @@ function HistoryTab({ sopId }: { sopId: string }) {
     );
   }
 
+  const restoreConfirmDialog = (
+    <AlertDialog open={!!confirmRestore} onOpenChange={(v) => !v && setConfirmRestore(null)}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Restore v{confirmRestore?.version}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            The current SOP fields will be replaced with this version's title, description, body, category, version label, and allowed roles. A new revision is added to history so nothing is lost.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={() => confirmRestore && handleRestore(confirmRestore)}
+          >
+            Restore
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+
   if (viewing) {
+    const revisions = data ?? [];
+    const isCurrentRevision = revisions[0]?.id === viewing.id;
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={() => setViewing(null)} className="-ml-2">
             <ArrowLeft className="h-4 w-4 mr-1" /> Back to history
           </Button>
-          <Badge variant="outline" className="text-[10px] font-normal text-gray-500">
-            v{viewing.version}
-          </Badge>
+          <div className="flex items-center gap-2">
+            {canManage && !isCurrentRevision && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmRestore(viewing)}
+                disabled={restore.isPending}
+              >
+                <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+                Restore this version
+              </Button>
+            )}
+            <Badge variant="outline" className="text-[10px] font-normal text-gray-500">
+              v{viewing.version}
+            </Badge>
+          </div>
         </div>
         <div className="text-xs text-gray-500">
           Edited by <span className="font-medium text-gray-700 dark:text-gray-300">{viewing.editedByName}</span>{" "}
@@ -452,52 +513,56 @@ function HistoryTab({ sopId }: { sopId: string }) {
             <MarkdownView text={viewing.content || "_No content._"} />
           </div>
         </div>
+        {restoreConfirmDialog}
       </div>
     );
   }
 
   return (
-    <ol className="space-y-3">
-      {revisions.map((rev, idx) => {
-        const isCurrent = idx === 0;
-        return (
-          <li key={rev.id}>
-            <button
-              type="button"
-              onClick={() => setViewing(rev)}
-              className="w-full text-left rounded-md border p-3 transition hover:border-gray-300 dark:hover:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-900/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <div className="flex items-start justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="text-[10px] font-normal text-gray-500">
-                    v{rev.version}
-                  </Badge>
-                  {isCurrent && (
-                    <Badge className="bg-blue-600 text-white hover:bg-blue-600 text-[10px]">Current</Badge>
-                  )}
-                </div>
-                <span className="text-xs text-gray-500 whitespace-nowrap">
-                  {formatDateTime(rev.editedAt)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 mb-1.5">
-                <UserAvatar name={rev.editedByName} size="xs" />
-                <span>{rev.editedByName}</span>
-              </div>
-              {rev.changedFields.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {rev.changedFields.map((f) => (
-                    <Badge key={f} variant="outline" className="text-[10px] font-normal">
-                      {CHANGED_FIELD_LABELS[f] ?? f}
+    <>
+      <ol className="space-y-3">
+        {revisions.map((rev, idx) => {
+          const isCurrent = idx === 0;
+          return (
+            <li key={rev.id}>
+              <button
+                type="button"
+                onClick={() => setViewing(rev)}
+                className="w-full text-left rounded-md border p-3 transition hover:border-gray-300 dark:hover:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-900/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <div className="flex items-start justify-between gap-2 mb-1.5">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="text-[10px] font-normal text-gray-500">
+                      v{rev.version}
                     </Badge>
-                  ))}
+                    {isCurrent && (
+                      <Badge className="bg-blue-600 text-white hover:bg-blue-600 text-[10px]">Current</Badge>
+                    )}
+                  </div>
+                  <span className="text-xs text-gray-500 whitespace-nowrap">
+                    {formatDateTime(rev.editedAt)}
+                  </span>
                 </div>
-              )}
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+                <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 mb-1.5">
+                  <UserAvatar name={rev.editedByName} size="xs" />
+                  <span>{rev.editedByName}</span>
+                </div>
+                {rev.changedFields.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {rev.changedFields.map((f) => (
+                      <Badge key={f} variant="outline" className="text-[10px] font-normal">
+                        {CHANGED_FIELD_LABELS[f] ?? f}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {restoreConfirmDialog}
+    </>
   );
 }
 
@@ -611,7 +676,7 @@ function SopReader({ sop, onClose, onEdit, onDelete }: SopReaderProps) {
             </TabsContent>
 
             <TabsContent value="history" className="mt-4">
-              <HistoryTab sopId={sop.id} />
+              <HistoryTab sopId={sop.id} canManage={sop.canManage} />
             </TabsContent>
           </Tabs>
         </div>

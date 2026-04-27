@@ -6020,6 +6020,64 @@ router.delete("/sops/:id", async (req: AuthedRequest, res) => {
   res.status(204).end();
 });
 
+router.post("/sops/:id/revisions/:revId/restore", async (req: AuthedRequest, res) => {
+  const params = api.RestoreSopRevisionParams.parse(req.params);
+  const user = req.portalUser!;
+  const existing = await fetchSopWithOwner(params.id);
+  if (!existing) { res.status(404).json({ message: "SOP not found" }); return; }
+  if (!canManageSop(user, existing)) {
+    res.status(canViewSop(user, existing) ? 403 : 404).json({ message: canViewSop(user, existing) ? "Forbidden" : "SOP not found" });
+    return;
+  }
+  const revResult = await pool.query(
+    "select * from sop_revisions where id = $1 and sop_id = $2",
+    [params.revId, params.id],
+  );
+  const rev = revResult.rows[0];
+  if (!rev) { res.status(404).json({ message: "Revision not found" }); return; }
+  // Reuse the same diff helper so a restore that produces no actual changes
+  // (e.g. restoring the current revision) is a no-op and doesn't pollute
+  // history with empty entries.
+  const restoredBody = {
+    title: rev.title as string,
+    description: rev.description as string,
+    content: (rev.content ?? "") as string,
+    category: rev.category as string,
+    version: rev.version as string,
+    allowedRoles: (rev.allowed_roles ?? []) as string[],
+  };
+  const changed = diffSopFields(existing, restoredBody);
+  if (changed.length > 0) {
+    await pool.query(
+      "update sops set title = $1, description = $2, content = $3, category = $4, version = $5, allowed_roles = $6, last_updated_at = now() where id = $7",
+      [restoredBody.title, restoredBody.description, restoredBody.content, restoredBody.category, restoredBody.version, JSON.stringify(restoredBody.allowedRoles), params.id],
+    );
+    await insertSopRevision({ sopId: params.id, body: restoredBody, changedFields: changed, editorId: user.id });
+    await audit(
+      user.id,
+      "sop_restore",
+      "sop",
+      params.id,
+      `${user.name} restored SOP ${restoredBody.title} to v${restoredBody.version}`,
+      { revisionId: params.revId, restoredVersion: restoredBody.version, changedFields: changed },
+    );
+    if (existing.owner_id && existing.owner_id !== user.id) {
+      await createNotification({
+        recipients: { userId: existing.owner_id },
+        category: "sop.updated",
+        title: `Your SOP was restored: ${restoredBody.title}`,
+        body: `${user.name} rolled back to v${restoredBody.version} (${changed.join(", ")}).`,
+        type: "sop",
+        entityType: "sop",
+        entityId: params.id,
+      });
+    }
+    void evaluateBadgesForUser(user.id, { triggers: ["sop_edits_total"] });
+  }
+  const row = await fetchSopWithOwner(params.id);
+  res.json(api.ListSopsResponseItem.parse(sopToDto(row, user)));
+});
+
 function assetRow(row: Record<string, unknown>): Record<string, unknown> {
   return {
     id: row.id,
