@@ -44,7 +44,7 @@ export function TimeClockSettingsCard() {
           </div>
           <Switch checked={s.activityChecksEnabled} onCheckedChange={(v) => setS({ ...s, activityChecksEnabled: v })} data-testid="switch-activity-checks" />
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <Label>Interval (minutes)</Label>
             <Input type="number" min={1} value={s.intervalMinutes} onChange={(e) => setS({ ...s, intervalMinutes: Number(e.target.value) })} data-testid="input-interval" />
@@ -71,7 +71,7 @@ export function TimeClockSettingsCard() {
             </div>
             <Switch checked={s.showActivityTimers} onCheckedChange={(v) => setS({ ...s, showActivityTimers: v })} data-testid="switch-show-timers" />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <Label>Idle threshold (minutes)</Label>
               <p className="text-xs text-muted-foreground mb-1">No interaction for this long = Idle badge.</p>

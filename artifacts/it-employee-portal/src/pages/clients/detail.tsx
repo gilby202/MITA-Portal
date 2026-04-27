@@ -145,7 +145,7 @@ function ContactDialog({
           <DialogTitle>{contact ? "Edit Contact" : "Add Contact"}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-2">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="col-span-2 space-y-1">
               <Label>Full Name *</Label>
               <Input value={form.name} onChange={(e) => handleChange("name", e.target.value)} placeholder="Jane Smith" />
@@ -325,7 +325,7 @@ export default function ClientDetail() {
                     className="text-2xl font-bold h-auto mb-1"
                     placeholder="Business name (optional)"
                   />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <Input
                       value={editForm.mainContactFirst ?? ""}
                       onChange={(e) => setEditForm((f) => ({ ...f, mainContactFirst: e.target.value }))}
@@ -444,7 +444,7 @@ export default function ClientDetail() {
               <CardContent className="space-y-3">
                 <InfoRow icon={<User className="h-4 w-4" />} label="Primary Contact">
                   {editMode ? (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <Input value={editForm.mainContactFirst ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, mainContactFirst: e.target.value }))} className="h-7 text-sm" placeholder="First" />
                       <Input value={editForm.mainContactLast ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, mainContactLast: e.target.value }))} className="h-7 text-sm" placeholder="Last" />
                     </div>

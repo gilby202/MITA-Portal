@@ -62,15 +62,15 @@ export function SchedulesCard() {
         {isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
         <div className="border rounded-md divide-y">
           {schedules?.map((s) => (
-            <div key={s.userId} className="flex items-center justify-between p-3" data-testid={`row-schedule-${s.userId}`}>
+            <div key={s.userId} className="flex items-center justify-between gap-2 p-3" data-testid={`row-schedule-${s.userId}`}>
               <div className="flex-1 min-w-0">
-                <div className="font-medium">{s.userName}</div>
-                <div className="text-xs text-muted-foreground">
+                <div className="font-medium truncate">{s.userName}</div>
+                <div className="text-xs text-muted-foreground break-words">
                   {DAYS.filter((_, i) => s.daysOfWeek.includes(i)).join(", ")} · {s.startTime}–{s.endTime} · {s.expectedDailyHours}h
                 </div>
               </div>
-              {!s.active && <Badge variant="outline">Inactive</Badge>}
-              <Button size="sm" variant="ghost" onClick={() => open(s)} data-testid={`button-edit-schedule-${s.userId}`}>
+              {!s.active && <Badge variant="outline" className="shrink-0">Inactive</Badge>}
+              <Button size="sm" variant="ghost" className="shrink-0" onClick={() => open(s)} data-testid={`button-edit-schedule-${s.userId}`}>
                 <Pencil className="h-3.5 w-3.5" />
               </Button>
             </div>

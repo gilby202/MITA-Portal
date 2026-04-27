@@ -278,7 +278,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             <Input value={form.title} onChange={e => set("title", e.target.value)} placeholder="What needs to be done?" required disabled={disabled} />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Assign To</Label>
               <Select value={form.assignType} onValueChange={v => set("assignType", v as AssignType)} disabled={disabled}>
@@ -321,7 +321,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
           </div>
 
           {!isEdit && (
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label>Client (optional)</Label>
                 <Select value={form.clientId || "none"} onValueChange={v => { set("clientId", v === "none" ? "" : v); set("ticketId", ""); }} disabled={disabled}>
@@ -354,7 +354,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1.5">
               <Label>Due *</Label>
               <Input type="datetime-local" value={form.dueDate} onChange={e => set("dueDate", e.target.value)} required disabled={disabled} />
@@ -604,7 +604,7 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
             <Input value={form.title} onChange={e => set("title", e.target.value)} placeholder="e.g. Weekly backup verification" required />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Cadence *</Label>
               <Select value={form.cadence} onValueChange={v => set("cadence", v as typeof CADENCE_OPTIONS[number])}>
@@ -639,7 +639,7 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Assign To *</Label>
               <Select value={form.assignmentType} onValueChange={v => { set("assignmentType", v as "employee" | "role" | "team"); set("assignee", v === "employee" ? "" : v === "role" ? "technician" : "service-desk"); }}>
@@ -675,7 +675,7 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Client (optional)</Label>
               <Select value={form.clientId || "none"} onValueChange={v => { set("clientId", v === "none" ? "" : v); set("ticketId", ""); }}>
@@ -707,7 +707,7 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Priority</Label>
               <Select value={form.priority} onValueChange={v => set("priority", v as TicketPriority)}>

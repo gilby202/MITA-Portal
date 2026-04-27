@@ -119,7 +119,7 @@ function AddClientDialog({
         <DialogHeader>
           <DialogTitle>Add New Client</DialogTitle>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-4 py-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
           <div className="col-span-2 space-y-1">
             <Label>Business Name <span className="text-xs text-muted-foreground font-normal">(optional)</span></Label>
             <Input value={form.businessName} onChange={(e) => handleChange("businessName", e.target.value)} placeholder="Acme Corp (leave blank for individuals)" />

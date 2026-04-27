@@ -336,7 +336,7 @@ function UserFormFields({ form, setField, showStatus, splitName }: { form: FormD
   return (
     <>
       {splitName ? (
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <Label>First Name</Label>
             <Input value={form.firstName} onChange={(e) => setField("firstName", e.target.value)} placeholder="Jane" />

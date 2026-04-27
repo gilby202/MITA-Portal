@@ -122,6 +122,37 @@ export function Layout({ children }: { children: React.ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [signOut, setLocation]);
 
+  // Auto-close the mobile drawer when the viewport reaches the desktop
+  // breakpoint, so the sidebarOpen state doesn't linger after a resize and
+  // accidentally lock the body scroll on desktop.
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mql = window.matchMedia("(min-width: 1024px)");
+    const handler = (e: MediaQueryListEvent | MediaQueryList) => {
+      if (e.matches) setSidebarOpen(false);
+    };
+    handler(mql);
+    mql.addEventListener("change", handler);
+    return () => mql.removeEventListener("change", handler);
+  }, []);
+
+  // Lock the page scroll while the mobile drawer is open so the page underneath
+  // doesn't scroll behind the sheet on phones. Only apply below the desktop
+  // breakpoint -- the auto-close effect above will close the drawer on lg+,
+  // but this guard prevents any race where sidebarOpen briefly stays true.
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    if (typeof window !== "undefined" && window.matchMedia &&
+        window.matchMedia("(min-width: 1024px)").matches) {
+      return;
+    }
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [sidebarOpen]);
+
   const handleSignOut = () => {
     logout(() => setLocation("/"));
   };
@@ -274,25 +305,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 flex items-center justify-between px-4 sm:px-6 lg:px-8 bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800">
-          <div className="flex items-center gap-4 lg:hidden">
-            <button 
-              className="text-gray-500 hover:text-gray-700"
+        <header className="h-16 flex items-center justify-between gap-2 px-3 sm:px-6 lg:px-8 bg-white dark:bg-gray-950 border-b border-gray-200 dark:border-gray-800">
+          <div className="flex items-center gap-2 sm:gap-4 lg:hidden min-w-0">
+            <button
+              className="text-gray-500 hover:text-gray-700 shrink-0 p-1 -ml-1"
               onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation menu"
             >
               <Menu size={24} />
             </button>
             {branding?.logoDataUrl && (
-              <img src={branding.logoDataUrl} alt="Logo" className="h-7 w-7 rounded object-contain" />
+              <img src={branding.logoDataUrl} alt="Logo" className="h-7 w-7 rounded object-contain shrink-0" />
             )}
-            <span className="font-bold text-lg text-primary">IT Portal</span>
+            <span className="font-bold text-base sm:text-lg text-primary truncate">IT Portal</span>
           </div>
 
-          <div className="flex-1 lg:flex-none flex items-center justify-end lg:justify-center">
+          <div className="flex-1 lg:flex-none flex items-center justify-end lg:justify-center min-w-0">
             <ActiveTicketBadge />
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             <TimeClockWidget />
             <NotificationsBell />
             <Button
@@ -302,18 +334,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
               aria-label={soundMuted ? "Unmute notification sounds" : "Mute notification sounds"}
               title={soundMuted ? "Unmute notification sounds" : "Mute notification sounds"}
               data-testid="button-toggle-notification-sound"
+              className="hidden sm:inline-flex"
             >
               {soundMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
             <ThemeToggle />
-            <Button variant="outline" size="sm" className="hidden sm:flex" onClick={() => setLocation("/search")}>
+            <Button variant="outline" size="sm" className="hidden md:flex" onClick={() => setLocation("/search")}>
               <Search className="mr-2 h-4 w-4" />
               Search...
               <kbd className="ml-2 pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
                 <span className="text-xs">⌘</span>K
               </kbd>
             </Button>
-            <Button variant="ghost" size="icon" className="sm:hidden" onClick={() => setLocation("/search")}>
+            <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setLocation("/search")} aria-label="Search">
               <Search className="h-5 w-5" />
             </Button>
           </div>
@@ -321,8 +354,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         <ScheduleBanner />
 
-        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-4 sm:p-6 lg:p-8">
-          {children}
+        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 sm:p-6 lg:p-8">
+          <div className="mx-auto w-full max-w-[1400px]">
+            {children}
+          </div>
         </main>
       </div>
       <ActivityCheckModal />

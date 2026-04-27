@@ -201,7 +201,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
             {addingClient ? (
               <div className="border rounded-lg p-3 space-y-2 bg-gray-50 dark:bg-gray-900">
                 <p className="text-xs font-medium text-gray-600 dark:text-gray-400">New Client</p>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input placeholder="Business Name (optional)" value={newClientName} onChange={e => setNewClientName(e.target.value)} className="col-span-2" />
                   <Input placeholder="First Name *" value={newClientContactFirst} onChange={e => setNewClientContactFirst(e.target.value)} />
                   <Input placeholder="Last Name *" value={newClientContactLast} onChange={e => setNewClientContactLast(e.target.value)} />
@@ -240,7 +240,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Source</Label>
               <Select value={form.source} onValueChange={v => set("source", v)}>
@@ -265,7 +265,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>Priority</Label>
               <Select value={form.priority} onValueChange={v => set("priority", v)}>
@@ -290,7 +290,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label>SLA Level {selectedClient?.slaLevelName && <span className="text-xs text-gray-500 font-normal">(from client: {selectedClient.slaLevelName})</span>}</Label>
               <Select value={form.slaLevelId || "none"} onValueChange={v => set("slaLevelId", v === "none" ? "" : v)}>
@@ -352,7 +352,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
                 {allowedRoles.length === 0 ? "Visible to all permitted users (default)." : "Only checked roles can view this ticket."}
               </p>
             </div>
-            <div className="grid grid-cols-3 gap-x-4 gap-y-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5">
               {[
                 { value: "technician", label: "Technician" },
                 { value: "dispatcher", label: "Dispatcher" },

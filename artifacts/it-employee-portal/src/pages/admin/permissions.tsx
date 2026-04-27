@@ -110,7 +110,7 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
         <p className="text-sm text-muted-foreground">
           Configure which actions each role can perform for each feature.
           <span className="ml-1 font-medium text-foreground">super_admin always has full access.</span>
@@ -120,6 +120,7 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
           onClick={handleSave}
           disabled={!hasDirty || updatePerms.isPending}
           variant={saved ? "outline" : "default"}
+          className="self-start sm:self-auto shrink-0"
         >
           <Save className="mr-1.5 h-4 w-4" />
           {saved ? "Saved!" : "Save Changes"}
