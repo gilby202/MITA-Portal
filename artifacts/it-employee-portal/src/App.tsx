@@ -156,7 +156,19 @@ function HomeRedirect() {
 // render the self-only Work tab and editing affordances).
 function MyProfileRedirect() {
   const { data: session, isLoading } = useGetSession();
-  if (isLoading) return null;
+  if (isLoading) {
+    return (
+      <div
+        className="flex items-center justify-center py-16 text-sm text-muted-foreground"
+        role="status"
+        aria-live="polite"
+        data-testid="status-profile-redirect-loading"
+      >
+        <span className="inline-block h-4 w-4 mr-2 rounded-full border-2 border-current border-t-transparent animate-spin" />
+        Loading your profile…
+      </div>
+    );
+  }
   if (!session?.user?.id) return <Redirect to="/sign-in" />;
   return <Redirect to={`/users/${session.user.id}`} />;
 }
