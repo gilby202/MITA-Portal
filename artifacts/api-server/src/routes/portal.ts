@@ -7581,6 +7581,102 @@ function rangesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: strin
   return toDateString(aStart) <= toDateString(bEnd) && toDateString(bStart) <= toDateString(aEnd);
 }
 
+// Namespace constant for the per-department PTO advisory lock. Combined with
+// `hashtext(department)` it gives us a stable, collision-resistant bigint key
+// that doesn't clash with any other advisory lock the app might take.
+const PTO_DEPT_LOCK_NAMESPACE = 8421;
+
+// Re-runs the "max teammates off per day" check inside a caller-managed
+// transaction. The caller MUST first acquire pg_advisory_xact_lock on the
+// department so two concurrent submissions/approvals can't slip past this
+// read-then-write pair simultaneously.
+//
+// `addSelf` is true for new submissions (the row isn't in the DB yet, so we
+// need to add 1 to the distinct user count) and false for approvals where the
+// Pending row is already present and counted by the query.
+// Structural shape of the bits of `pg.PoolClient` we need. We type the
+// query result via a generic so callers — and the pure logic below — get
+// real row types instead of `any`. We avoid importing from `@types/pg`
+// because this package doesn't directly depend on it; the `@workspace/db`
+// package owns that boundary.
+type PtoQueryResult<R> = { rows: R[]; rowCount?: number | null };
+type PtoTxClient = {
+  query<R = unknown>(text: string, values?: ReadonlyArray<unknown>): Promise<PtoQueryResult<R>>;
+};
+
+// Row shape returned by the overlap query. `start_date` / `end_date` arrive
+// as `Date` values from the `pg` driver because the columns are
+// `timestamp with time zone`.
+type OverlapRow = {
+  id: string;
+  user_id: string;
+  start_date: Date;
+  end_date: Date;
+};
+
+async function findPtoOverlapViolation(
+  txClient: PtoTxClient,
+  opts: {
+    department: string | null;
+    start: string;
+    end: string;
+    excludeUserId?: string | null;
+    excludeRequestId?: string | null;
+    addSelf: boolean;
+    maxOverlapPerDay: number;
+  },
+): Promise<{ worstDay: string } | null> {
+  const params: unknown[] = [opts.department, opts.start, opts.end];
+  let userClause = "";
+  if (opts.excludeUserId) {
+    params.push(opts.excludeUserId);
+    userClause = `and p.user_id <> $${params.length}`;
+  }
+  let idClause = "";
+  if (opts.excludeRequestId) {
+    params.push(opts.excludeRequestId);
+    idClause = `and p.id <> $${params.length}`;
+  }
+  const overlapResult = await txClient.query<OverlapRow>(
+    `select p.id, p.user_id, p.start_date, p.end_date from pto_requests p
+       join portal_users u on u.id = p.user_id
+      where u.department = $1
+        and p.status in ('Pending', 'Approved')
+        and p.start_date <= $3::date
+        and p.end_date >= $2::date
+        ${userClause}
+        ${idClause}`,
+    params,
+  );
+  if (overlapResult.rows.length === 0 && !opts.addSelf) return null;
+  let worstDay = "";
+  let worstCount = 0;
+  for (
+    let cursor = new Date(`${opts.start}T00:00:00Z`);
+    cursor.getTime() <= new Date(`${opts.end}T00:00:00Z`).getTime();
+    cursor = new Date(cursor.getTime() + 86400000)
+  ) {
+    const day = cursor.toISOString().slice(0, 10);
+    const distinctUsers = new Set<string>();
+    for (const r of overlapResult.rows) {
+      if (toDateString(iso(r.start_date) ?? "") <= day && toDateString(iso(r.end_date) ?? "") >= day) {
+        distinctUsers.add(r.user_id);
+      }
+    }
+    const count = distinctUsers.size + (opts.addSelf ? 1 : 0);
+    if (count > worstCount) {
+      worstCount = count;
+      worstDay = day;
+    }
+  }
+  if (worstCount > opts.maxOverlapPerDay) return { worstDay };
+  return null;
+}
+
+function overlapErrorMessage(department: string | null, max: number, worstDay: string): string {
+  return `Would exceed max ${max} ${department ?? "department"} teammate${max === 1 ? "" : "s"} off on ${worstDay}`;
+}
+
 router.get("/pto/policy", async (_req: AuthedRequest, res) => {
   res.json(api.GetPtoPolicyResponse.parse(await loadPtoPolicy()));
 });
@@ -7668,45 +7764,6 @@ router.post("/pto-requests", async (req: AuthedRequest, res) => {
     }
   }
 
-  // 4. Team coverage overlap (same department, Pending or Approved)
-  const overlapResult = await pool.query(
-    `select p.user_id, p.start_date, p.end_date from pto_requests p
-       join portal_users u on u.id = p.user_id
-      where u.department = $1
-        and p.user_id <> $2
-        and p.status in ('Pending', 'Approved')
-        and p.start_date <= $4::date
-        and p.end_date >= $3::date`,
-    [me.department, me.id, start, end],
-  );
-  if (overlapResult.rows.length > 0) {
-    // Walk every requested day, count distinct concurrent teammates off, find the worst day.
-    let worstDay = "";
-    let worstCount = 0;
-    for (let cursor = new Date(`${start}T00:00:00Z`); cursor.getTime() <= new Date(`${end}T00:00:00Z`).getTime(); cursor = new Date(cursor.getTime() + 86400000)) {
-      const day = cursor.toISOString().slice(0, 10);
-      const distinctUsers = new Set<string>();
-      for (const r of overlapResult.rows) {
-        if (toDateString(iso(r.start_date) ?? "") <= day && toDateString(iso(r.end_date) ?? "") >= day) {
-          distinctUsers.add(r.user_id);
-        }
-      }
-      const count = distinctUsers.size;
-      if (count + 1 > worstCount) {
-        worstCount = count + 1;
-        worstDay = day;
-      }
-    }
-    if (worstCount > policy.maxOverlapPerDay) {
-      res.status(400).json({
-        message: `Would exceed max ${policy.maxOverlapPerDay} ${me.department} teammate${policy.maxOverlapPerDay === 1 ? "" : "s"} off on ${worstDay}`,
-        field: "startDate",
-        code: "overlap",
-      });
-      return;
-    }
-  }
-
   // 5. PTO balance (only enforced for type === 'PTO')
   if (body.type === "PTO") {
     const userResult = await pool.query("select pto_balance_hours from portal_users where id = $1", [me.id]);
@@ -7722,8 +7779,57 @@ router.post("/pto-requests", async (req: AuthedRequest, res) => {
     }
   }
 
+  // 4. Team coverage overlap (same department, Pending or Approved) + insert
+  //
+  // The check + insert run inside a single transaction guarded by a
+  // per-department advisory lock. Two concurrent submissions in the same
+  // department serialize on this lock, so they cannot both pass the
+  // "max teammates off per day" check before either row is recorded.
   const ptoId = id("pto");
-  await pool.query("insert into pto_requests (id,user_id,type,start_date,end_date,status,notes) values ($1,$2,$3,$4,$5,'Pending',$6)", [ptoId, me.id, body.type, body.startDate, body.endDate, body.notes ?? ""]);
+  const overlapClient = await pool.connect();
+  let overlapViolation: { worstDay: string } | null = null;
+  let inserted = false;
+  try {
+    await overlapClient.query("begin");
+    await overlapClient.query(
+      "select pg_advisory_xact_lock($1::int, hashtext($2)::int)",
+      [PTO_DEPT_LOCK_NAMESPACE, me.department ?? ""],
+    );
+    overlapViolation = await findPtoOverlapViolation(overlapClient, {
+      department: me.department,
+      start,
+      end,
+      excludeUserId: me.id,
+      addSelf: true,
+      maxOverlapPerDay: policy.maxOverlapPerDay,
+    });
+    if (!overlapViolation) {
+      await overlapClient.query(
+        "insert into pto_requests (id,user_id,type,start_date,end_date,status,notes) values ($1,$2,$3,$4,$5,'Pending',$6)",
+        [ptoId, me.id, body.type, body.startDate, body.endDate, body.notes ?? ""],
+      );
+      inserted = true;
+    }
+    await overlapClient.query("commit");
+  } catch (err) {
+    await overlapClient.query("rollback");
+    throw err;
+  } finally {
+    overlapClient.release();
+  }
+  if (overlapViolation) {
+    res.status(400).json({
+      message: overlapErrorMessage(me.department, policy.maxOverlapPerDay, overlapViolation.worstDay),
+      field: "startDate",
+      code: "overlap",
+    });
+    return;
+  }
+  if (!inserted) {
+    // Defensive: every code path above either inserts or sets a violation.
+    res.status(500).json({ message: "Failed to record PTO request" });
+    return;
+  }
   await audit(me.id, "pto_request", "pto", ptoId, `${me.name} requested ${body.type} ${start}–${end}`);
   res.status(201).json(api.ListPtoRequestsResponseItem.parse({ id: ptoId, userId: me.id, userName: me.name, type: body.type, startDate: body.startDate, endDate: body.endDate, status: "Pending", notes: body.notes ?? "", approverName: null }));
 });
@@ -7731,11 +7837,95 @@ router.post("/pto-requests", async (req: AuthedRequest, res) => {
 router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: AuthedRequest, res) => {
   const params = api.UpdatePtoRequestParams.parse(req.params);
   const body = api.UpdatePtoRequestBody.parse(req.body);
-  const result = await pool.query("update pto_requests set status = $1, notes = concat(notes, $2), approver_id = $3, updated_at = now() where id = $4 returning *", [body.status, body.notes ? ` ${body.notes}` : "", req.portalUser!.id, params.id]);
-  if (!result.rows[0]) { res.status(404).json({ message: "PTO request not found" }); return; }
+
+  // For approvals we need to re-validate the per-day overlap rule under the
+  // same per-department advisory lock used by POST. Otherwise an admin could
+  // approve a Pending request that — combined with everything else already
+  // on the books — pushes a day over the limit (e.g. policy was lowered, or
+  // the request was created before the locking fix landed).
+  type ExistingPtoRow = {
+    id: string;
+    user_id: string;
+    start_date: Date;
+    end_date: Date;
+    department: string | null;
+  };
+  type PtoRow = {
+    id: string;
+    user_id: string;
+    type: "PTO" | "Sick" | "Unpaid" | "Other";
+    start_date: Date;
+    end_date: Date;
+    status: "Pending" | "Approved" | "Denied";
+    notes: string;
+  };
+  const policy = await loadPtoPolicy();
+  const updateClient = await pool.connect();
+  let updateRow: PtoRow | null = null;
+  let notFound = false;
+  let overlapViolation: { worstDay: string; department: string | null } | null = null;
+  try {
+    await updateClient.query("begin");
+    const existing = await updateClient.query<ExistingPtoRow>(
+      `select p.id, p.user_id, p.start_date, p.end_date, u.department as department
+         from pto_requests p
+         join portal_users u on u.id = p.user_id
+        where p.id = $1
+        for update of p`,
+      [params.id],
+    );
+    if (!existing.rows[0]) {
+      notFound = true;
+    } else {
+      const existingRow = existing.rows[0];
+      if (body.status === "Approved") {
+        const department: string | null = existingRow.department ?? null;
+        const startStr = toDateString(iso(existingRow.start_date) ?? "");
+        const endStr = toDateString(iso(existingRow.end_date) ?? "");
+        await updateClient.query(
+          "select pg_advisory_xact_lock($1::int, hashtext($2)::int)",
+          [PTO_DEPT_LOCK_NAMESPACE, department ?? ""],
+        );
+        const violation = await findPtoOverlapViolation(updateClient, {
+          department,
+          start: startStr,
+          end: endStr,
+          excludeRequestId: existingRow.id,
+          addSelf: true,
+          maxOverlapPerDay: policy.maxOverlapPerDay,
+        });
+        if (violation) {
+          overlapViolation = { worstDay: violation.worstDay, department };
+        }
+      }
+      if (!overlapViolation) {
+        const updated = await updateClient.query<PtoRow>(
+          "update pto_requests set status = $1, notes = concat(notes, $2), approver_id = $3, updated_at = now() where id = $4 returning *",
+          [body.status, body.notes ? ` ${body.notes}` : "", req.portalUser!.id, params.id],
+        );
+        updateRow = updated.rows[0] ?? null;
+      }
+    }
+    await updateClient.query("commit");
+  } catch (err) {
+    await updateClient.query("rollback");
+    throw err;
+  } finally {
+    updateClient.release();
+  }
+  if (notFound) { res.status(404).json({ message: "PTO request not found" }); return; }
+  if (overlapViolation) {
+    res.status(400).json({
+      message: overlapErrorMessage(overlapViolation.department, policy.maxOverlapPerDay, overlapViolation.worstDay),
+      field: "status",
+      code: "overlap",
+    });
+    return;
+  }
+  if (!updateRow) { res.status(404).json({ message: "PTO request not found" }); return; }
   await audit(req.portalUser!.id, "pto_update", "pto", params.id, `${req.portalUser!.name} ${body.status.toLowerCase()} PTO request ${params.id}`);
-  const user = await pool.query("select name from portal_users where id = $1", [result.rows[0].user_id]);
-  res.json(api.UpdatePtoRequestResponse.parse({ id: result.rows[0].id, userId: result.rows[0].user_id, userName: user.rows[0]?.name ?? "Employee", type: result.rows[0].type, startDate: iso(result.rows[0].start_date) ?? today(), endDate: iso(result.rows[0].end_date) ?? today(), status: result.rows[0].status, notes: result.rows[0].notes, approverName: req.portalUser!.name }));
+  const user = await pool.query("select name from portal_users where id = $1", [updateRow.user_id]);
+  res.json(api.UpdatePtoRequestResponse.parse({ id: updateRow.id, userId: updateRow.user_id, userName: user.rows[0]?.name ?? "Employee", type: updateRow.type, startDate: iso(updateRow.start_date) ?? today(), endDate: iso(updateRow.end_date) ?? today(), status: updateRow.status, notes: updateRow.notes, approverName: req.portalUser!.name }));
 });
 
 router.get("/checklists/today", async (req: AuthedRequest, res) => {
