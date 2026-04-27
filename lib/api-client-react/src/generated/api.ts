@@ -118,6 +118,7 @@ import type {
   RecurringRuleUpdateInput,
   ReportAudit,
   ReportClients,
+  ReportFilters,
   ReportPto,
   ReportTasks,
   ReportTickets,
@@ -4259,7 +4260,7 @@ export function useGetUserPreview<
 }
 
 /**
- * @summary Generate a simple PDF report for a user
+ * @summary Generate a PDF report for a user (permission-gated, audit-logged)
  */
 export const getExportUserReportUrl = (userId: string) => {
   return `/api/users/${userId}/report`;
@@ -4267,11 +4268,14 @@ export const getExportUserReportUrl = (userId: string) => {
 
 export const exportUserReport = async (
   userId: string,
+  reportFilters?: ReportFilters,
   options?: RequestInit,
 ): Promise<Blob> => {
   return customFetch<Blob>(getExportUserReportUrl(userId), {
     ...options,
     method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(reportFilters),
   });
 };
 
@@ -4282,14 +4286,14 @@ export const getExportUserReportMutationOptions = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof exportUserReport>>,
     TError,
-    { userId: string },
+    { userId: string; data: BodyType<ReportFilters> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof exportUserReport>>,
   TError,
-  { userId: string },
+  { userId: string; data: BodyType<ReportFilters> },
   TContext
 > => {
   const mutationKey = ["exportUserReport"];
@@ -4303,11 +4307,11 @@ export const getExportUserReportMutationOptions = <
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof exportUserReport>>,
-    { userId: string }
+    { userId: string; data: BodyType<ReportFilters> }
   > = (props) => {
-    const { userId } = props ?? {};
+    const { userId, data } = props ?? {};
 
-    return exportUserReport(userId, requestOptions);
+    return exportUserReport(userId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4316,11 +4320,11 @@ export const getExportUserReportMutationOptions = <
 export type ExportUserReportMutationResult = NonNullable<
   Awaited<ReturnType<typeof exportUserReport>>
 >;
-
+export type ExportUserReportMutationBody = BodyType<ReportFilters>;
 export type ExportUserReportMutationError = ErrorType<void>;
 
 /**
- * @summary Generate a simple PDF report for a user
+ * @summary Generate a PDF report for a user (permission-gated, audit-logged)
  */
 export const useExportUserReport = <
   TError = ErrorType<void>,
@@ -4329,14 +4333,14 @@ export const useExportUserReport = <
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof exportUserReport>>,
     TError,
-    { userId: string },
+    { userId: string; data: BodyType<ReportFilters> },
     TContext
   >;
   request?: SecondParameter<typeof customFetch>;
 }): UseMutationResult<
   Awaited<ReturnType<typeof exportUserReport>>,
   TError,
-  { userId: string },
+  { userId: string; data: BodyType<ReportFilters> },
   TContext
 > => {
   return useMutation(getExportUserReportMutationOptions(options));

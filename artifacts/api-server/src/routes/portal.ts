@@ -36,7 +36,7 @@ import {
   type WebPushPayload,
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
-import { renderSimpleUserReport } from "../lib/pdfReport";
+import { renderUserReport, type ReportType } from "../lib/pdfReport";
 import {
   defaultLinkFor,
   notificationFromRow,
@@ -3950,20 +3950,207 @@ router.get("/profile/audit/global", async (req: AuthedRequest, res) => {
 });
 
 router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
+  if (!req.portalUser) { res.status(401).json({ message: "Unauthorized" }); return; }
+  const viewer = req.portalUser;
   const userId = String(req.params.userId);
+
   const user = await loadProfileUser(userId);
   if (!user) { res.status(404).json({ message: "User not found" }); return; }
 
-  const bytes = await renderSimpleUserReport({
+  // ── permission check ───────────────────────────────────────────────────────
+  const isSelf = viewer.id === userId;
+  const isAdminish =
+    viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+
+  let canExport = isAdminish;
+  if (!canExport && isSelf) {
+    const perms = await pool.query<{ can_export_report: boolean }>(
+      "SELECT can_export_report FROM role_profile_permissions WHERE role = $1",
+      [viewer.role],
+    );
+    canExport = perms.rows[0]?.can_export_report === true;
+  }
+  if (!canExport) {
+    res.status(403).json({ message: "You do not have permission to export reports" });
+    return;
+  }
+
+  // ── parse body ─────────────────────────────────────────────────────────────
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const VALID_TYPES = ["summary", "time_attendance", "tickets", "tasks", "assets", "badges", "full"];
+  const reportType = String(body.reportType ?? "summary") as ReportType;
+  if (!VALID_TYPES.includes(reportType)) {
+    res.status(400).json({ message: "Invalid reportType" });
+    return;
+  }
+
+  const dateTo = body.dateTo ? new Date(String(body.dateTo)) : new Date();
+  const dateFrom = body.dateFrom
+    ? new Date(String(body.dateFrom))
+    : new Date(dateTo.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const isFull = reportType === "full";
+  const wantTime = isFull ? body.includeTime !== false : reportType === "time_attendance";
+  const wantTickets = isFull ? body.includeTickets !== false : reportType === "tickets";
+  const wantTasks = isFull ? body.includeTasks !== false : reportType === "tasks";
+  const wantAssets = isFull ? body.includeAssets !== false : reportType === "assets";
+  const wantBadges = isFull ? body.includeBadges !== false : reportType === "badges";
+  const wantManagerNotes = isAdminish && body.includeManagerNotes !== false;
+
+  // ── logo ───────────────────────────────────────────────────────────────────
+  const logoRow = await pool.query<{ value: string | null }>(
+    "SELECT value FROM app_settings WHERE key = 'logo_data_url'",
+  );
+  const logoDataUrl = logoRow.rows[0]?.value ?? null;
+
+  // ── data assembly (parallel) ───────────────────────────────────────────────
+  const [statsRow, timeRows, ticketRows, taskRows, assetRows, badgeRows, notesRow] =
+    await Promise.all([
+      // stats always fetched (used in summary + full)
+      pool.query<{
+        ticketsClosed: string;
+        activeTickets: string;
+        totalTimeWorked: string;
+        totalAssignedAssets: string;
+        avgResolutionTime: string | null;
+      }>(
+        `SELECT
+          (SELECT COUNT(*)::text FROM tickets WHERE assigned_to_id = $1 AND status IN ('Closed','Resolved'))            AS "ticketsClosed",
+          (SELECT COUNT(*)::text FROM tickets WHERE assigned_to_id = $1 AND status NOT IN ('Closed','Resolved','Cancelled')) AS "activeTickets",
+          (SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(clock_out_at, NOW()) - clock_in_at))/60), 0)::int::text
+           FROM time_entries WHERE user_id = $1)                                                                         AS "totalTimeWorked",
+          (SELECT COUNT(*)::text FROM assets WHERE assigned_user_id = $1 AND status = 'Active')                          AS "totalAssignedAssets",
+          (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at))/3600)::numeric, 1)::text
+           FROM tickets WHERE assigned_to_id = $1 AND resolved_at IS NOT NULL)                                           AS "avgResolutionTime"`,
+        [userId],
+      ),
+
+      wantTime
+        ? pool.query<{ clockInAt: Date; clockOutAt: Date | null; entryType: string; note: string }>(
+            `SELECT clock_in_at AS "clockInAt", clock_out_at AS "clockOutAt",
+                    entry_type AS "entryType", note
+             FROM time_entries
+             WHERE user_id = $1 AND clock_in_at >= $2 AND clock_in_at <= $3
+             ORDER BY clock_in_at DESC LIMIT 500`,
+            [userId, dateFrom, dateTo],
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+
+      wantTickets
+        ? pool.query<{
+            ticketNumber: number;
+            title: string;
+            clientName: string | null;
+            status: string;
+            priority: string;
+            createdAt: Date;
+            resolvedAt: Date | null;
+          }>(
+            `SELECT t.ticket_number AS "ticketNumber", t.title, c.business_name AS "clientName",
+                    t.status, t.priority, t.created_at AS "createdAt", t.resolved_at AS "resolvedAt"
+             FROM tickets t
+             LEFT JOIN clients c ON c.id = t.client_id
+             WHERE t.assigned_to_id = $1 AND t.created_at >= $2 AND t.created_at <= $3
+             ORDER BY t.created_at DESC LIMIT 500`,
+            [userId, dateFrom, dateTo],
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+
+      wantTasks
+        ? pool.query<{ title: string; status: string; priority: string; dueDate: Date | null }>(
+            `SELECT title, status, priority, due_date AS "dueDate"
+             FROM tasks
+             WHERE assigned_to_id = $1 AND created_at >= $2 AND created_at <= $3
+             ORDER BY due_date ASC NULLS LAST LIMIT 500`,
+            [userId, dateFrom, dateTo],
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+
+      wantAssets
+        ? pool.query<{
+            assetTag: string;
+            category: string;
+            serialNumber: string;
+            location: string;
+            status: string;
+          }>(
+            `SELECT asset_tag AS "assetTag", category, serial_number AS "serialNumber",
+                    location, status
+             FROM assets
+             WHERE assigned_user_id = $1 AND status = 'Active'
+             ORDER BY asset_tag`,
+            [userId],
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+
+      wantBadges
+        ? pool.query<{ name: string; description: string | null; earnedAt: Date; reason: string | null }>(
+            `SELECT COALESCE(bd.name, ub.badge_key) AS name, bd.description,
+                    ub.earned_at AS "earnedAt", ub.reason
+             FROM user_badges ub
+             LEFT JOIN badge_definitions bd ON bd.key = ub.badge_key
+             WHERE ub.user_id = $1 AND ub.hidden = false
+             ORDER BY ub.earned_at DESC`,
+            [userId],
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+
+      wantManagerNotes
+        ? pool.query<{ adminNotes: string | null }>(
+            `SELECT admin_notes AS "adminNotes"
+             FROM user_profile_overrides WHERE user_id = $1 LIMIT 1`,
+            [userId],
+          )
+        : Promise.resolve({ rows: [] as any[] }),
+    ]);
+
+  // ── render PDF ─────────────────────────────────────────────────────────────
+  const bytes = await renderUserReport({
     name: user.name,
     role: user.role,
+    reportType,
     generatedAt: new Date(),
+    generatedBy: viewer.name,
+    logoDataUrl,
+    jobTitle: user.job_title ?? undefined,
+    department: user.department ?? undefined,
+    bio: user.bio ?? undefined,
+    skills: Array.isArray(user.skills) ? user.skills : [],
+    email: user.email ?? undefined,
+    phone: user.contact_phone ?? undefined,
+    dateFrom,
+    dateTo,
+    stats: statsRow.rows[0] ?? null,
+    timeEntries: timeRows.rows,
+    tickets: ticketRows.rows,
+    tasks: taskRows.rows,
+    assets: assetRows.rows,
+    badges: badgeRows.rows,
+    managerNotes: notesRow.rows[0]?.adminNotes ?? null,
   });
 
+  // ── audit log ──────────────────────────────────────────────────────────────
+  await pool.query(
+    `INSERT INTO profile_audit_log (id, actor_id, actor_role, target_user_id, scope, field, summary)
+     VALUES ($1, $2, $3, $4, 'report_export', $5, $6)`,
+    [
+      id("pal"),
+      viewer.id,
+      viewer.role,
+      userId,
+      reportType,
+      `${viewer.name} exported a ${reportType} PDF report for ${user.name}`,
+    ],
+  );
+
+  // ── stream response ────────────────────────────────────────────────────────
   const safeName = user.name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) || "user";
   const stamp = new Date().toISOString().slice(0, 10);
   res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="profile_${safeName}_${stamp}.pdf"`);
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="report_${reportType}_${safeName}_${stamp}.pdf"`,
+  );
   res.setHeader("Content-Length", String(bytes.byteLength));
   res.setHeader("Cache-Control", "private, no-store");
   res.end(Buffer.from(bytes));

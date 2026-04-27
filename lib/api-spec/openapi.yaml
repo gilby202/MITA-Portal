@@ -805,12 +805,18 @@ paths:
     post:
       operationId: exportUserReport
       tags: [portal]
-      summary: Generate a simple PDF report for a user
+      summary: Generate a PDF report for a user (permission-gated, audit-logged)
       parameters:
         - name: userId
           in: path
           required: true
           schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportFilters"
       responses:
         "200":
           description: PDF report
@@ -819,6 +825,8 @@ paths:
               schema:
                 type: string
                 format: binary
+        "403":
+          description: Forbidden
         "404":
           description: User not found
   /users/{userId}/profile/audit:
@@ -4919,3 +4927,37 @@ components:
         subtitle: { type: string }
         url: { type: string }
       required: [id, type, title, subtitle, url]
+    ReportType:
+      type: string
+      enum:
+        - summary
+        - time_attendance
+        - tickets
+        - tasks
+        - assets
+        - badges
+        - full
+    ReportFilters:
+      type: object
+      properties:
+        reportType:
+          $ref: "#/components/schemas/ReportType"
+        dateFrom:
+          type: string
+          description: ISO date string (YYYY-MM-DD) — start of date range
+        dateTo:
+          type: string
+          description: ISO date string (YYYY-MM-DD) — end of date range
+        includeTickets:
+          type: boolean
+        includeTime:
+          type: boolean
+        includeTasks:
+          type: boolean
+        includeAssets:
+          type: boolean
+        includeBadges:
+          type: boolean
+        includeManagerNotes:
+          type: boolean
+          description: Admin-only — include private manager notes in the export

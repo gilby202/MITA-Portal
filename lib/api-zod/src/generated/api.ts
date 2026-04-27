@@ -1584,10 +1584,41 @@ export const GetUserPreviewResponse = zod.object({
 });
 
 /**
- * @summary Generate a simple PDF report for a user
+ * @summary Generate a PDF report for a user (permission-gated, audit-logged)
  */
 export const ExportUserReportParams = zod.object({
   userId: zod.coerce.string(),
+});
+
+export const ExportUserReportBody = zod.object({
+  reportType: zod
+    .enum([
+      "summary",
+      "time_attendance",
+      "tickets",
+      "tasks",
+      "assets",
+      "badges",
+      "full",
+    ])
+    .optional(),
+  dateFrom: zod
+    .string()
+    .optional()
+    .describe("ISO date string (YYYY-MM-DD) — start of date range"),
+  dateTo: zod
+    .string()
+    .optional()
+    .describe("ISO date string (YYYY-MM-DD) — end of date range"),
+  includeTickets: zod.boolean().optional(),
+  includeTime: zod.boolean().optional(),
+  includeTasks: zod.boolean().optional(),
+  includeAssets: zod.boolean().optional(),
+  includeBadges: zod.boolean().optional(),
+  includeManagerNotes: zod
+    .boolean()
+    .optional()
+    .describe("Admin-only — include private manager notes in the export"),
 });
 
 /**

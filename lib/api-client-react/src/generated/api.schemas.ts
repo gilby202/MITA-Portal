@@ -1970,6 +1970,33 @@ export interface SearchResult {
   url: string;
 }
 
+export type ReportType = (typeof ReportType)[keyof typeof ReportType];
+
+export const ReportType = {
+  summary: "summary",
+  time_attendance: "time_attendance",
+  tickets: "tickets",
+  tasks: "tasks",
+  assets: "assets",
+  badges: "badges",
+  full: "full",
+} as const;
+
+export interface ReportFilters {
+  reportType?: ReportType;
+  /** ISO date string (YYYY-MM-DD) — start of date range */
+  dateFrom?: string;
+  /** ISO date string (YYYY-MM-DD) — end of date range */
+  dateTo?: string;
+  includeTickets?: boolean;
+  includeTime?: boolean;
+  includeTasks?: boolean;
+  includeAssets?: boolean;
+  includeBadges?: boolean;
+  /** Admin-only — include private manager notes in the export */
+  includeManagerNotes?: boolean;
+}
+
 export type RoleQueryParameter = UserRole;
 
 export type GetDashboardParams = {

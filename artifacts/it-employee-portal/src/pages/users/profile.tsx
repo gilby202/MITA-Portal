@@ -14,7 +14,6 @@ import {
   useEditTimeEntry,
   useDeleteTimeEntry,
   useListTickets,
-  useExportUserReport,
   getGetMyTimesheetQueryKey,
   getGetTimeClockStatusQueryKey,
   type PublicProfile,
@@ -92,6 +91,310 @@ import {
   CartesianGrid,
   Tooltip as RechartsTooltip,
 } from "recharts";
+
+// ─── ExportReportDialog ──────────────────────────────────────────────────────
+
+type ReportType =
+  | "summary"
+  | "time_attendance"
+  | "tickets"
+  | "tasks"
+  | "assets"
+  | "badges"
+  | "full";
+
+const REPORT_TYPE_OPTIONS: {
+  value: ReportType;
+  label: string;
+  description: string;
+  needsDateRange: boolean;
+}[] = [
+  {
+    value: "summary",
+    label: "Profile Summary",
+    description: "Name, role, bio, skills, contact info, and performance stats.",
+    needsDateRange: false,
+  },
+  {
+    value: "time_attendance",
+    label: "Time & Attendance",
+    description: "Clock-in/out records for the selected date range.",
+    needsDateRange: true,
+  },
+  {
+    value: "tickets",
+    label: "Ticket History",
+    description: "Support tickets assigned during the selected date range.",
+    needsDateRange: true,
+  },
+  {
+    value: "tasks",
+    label: "Task History",
+    description: "Tasks assigned during the selected date range.",
+    needsDateRange: true,
+  },
+  {
+    value: "assets",
+    label: "Assigned Assets",
+    description: "Currently assigned hardware and equipment.",
+    needsDateRange: false,
+  },
+  {
+    value: "badges",
+    label: "Badge Collection",
+    description: "All earned badges and achievements.",
+    needsDateRange: false,
+  },
+  {
+    value: "full",
+    label: "Full Report",
+    description: "All sections combined — profile, time, tickets, tasks, assets, and badges.",
+    needsDateRange: true,
+  },
+];
+
+function defaultDateFrom() {
+  return new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+function defaultDateTo() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function ExportReportDialog({
+  userId,
+  targetName,
+  isAdminViewer,
+}: {
+  userId: string;
+  targetName: string;
+  isAdminViewer: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reportType, setReportType] = useState<ReportType>("summary");
+  const [dateFrom, setDateFrom] = useState(defaultDateFrom);
+  const [dateTo, setDateTo] = useState(defaultDateTo);
+  const [includeTickets, setIncludeTickets] = useState(true);
+  const [includeTime, setIncludeTime] = useState(true);
+  const [includeTasks, setIncludeTasks] = useState(true);
+  const [includeAssets, setIncludeAssets] = useState(true);
+  const [includeBadges, setIncludeBadges] = useState(true);
+  const [includeManagerNotes, setIncludeManagerNotes] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const { toast } = useToast();
+
+  const selectedOpt = REPORT_TYPE_OPTIONS.find((o) => o.value === reportType)!;
+  const needsDateRange = selectedOpt?.needsDateRange ?? false;
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const body: Record<string, unknown> = { reportType };
+      if (needsDateRange) {
+        body.dateFrom = dateFrom;
+        body.dateTo = dateTo;
+      }
+      if (reportType === "full") {
+        body.includeTickets = includeTickets;
+        body.includeTime = includeTime;
+        body.includeTasks = includeTasks;
+        body.includeAssets = includeAssets;
+        body.includeBadges = includeBadges;
+        if (isAdminViewer) body.includeManagerNotes = includeManagerNotes;
+      }
+
+      const resp = await fetch(`/api/users/${userId}/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ message: "Unknown error" }));
+        throw new Error((err as { message?: string }).message ?? `HTTP ${resp.status}`);
+      }
+
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      const safeName = targetName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 40) || "user";
+      link.download = `report_${reportType}_${safeName}_${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setOpen(false);
+      toast({ title: "Report downloaded successfully" });
+    } catch (err) {
+      toast({
+        title: "Export failed",
+        description: err instanceof Error ? err.message : "Could not generate report",
+        variant: "destructive",
+      });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => setOpen(true)}
+        data-testid="button-export-pdf"
+      >
+        <Download className="h-3.5 w-3.5 mr-1.5" />
+        Export PDF
+      </Button>
+
+      <Dialog open={open} onOpenChange={(v) => !downloading && setOpen(v)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Export PDF Report</DialogTitle>
+            <DialogDescription>
+              Generate a PDF report for <strong>{targetName}</strong>. The file will download
+              automatically.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-1">
+            <div className="space-y-1.5">
+              <Label>Report type</Label>
+              <Select
+                value={reportType}
+                onValueChange={(v) => setReportType(v as ReportType)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REPORT_TYPE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {selectedOpt && (
+                <p className="text-xs text-muted-foreground">{selectedOpt.description}</p>
+              )}
+            </div>
+
+            {needsDateRange && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>From</Label>
+                  <Input
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>To</Label>
+                  <Input
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            {reportType === "full" && (
+              <div className="space-y-1.5">
+                <Label>Include sections</Label>
+                <div className="space-y-2">
+                  {[
+                    {
+                      key: "tickets",
+                      label: "Ticket history",
+                      value: includeTickets,
+                      set: setIncludeTickets,
+                    },
+                    {
+                      key: "time",
+                      label: "Time & attendance",
+                      value: includeTime,
+                      set: setIncludeTime,
+                    },
+                    {
+                      key: "tasks",
+                      label: "Tasks",
+                      value: includeTasks,
+                      set: setIncludeTasks,
+                    },
+                    {
+                      key: "assets",
+                      label: "Assigned assets",
+                      value: includeAssets,
+                      set: setIncludeAssets,
+                    },
+                    {
+                      key: "badges",
+                      label: "Badges",
+                      value: includeBadges,
+                      set: setIncludeBadges,
+                    },
+                    ...(isAdminViewer
+                      ? [
+                          {
+                            key: "managerNotes",
+                            label: "Manager notes (admin only)",
+                            value: includeManagerNotes,
+                            set: setIncludeManagerNotes,
+                          },
+                        ]
+                      : []),
+                  ].map(({ key, label, value, set }) => (
+                    <div key={key} className="flex items-center gap-2">
+                      <Switch
+                        id={`export-toggle-${key}`}
+                        checked={value}
+                        onCheckedChange={set}
+                      />
+                      <Label
+                        htmlFor={`export-toggle-${key}`}
+                        className="font-normal cursor-pointer text-sm"
+                      >
+                        {label}
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={downloading}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleDownload} disabled={downloading}>
+              {downloading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  Generating…
+                </>
+              ) : (
+                <>
+                  <Download className="h-3.5 w-3.5 mr-1.5" />
+                  Download PDF
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -2230,24 +2533,6 @@ export default function PublicProfilePage() {
   }, [isSelf, userId]);
   const qc = useQueryClient();
   const { toast } = useToast();
-  const exportReport = useExportUserReport();
-
-  const handleExportPdf = async () => {
-    if (!session?.user.id || !isSelf) return;
-    try {
-      const blob = await exportReport.mutateAsync({ userId: session.user.id });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `profile_${session.user.name.replace(/[^A-Za-z0-9_-]+/g, "_")}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-    } catch {
-      toast({ title: "Could not export PDF", variant: "destructive" });
-    }
-  };
 
   const publicQuery = useGetUserPublicProfile(userId, {
     query: { queryKey: getGetUserPublicProfileQueryKey(userId), retry: false, enabled: !!userId },
@@ -2339,28 +2624,19 @@ export default function PublicProfilePage() {
             </div>
           )}
           {isSelf && (
-            <>
-              <Link href="/notifications/preferences">
-                <Button variant="outline" size="sm" data-testid="link-profile-notification-preferences">
-                  <Bell className="h-3.5 w-3.5 mr-1.5" />
-                  Notifications
-                </Button>
-              </Link>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleExportPdf}
-                disabled={exportReport.isPending}
-                data-testid="button-export-pdf"
-              >
-                {exportReport.isPending ? (
-                  <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5 mr-1.5" />
-                )}
-                Export PDF
+            <Link href="/notifications/preferences">
+              <Button variant="outline" size="sm" data-testid="link-profile-notification-preferences">
+                <Bell className="h-3.5 w-3.5 mr-1.5" />
+                Notifications
               </Button>
-            </>
+            </Link>
+          )}
+          {(isSelf || isAdminish) && profile && (
+            <ExportReportDialog
+              userId={userId}
+              targetName={profile.name}
+              isAdminViewer={isAdminish}
+            />
           )}
           {isSelf && <EditOwnProfileCard profile={profile} canEdit={true} onSaved={refresh} />}
         </div>
