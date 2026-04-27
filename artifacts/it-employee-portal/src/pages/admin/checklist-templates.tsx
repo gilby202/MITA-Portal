@@ -8,6 +8,7 @@ import {
 } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -101,6 +102,40 @@ export function ChecklistTemplatesCard() {
   // to surface.
   const isUnconfiguredDailyDefault = !currentEntry?.configured && selectedCadence === "daily";
 
+  type RoleSummaryState = "disabled" | "default" | "unset" | "configured";
+  const roleSummary = useMemo(() => {
+    return ROLE_OPTIONS.map((r) => {
+      const entry = templateMap[`${r.value}::${selectedCadence}`];
+      const itemCount = entry?.items.length ?? 0;
+      let state: RoleSummaryState;
+      if (entry?.configured && itemCount === 0) {
+        state = "disabled";
+      } else if (!entry?.configured) {
+        state = selectedCadence === "daily" ? "default" : "unset";
+      } else {
+        state = "configured";
+      }
+      return { role: r.value, label: r.label, itemCount, state };
+    });
+  }, [templateMap, selectedCadence]);
+
+  const renderSummaryBadge = (state: RoleSummaryState, itemCount: number) => {
+    switch (state) {
+      case "disabled":
+        return <Badge variant="destructive">Disabled</Badge>;
+      case "default":
+        return <Badge variant="outline">Default placeholder</Badge>;
+      case "unset":
+        return <Badge variant="outline">Not set up</Badge>;
+      case "configured":
+        return (
+          <Badge variant="secondary">
+            {itemCount} {itemCount === 1 ? "item" : "items"}
+          </Badge>
+        );
+    }
+  };
+
   const move = (index: number, dir: -1 | 1) => {
     const target = index + dir;
     if (target < 0 || target >= items.length) return;
@@ -168,7 +203,36 @@ export function ChecklistTemplatesCard() {
     <>
       <Card>
         <CardContent className="p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">
+                {CADENCE_OPTIONS.find((c) => c.value === selectedCadence)?.label} checklist coverage
+              </h3>
+              <span className="text-xs text-muted-foreground">Click a role to edit</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {roleSummary.map((r) => {
+                const isActive = r.role === selectedRole;
+                return (
+                  <button
+                    key={r.role}
+                    type="button"
+                    onClick={() => setSelectedRole(r.role)}
+                    aria-pressed={isActive}
+                    aria-label={`Edit ${r.label} ${selectedCadence} checklist`}
+                    className={`flex items-center justify-between gap-2 rounded border px-3 py-2 text-left text-sm transition-colors hover-elevate ${
+                      isActive ? "border-primary bg-accent" : "border-border"
+                    }`}
+                  >
+                    <span className="font-medium truncate">{r.label}</span>
+                    {renderSummaryBadge(r.state, r.itemCount)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3 pt-2 border-t">
             <div className="flex-1 max-w-xs">
               <label className="text-xs font-medium text-muted-foreground mb-1 block">Role</label>
               <Select value={selectedRole} onValueChange={(v) => setSelectedRole(v as UserRoleType)}>
