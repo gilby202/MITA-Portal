@@ -35,10 +35,9 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
-import { getGetSessionQueryKey, useGetBranding, useGetSession, useGetUnreadNotificationCount, setUnauthorizedHandler } from "@workspace/api-client-react";
+import { useGetBranding, useGetSession, useGetUnreadNotificationCount, setUnauthorizedHandler } from "@workspace/api-client-react";
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { NotificationsBell } from "@/components/notifications-bell";
-import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import { useLogout } from "@/hooks/use-logout";
 import { useActivityTracker } from "@/hooks/use-activity-tracker";
@@ -157,12 +156,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const handleSignOut = () => {
     logout(() => setLocation("/"));
-  };
-
-  const handleDemoSwitch = (userId: string) => {
-    window.localStorage.setItem("portalDemoUserId", userId);
-    queryClient.invalidateQueries({ queryKey: getGetSessionQueryKey() });
-    window.location.reload();
   };
 
   return (
@@ -284,17 +277,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <DropdownMenuItem className="cursor-pointer" onClick={() => setLocation("/portal")}>
                 Dashboard
               </DropdownMenuItem>
-              {session?.demoAccounts && session.demoAccounts.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Employee Accounts</DropdownMenuLabel>
-                  {session.demoAccounts.map(account => (
-                    <DropdownMenuItem key={account.id} className="cursor-pointer text-xs" onClick={() => handleDemoSwitch(account.id)}>
-                      Switch to {account.name} ({account.role})
-                    </DropdownMenuItem>
-                  ))}
-                </>
-              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem className="cursor-pointer text-red-600 focus:text-red-600" onClick={handleSignOut}>
                 <LogOut className="mr-2 h-4 w-4" />

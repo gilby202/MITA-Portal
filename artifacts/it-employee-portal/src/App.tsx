@@ -1,15 +1,13 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from "@clerk/react";
-import DemoSignIn from "@/pages/demo-sign-in";
+import { useEffect } from "react";
+import { ClerkProvider, SignIn, useUser } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
 import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
 import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
-import Home from "@/pages/home";
 import Portal from "@/pages/portal";
 import Tickets from "@/pages/tickets";
 import TicketDetail from "@/pages/tickets/detail";
@@ -34,7 +32,6 @@ import { useGetSession } from "@workspace/api-client-react";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 
-const isDemoMode = import.meta.env.VITE_DEMO_MODE === "true";
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -45,7 +42,7 @@ function stripBase(path: string): string {
     : path;
 }
 
-if (!clerkPubKey && !isDemoMode) {
+if (!clerkPubKey) {
   throw new Error("Missing VITE_CLERK_PUBLISHABLE_KEY in .env file");
 }
 
@@ -98,52 +95,11 @@ const clerkAppearance = {
 };
 
 function SignInPage() {
-  if (isDemoMode) {
-    // Demo mode: no Clerk UI, no passwords — pick a seeded portal user.
-    return <DemoSignIn />;
-  }
   return (
     <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4">
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
-        signUpUrl={`${basePath}/sign-up`}
-        fallbackRedirectUrl={`${basePath}/portal`}
-        forceRedirectUrl={undefined}
-      />
-    </div>
-  );
-}
-
-// Subscribe to localStorage changes for the demo user ID so auth state stays
-// reactive across tabs and after picker selection.
-// These helpers are only active when VITE_DEMO_MODE=true; in production they
-// are no-ops so a crafted localStorage entry cannot bypass Clerk auth.
-function subscribeDemoUser(callback: () => void) {
-  if (!isDemoMode) return () => {};
-  const handler = (e: StorageEvent) => {
-    if (e.key === "portalDemoUserId" || e.key === null) callback();
-  };
-  window.addEventListener("storage", handler);
-  return () => window.removeEventListener("storage", handler);
-}
-function getDemoUserId(): string | null {
-  if (!isDemoMode) return null;
-  try { return window.localStorage.getItem("portalDemoUserId"); } catch { return null; }
-}
-function useDemoUserId(): string | null {
-  return useSyncExternalStore(subscribeDemoUser, getDemoUserId, () => null);
-}
-
-function SignUpPage() {
-  // To update login providers, app branding, or OAuth settings use the Auth
-  // pane in the workspace toolbar. More information can be found in the Replit docs.
-  return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4">
-      <SignUp
-        routing="path"
-        path={`${basePath}/sign-up`}
-        signInUrl={`${basePath}/sign-in`}
         fallbackRedirectUrl={`${basePath}/portal`}
         forceRedirectUrl={undefined}
       />
@@ -153,25 +109,20 @@ function SignUpPage() {
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
-  const demoUserId = useDemoUserId();
   const [, setLocation] = useLocation();
 
   useEffect(() => {
-    if ((isLoaded && isSignedIn) || demoUserId) {
+    if (isLoaded && isSignedIn) {
       setLocation("/portal", { replace: true });
     }
-  }, [isLoaded, isSignedIn, demoUserId, setLocation]);
+  }, [isLoaded, isSignedIn, setLocation]);
 
-  if (!isLoaded && !demoUserId) return null;
-  if (isSignedIn || demoUserId) return null;
+  if (!isLoaded) return null;
+  if (isSignedIn) return null;
 
-  // Demo mode: skip the marketing home and go straight to the user picker.
   return <Redirect to="/sign-in" />;
 }
 
-// Old `/profile` route is now an alias that resolves the current user and
-// forwards to the unified `/users/:userId` profile page (which knows how to
-// render the self-only Work tab and editing affordances).
 function MyProfileRedirect() {
   const { data: session, isLoading } = useGetSession();
   if (isLoading) {
@@ -193,46 +144,15 @@ function MyProfileRedirect() {
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
-  const demoUserId = useDemoUserId();
 
-  if (!isLoaded && !demoUserId) return null;
-  if (!isSignedIn && !demoUserId) return <Redirect to="/sign-in" />;
+  if (!isLoaded) return null;
+  if (!isSignedIn) return <Redirect to="/sign-in" />;
 
   return (
     <Layout>
       <Component />
     </Layout>
   );
-}
-
-function ClerkQueryClientCacheInvalidator() {
-  const { addListener } = useClerk();
-  const queryClient = useQueryClient();
-  const prevUserIdRef = useRef<string | null | undefined>(undefined);
-
-  useEffect(() => {
-    const unsubscribe = addListener(({ user }) => {
-      const userId = user?.id ?? null;
-      const prevId = prevUserIdRef.current;
-
-      if (prevId !== undefined && prevId !== userId) {
-        queryClient.clear();
-        // Only clear the demo user when a Clerk user freshly signs in
-        // (transition from signed-out → signed-in). On page load the Clerk
-        // listener fires with the already-signed-in user, but prevId is still
-        // `undefined` so we skip this branch — preserving any demo account
-        // the user intentionally switched to via the in-app switcher.
-        if (!prevId && userId) {
-          window.localStorage.removeItem("portalDemoUserId");
-        }
-      }
-
-      prevUserIdRef.current = userId;
-    });
-    return unsubscribe;
-  }, [addListener, queryClient]);
-
-  return null;
 }
 
 function ClerkProviderWithRoutes() {
@@ -244,7 +164,6 @@ function ClerkProviderWithRoutes() {
       proxyUrl={clerkProxyUrl}
       appearance={clerkAppearance}
       signInFallbackRedirectUrl={`${basePath}/portal`}
-      signUpFallbackRedirectUrl={`${basePath}/portal`}
       localization={{
         signIn: {
           start: {
@@ -257,13 +176,11 @@ function ClerkProviderWithRoutes() {
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
       <QueryClientProvider client={queryClient}>
-        <ClerkQueryClientCacheInvalidator />
         <NotificationsRealtimeProvider />
         <Switch>
           <Route path="/" component={HomeRedirect} />
           <Route path="/sign-in/*?" component={SignInPage} />
-          <Route path="/sign-up/*?" component={SignUpPage} />
-          
+
           {/* Protected Routes */}
           <Route path="/portal" component={() => <ProtectedRoute component={Portal} />} />
           <Route path="/tickets" component={() => <ProtectedRoute component={Tickets} />} />

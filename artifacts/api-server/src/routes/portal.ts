@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
-import { getAuth } from "@clerk/express";
+import { getAuth, createClerkClient } from "@clerk/express";
 import { pool } from "@workspace/db";
 import * as api from "@workspace/api-zod";
 import { logger } from "../lib/logger";
@@ -1229,214 +1229,68 @@ async function doSeed() {
     return;
   }
 
-  if (process.env.DEMO_MODE === "true") {
-    // Demo mode: seed 8 role-diverse accounts for the user-picker sign-in.
-    await pool.query(`
-      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
-      ('u-super','Avery Stone','super.admin@myitassistance.local','super_admin','Executive',null,'active',120,now()),
-      ('u-admin','Morgan Reed','admin@myitassistance.local','admin','Operations','u-super','active',96,now()),
-      ('u-manager','Jordan Lee','manager@myitassistance.local','manager','Service Desk','u-admin','active',88,now()),
-      ('u-tech','Taylor Brooks','technician@myitassistance.local','technician','Service Desk','u-manager','active',72,now()),
-      ('u-dispatch','Riley Carter','dispatcher@myitassistance.local','dispatcher','Dispatch','u-manager','active',80,now()),
-      ('u-sales','Casey Parker','sales@myitassistance.local','sales','Sales','u-admin','active',80,now()),
-      ('u-billing','Jamie Quinn','billing@myitassistance.local','billing','Billing','u-admin','active',80,now()),
-      ('u-readonly','Sam Rivera','readonly@myitassistance.local','read_only','Compliance','u-admin','active',40,now())
-      on conflict (id) do nothing
-    `);
-  } else {
-    // Production mode: seed only Kyle Gilbert's super admin account.
-    // No sample data is created — the production database starts clean.
-    await pool.query(`
-      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
-      ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',0,now())
-      on conflict (id) do nothing
-    `);
-  }
-
-  // Sample data is only seeded in demo mode. Production deployments start
-  // with an empty database except for the super admin user row above.
-  if (process.env.DEMO_MODE === "true") {
+  // Seed Kyle Gilbert's super admin account. No sample data — the database
+  // starts clean for real use. Kyle's clerk_id will be auto-linked on first login.
   await pool.query(`
-    insert into clients (id, business_name, main_contact, phone, email, address, tags, locations, contacts, devices) values
-    ('c-northstar','Northstar Dental Group','Dr. Elena Ruiz','(555) 010-1111','elena@northstardental.local','410 Market St, Suite 220','["healthcare","managed-services"]','["Market St Clinic","Westside Annex"]','["Dr. Elena Ruiz","Mia Chen - Office Manager"]','["Firewall FW-220","12 Windows workstations","Synology backup NAS"]'),
-    ('c-harbor','Harbor Legal Partners','Victor Shaw','(555) 010-2222','vshaw@harborlegal.local','88 Harbor Ave','["legal","priority-client"]','["Main Office"]','["Victor Shaw","Nora Fields - Paralegal"]','["Meraki firewall","8 laptops","Secure document scanner"]'),
-    ('c-summit','Summit Property Management','Priya Nair','(555) 010-3333','priya@summitpm.local','700 Ridge Pkwy','["property","website-care"]','["Headquarters","Maintenance Depot"]','["Priya Nair","Leo Grant - Facilities"]','["Ubiquiti network","24 phones","Website CMS"]')
+    insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
+    ('u-kyle','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now())
     on conflict (id) do nothing
   `);
-
-  await pool.query(`
-    insert into tickets (id, title, client_id, category, priority, status, assigned_to_id, created_by_id, due_date, internal_notes, updated_at) values
-    ('t-1001','Email delivery failures after DNS change','c-harbor','Email','Critical','In Progress','u-tech','u-dispatch',now() + interval '4 hours','Check SPF, DKIM, and transport rules before escalating.',now() - interval '20 minutes'),
-    ('t-1002','New workstation onboarding for hygienist','c-northstar','Endpoint','Medium','Open','u-tech','u-dispatch',now() + interval '2 days','Image laptop, enroll in MDM, verify dental software access.',now() - interval '2 hours'),
-    ('t-1003','Website maintenance request','c-summit','Web','Low','Waiting on Client',null,'u-sales',now() - interval '1 day','Waiting on updated copy from client.',now() - interval '1 day'),
-    ('t-1004','Firewall vendor support escalation','c-northstar','Network','High','Waiting on Vendor','u-manager','u-admin',now() + interval '1 day','Vendor case #VN-8821.',now() - interval '3 hours')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into ticket_comments (id, ticket_id, author_id, body) values
-    ('tc-1','t-1001','u-tech','Confirmed outbound mail is intermittently rejected by two recipient domains.'),
-    ('tc-2','t-1004','u-manager','Escalated to vendor with packet captures and config export.')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into client_notes (id, client_id, body, visibility, created_by_id) values
-    ('n-1','c-northstar','Client prefers after-hours maintenance windows on Tuesdays.','general_internal','u-manager'),
-    ('n-2','c-harbor','Potential Q3 expansion opportunity for secure archive migration.','sales_only','u-sales'),
-    ('n-3','c-northstar','Owner is sensitive to downtime during patient hours.','management_only','u-manager'),
-    ('n-4','c-summit','Billing contact requires PO number on every invoice.','billing_only','u-billing'),
-    ('n-5','c-harbor','Admin-only note: legacy domain admin credential rotation scheduled.','admin_only','u-admin')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into vault_items (id, client_id, title, type, visibility, encrypted_body) values
-    ('v-1','c-northstar','Firewall admin record','password','admin_only','Stored in secure vault placeholder'),
-    ('v-2','c-northstar','Network VLAN map','network_note','management_only','Clinical, guest, admin, and imaging VLAN documentation'),
-    ('v-3','c-harbor','Vendor portal note','vendor_account','billing_only','Billing and account renewal portal details'),
-    ('v-4','c-summit','Website deployment notes','site_doc','general_internal','Hosting, DNS, and maintenance notes')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into tasks (id, title, assigned_to_id, assigned_role, client_id, ticket_id, due_date, priority, status, recurring, notes, created_by_id) values
-    ('task-1','Verify backup status for Northstar','u-tech',null,'c-northstar',null,now(),'High','Pending',true,'Weekly backup verification checklist.','u-manager'),
-    ('task-2','Prepare billing notes for Harbor renewal','u-billing',null,'c-harbor',null,now() + interval '1 day','Medium','In Progress',false,'Confirm contract dates and payment notes.','u-admin'),
-    ('task-3','Monthly patch review','u-tech',null,null,null,now() - interval '1 day','High','Pending',true,'Review endpoint patch compliance.','u-manager'),
-    ('task-4','Dispatcher morning queue review',null,'dispatcher',null,null,now(),'Medium','Pending',true,'Check unassigned, overdue, and critical queues.','u-manager')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into recurring_rules (id, title, cadence, assignment_type, assignee, client_id, ticket_id, day_of_week, day_of_month, time_of_day, priority, next_run_at, active) values
-    ('rr-1','Weekly backup verification','weekly','role','technician','c-northstar',null,1,null,'09:00','High',now() + interval '7 days',true),
-    ('rr-2','Monthly patch review','monthly','role','technician',null,null,null,1,'08:00','High',now() + interval '30 days',true),
-    ('rr-3','Quarterly client health check','quarterly','role','manager',null,null,null,15,'10:00','Medium',now() + interval '90 days',true),
-    ('rr-4','Website maintenance reminder','monthly','employee','u-tech','c-summit',null,null,5,'14:00','Medium',now() + interval '30 days',true)
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into announcements (id, title, body, pinned, target_roles, published_by_id) values
-    ('a-1','Service desk standup at 8:45 AM','Daily queue review starts in the operations room. Bring blockers and escalation needs.','true','[]','u-manager'),
-    ('a-2','New password vault access policy','Sensitive vault entries now require reason tracking and manager review.','true','["super_admin","admin","manager","technician"]','u-admin'),
-    ('a-3','Billing cutoff reminder','Submit completed ticket billing notes by Friday at noon.','false','["billing","manager","admin"]','u-billing')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into sops (id, title, description, category, version, owner_id, allowed_roles) values
-    ('sop-1','New ticket triage','How dispatch qualifies, prioritizes, and assigns incoming tickets.','Dispatch','1.4','u-manager','["dispatcher","manager","admin"]'),
-    ('sop-2','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','Support','2.1','u-manager','["technician","manager","admin"]'),
-    ('sop-3','Invoice note requirements','Required details before a ticket can be billed.','Billing','1.2','u-billing','["billing","manager","admin"]'),
-    ('sop-4','Security incident escalation','Initial response workflow for suspected compromises.','Security','3.0','u-admin','["super_admin","admin","manager","technician"]')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into sop_revisions (id, sop_id, version, title, description, content, category, allowed_roles, changed_fields, edited_by_id, edited_at) values
-    ('sopr-1-a','sop-1','1.0','New ticket triage','How dispatch qualifies, prioritizes, and assigns incoming tickets.','## Purpose\n\nDescribe the initial triage workflow.','Dispatch','["dispatcher","manager","admin"]','["created"]','u-manager', now() - interval '90 days'),
-    ('sopr-1-b','sop-1','1.4','New ticket triage','How dispatch qualifies, prioritizes, and assigns incoming tickets.','## Purpose\n\nDescribe the initial triage workflow.','Dispatch','["dispatcher","manager","admin"]','["version","content"]','u-manager', now() - interval '12 days'),
-    ('sopr-2-a','sop-2','2.0','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','## Steps\n1. Review nightly job report.','Support','["technician","manager","admin"]','["created"]','u-manager', now() - interval '60 days'),
-    ('sopr-2-b','sop-2','2.1','Backup verification','Steps for validating successful backup jobs and documenting exceptions.','## Steps\n1. Review nightly job report.\n2. Document exceptions in ticket.','Support','["technician","manager","admin"]','["version","content"]','u-manager', now() - interval '5 days'),
-    ('sopr-3-a','sop-3','1.2','Invoice note requirements','Required details before a ticket can be billed.','## Required fields','Billing','["billing","manager","admin"]','["created"]','u-billing', now() - interval '30 days'),
-    ('sopr-4-a','sop-4','3.0','Security incident escalation','Initial response workflow for suspected compromises.','## Initial response','Security','["super_admin","admin","manager","technician"]','["created"]','u-admin', now() - interval '20 days')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into assets (id, asset_tag, category, assigned_user_id, assigned_client_id, serial_number, purchase_date, warranty_date, status, location, notes) values
-    ('asset-1','MITA-LT-104','Company laptop','u-tech',null,'DLT104908',now() - interval '9 months',now() + interval '27 months','Assigned','Service desk','Primary technician laptop'),
-    ('asset-2','MITA-FW-220','Client network gear',null,'c-northstar','FW220-7712',now() - interval '18 months',now() + interval '18 months','In Service','Northstar Dental Group','Managed firewall'),
-    ('asset-3','MITA-TOOL-09','Tool kit','u-dispatch',null,'TK-09','2025-01-01','2027-01-01','Available','Office storage','Cable tester and labeler kit')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into notifications (id, user_id, role, title, body, type, category, read) values
-    ('notif-1','u-tech',null,'Critical ticket assigned','Email delivery failure ticket is assigned to you.','ticket','ticket.assigned',false),
-    ('notif-2',null,'manager','Overdue work needs review','One ticket and one recurring task are overdue.','overdue','system',false),
-    ('notif-3','u-billing',null,'PTO request needs payroll visibility','Approved PTO appears on next payroll review.','pto','pto.updated',true)
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into pto_requests (id, user_id, type, start_date, end_date, status, notes, approver_id) values
-    ('pto-1','u-tech','PTO',now() + interval '14 days',now() + interval '16 days','Pending','Family trip',null),
-    ('pto-2','u-dispatch','Sick',now() - interval '5 days',now() - interval '5 days','Approved','One day sick leave','u-manager'),
-    ('pto-3','u-sales','Unpaid',now() + interval '20 days',now() + interval '20 days','Denied','Personal appointment conflict','u-admin')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into daily_checklists (id, user_id, role, date) values
-    ('cl-tech','u-tech','technician',current_date::text),
-    ('cl-dispatch','u-dispatch','dispatcher',current_date::text),
-    ('cl-manager','u-manager','manager',current_date::text),
-    ('cl-billing','u-billing','billing',current_date::text)
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into checklist_items (id, checklist_id, label, completed, notes) values
-    ('cli-1','cl-tech','Review assigned tickets and SLA risk',true,''),
-    ('cli-2','cl-tech','Verify backup alerts',false,''),
-    ('cli-3','cl-tech','Document ticket notes before handoff',false,''),
-    ('cli-4','cl-dispatch','Review unassigned ticket queue',true,''),
-    ('cli-5','cl-dispatch','Confirm today scheduled work',false,''),
-    ('cli-6','cl-manager','Review overdue tickets and time clock exceptions',false,''),
-    ('cli-7','cl-billing','Check ready-to-bill tickets',true,'')
-    on conflict (id) do nothing
-  `);
-
-  await pool.query(`
-    insert into activity_logs (id, actor_id, action, entity_type, entity_id, summary, metadata, created_at) values
-    ('act-1','u-tech','ticket_update','ticket','t-1001','Taylor moved email delivery ticket to In Progress','{}',now() - interval '20 minutes'),
-    ('act-2','u-dispatch','ticket_create','ticket','t-1002','Riley created onboarding ticket for Northstar','{}',now() - interval '2 hours'),
-    ('act-3','u-manager','vault_view','vault','v-2','Jordan viewed Northstar VLAN map','{}',now() - interval '4 hours'),
-    ('act-4','u-billing','pto_update','pto','pto-2','Jamie recorded approved sick leave','{}',now() - interval '1 day')
-    on conflict (id) do nothing
-  `);
-  } // end DEMO_MODE sample data block
 
   seeded = true;
 }
 
+// Lazy Clerk API client — created on first use so the secret key is read after
+// env is fully loaded and only when production auth is actually needed.
+let _clerkApiClient: ReturnType<typeof createClerkClient> | null = null;
+function getClerkApiClient() {
+  if (!_clerkApiClient) {
+    _clerkApiClient = createClerkClient({ secretKey: process.env.CLERK_SECRET_KEY ?? "" });
+  }
+  return _clerkApiClient;
+}
+
 async function currentUser(req: AuthedRequest, res: Response, next: NextFunction) {
   await seed();
-  // Demo header is only honored when DEMO_MODE=true so a forged header cannot
-  // impersonate a portal user on a production deployment. Without DEMO_MODE,
-  // the user must come from a real Clerk session.
-  const demoId = process.env.DEMO_MODE === "true"
-    ? req.header("x-demo-user-id")
-    : undefined;
   const auth = getAuth(req);
   let user: PortalUser | null = null;
-
   let freshClerkAuth = false;
 
-  if (demoId) {
-    const result = await pool.query("select * from portal_users where id = $1 and status = 'active'", [demoId]);
-    user = result.rows[0] ? userRow(result.rows[0]) : null;
-    // An explicit X-Demo-User-Id header means the developer is intentionally
-    // switching to this account — treat it as a fresh interaction so the
-    // inactivity timeout does not kick them straight back out.
-    if (user) freshClerkAuth = true;
-  }
-
-  if (!user && auth?.userId) {
-    const result = await pool.query("select * from portal_users where clerk_id = $1 and status = 'active'", [auth.userId]);
+  if (auth?.userId) {
+    // 1. Look up by clerk_id (returning user).
+    const result = await pool.query(
+      "select * from portal_users where clerk_id = $1 and status = 'active'",
+      [auth.userId],
+    );
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
-  }
 
-  // Demo fallback: if no user resolved by any means in DEMO_MODE, fall back to the
-  // super admin demo account. This ensures the demo can always be accessed
-  // regardless of Clerk account linking or stale localStorage demo IDs.
-  // Never applies when DEMO_MODE is not set.
-  if (!user && process.env.DEMO_MODE === "true") {
-    const result = await pool.query("select * from portal_users where id = 'u-super'");
-    if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
+    // 2. Email auto-link (first sign-in). Kyle's account is pre-seeded with his
+    //    email but no clerk_id. On first login we fetch his primary email from
+    //    Clerk and link it automatically — no manual DB step required.
+    if (!user) {
+      try {
+        const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
+        const primaryEmail = clerkUser.emailAddresses.find(
+          (e) => e.id === clerkUser.primaryEmailAddressId,
+        )?.emailAddress;
+        if (primaryEmail) {
+          const emailResult = await pool.query(
+            "select * from portal_users where email = $1 and clerk_id is null and status = 'active'",
+            [primaryEmail],
+          );
+          if (emailResult.rows[0]) {
+            await pool.query("update portal_users set clerk_id = $1 where id = $2", [
+              auth.userId,
+              emailResult.rows[0].id,
+            ]);
+            user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
+            freshClerkAuth = true;
+          }
+        }
+      } catch (err) {
+        logger.warn({ err }, "Clerk email auto-link failed");
+      }
+    }
   }
 
   if (!user) {
@@ -1444,8 +1298,8 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     return;
   }
 
-  // Inactivity timeout only applies to ongoing demo sessions, not fresh Clerk sign-ins.
-  // A valid Clerk token means the user just actively authenticated — that resets the timer.
+  // Inactivity timeout: skip for users who just authenticated via Clerk (freshClerkAuth).
+  // A fresh Clerk token resets the inactivity timer; stale sessions without recent auth are checked.
   if (!freshClerkAuth) {
     const settings = await getCachedSettings();
     const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
@@ -1737,46 +1591,9 @@ async function checklistHistory(user: PortalUser, limit: number, cadence: Cadenc
   return Promise.all(result.rows.map(checklistFromRow));
 }
 
-// Public endpoint that powers the demo "pick a user" sign-in screen.
-// Only active when DEMO_MODE=true; production deployments return 404.
-router.get("/demo/users", async (_req, res) => {
-  if (process.env.DEMO_MODE !== "true") {
-    res.status(404).json({ message: "Not found" });
-    return;
-  }
-  const result = await pool.query(
-    `select id, name, email, role, department, avatar_url
-       from portal_users
-       where status = 'active'
-       order by case role
-         when 'super_admin' then 1
-         when 'admin' then 2
-         when 'manager' then 3
-         when 'technician' then 4
-         when 'dispatcher' then 5
-         when 'sales' then 6
-         when 'billing' then 7
-         else 8 end, name`,
-  );
-  res.json(
-    result.rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      email: r.email,
-      role: r.role,
-      department: r.department ?? null,
-      avatarUrl: r.avatar_url ?? null,
-    })),
-  );
-});
-
 router.use(currentUser);
 
 router.get("/session", async (req: AuthedRequest, res) => {
-  const isSuper = req.portalUser!.role === "super_admin";
-  const demo = isSuper && process.env.DEMO_MODE === "true"
-    ? await pool.query("select * from portal_users order by case role when 'super_admin' then 1 when 'admin' then 2 when 'manager' then 3 when 'technician' then 4 when 'dispatcher' then 5 when 'sales' then 6 when 'billing' then 7 else 8 end, name asc")
-    : { rows: [] as any[] };
   const prev = await pool.query("select last_login_at from portal_users where id = $1", [req.portalUser!.id]);
   const lastLoginAt = prev.rows[0]?.last_login_at ? new Date(prev.rows[0].last_login_at) : null;
   const SESSION_GAP_MS = 30 * 60 * 1000;
@@ -1785,7 +1602,7 @@ router.get("/session", async (req: AuthedRequest, res) => {
   if (isFreshSession) {
     await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${req.portalUser!.name} signed in`);
   }
-  res.json(api.GetSessionResponse.parse({ user: req.portalUser, permissions: req.permissions ?? [], demoAccounts: demo.rows.map(userRow) }));
+  res.json(api.GetSessionResponse.parse({ user: req.portalUser, permissions: req.permissions ?? [], demoAccounts: [] }));
 });
 
 router.post("/auth/logout", async (req: AuthedRequest, res) => {
