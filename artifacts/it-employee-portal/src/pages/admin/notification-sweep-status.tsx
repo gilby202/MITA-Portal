@@ -1,6 +1,8 @@
 import {
   useGetNotificationSweepStatus,
   getGetNotificationSweepStatusQueryKey,
+  useRunNotificationSweepNow,
+  useGetSession,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNowStrict } from "date-fns";
@@ -14,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useToast } from "@/hooks/use-toast";
 import {
   AlertCircle,
   CheckCircle2,
@@ -21,6 +24,8 @@ import {
   RefreshCw,
   Activity,
   AlertTriangle,
+  Play,
+  Loader2,
 } from "lucide-react";
 
 function formatRelative(iso: string | null): string {
@@ -56,10 +61,39 @@ export function NotificationSweepStatusCard() {
   const { data, isLoading, error } = useGetNotificationSweepStatus({
     query: { refetchInterval: 30_000 },
   });
+  const { data: session } = useGetSession();
   const qc = useQueryClient();
+  const { toast } = useToast();
+  const isSuperAdmin = session?.user.role === "super_admin";
 
   const refresh = () =>
     qc.invalidateQueries({ queryKey: getGetNotificationSweepStatusQueryKey() });
+
+  const runNow = useRunNotificationSweepNow({
+    mutation: {
+      onSuccess: (snapshot) => {
+        // The endpoint returns the freshly-updated snapshot, so prime the
+        // query cache with it directly. We still invalidate as a safety net so
+        // any other listeners (e.g. another tab) refetch.
+        qc.setQueryData(getGetNotificationSweepStatusQueryKey(), snapshot);
+        qc.invalidateQueries({
+          queryKey: getGetNotificationSweepStatusQueryKey(),
+        });
+        toast({
+          title: "Notification sweep finished",
+          description: `Sent ${snapshot.lastDueSoonCount} due-soon, ${snapshot.lastOverdueCount} overdue, ${snapshot.lastForgotClockOutCount} forgot-clock-out.`,
+        });
+      },
+      onError: (err) => {
+        toast({
+          title: "Sweep failed",
+          description:
+            err instanceof Error ? err.message : "Could not run sweep.",
+          variant: "destructive",
+        });
+      },
+    },
+  });
 
   if (isLoading) {
     return (
@@ -121,15 +155,33 @@ export function NotificationSweepStatusCard() {
               {formatInterval(data.intervalMs)}.
             </CardDescription>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refresh}
-            data-testid="button-refresh-sweep-status"
-          >
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-            Refresh
-          </Button>
+          <div className="flex items-center gap-2">
+            {isSuperAdmin && (
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => runNow.mutate()}
+                disabled={runNow.isPending}
+                data-testid="button-run-sweep-now"
+              >
+                {runNow.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 mr-1.5" />
+                )}
+                {runNow.isPending ? "Running…" : "Run now"}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={refresh}
+              data-testid="button-refresh-sweep-status"
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+              Refresh
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">

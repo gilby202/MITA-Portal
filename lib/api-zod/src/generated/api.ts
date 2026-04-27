@@ -4310,6 +4310,82 @@ export const GetNotificationSweepStatusResponse = zod
   );
 
 /**
+ * Forces an immediate run of the notification sweep instead of waiting for the next scheduled tick. The server already dedupes overlapping calls, so concurrent invocations attach to the in-flight run rather than starting a second sweep. Responds with the refreshed status snapshot.
+ * @summary Trigger the notification sweep immediately (super_admin only)
+ */
+export const RunNotificationSweepNowResponse = zod
+  .object({
+    intervalMs: zod
+      .number()
+      .describe("How often the sweep is scheduled to run, in milliseconds."),
+    lastRunAt: zod.coerce
+      .date()
+      .nullable()
+      .describe(
+        "When the sweep most recently started a run. Null if it has never run since boot.",
+      ),
+    lastSuccessAt: zod.coerce
+      .date()
+      .nullable()
+      .describe("When the sweep last completed without error."),
+    lastDurationMs: zod
+      .number()
+      .nullable()
+      .describe(
+        "Wall-clock duration of the last successful run, in milliseconds.",
+      ),
+    lastDueSoonCount: zod
+      .number()
+      .describe(
+        'Number of \"task due soon\" notifications emitted on the most recent run (deduped via notifyOnce).',
+      ),
+    lastOverdueCount: zod
+      .number()
+      .describe(
+        'Number of \"task overdue\" notifications emitted on the most recent run.',
+      ),
+    lastForgotClockOutCount: zod
+      .number()
+      .describe(
+        'Number of \"forgot to clock out\" notifications emitted on the most recent run.',
+      ),
+    lastErrorAt: zod.coerce
+      .date()
+      .nullable()
+      .describe("When the sweep last threw an unhandled error."),
+    lastErrorMessage: zod
+      .string()
+      .nullable()
+      .describe("Truncated message from the most recent failure."),
+    totalRuns: zod
+      .number()
+      .describe(
+        "Total number of times the sweep has executed since this row was created.",
+      ),
+    totalFailures: zod
+      .number()
+      .describe("Total number of failed runs since this row was created."),
+    lifetimeDueSoonCount: zod
+      .number()
+      .describe(
+        'Cumulative count of \"task due soon\" notifications emitted since this row was created.',
+      ),
+    lifetimeOverdueCount: zod
+      .number()
+      .describe(
+        'Cumulative count of \"task overdue\" notifications emitted since this row was created.',
+      ),
+    lifetimeForgotClockOutCount: zod
+      .number()
+      .describe(
+        'Cumulative count of \"forgot to clock out\" notifications emitted since this row was created.',
+      ),
+  })
+  .describe(
+    "Health\/visibility readout for the periodic background sweep that emits time-based notifications (task due soon, task overdue, forgot to clock out).",
+  );
+
+/**
  * @summary User management
  */
 export const ListUsersResponseItem = zod.object({

@@ -8534,12 +8534,7 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
   }));
 });
 
-router.get("/admin/notification-sweep-status", requireAnyPermission("manage_users", "manage_team"), async (req: AuthedRequest, res) => {
-  const role = req.portalUser?.role;
-  if (role !== "super_admin" && role !== "admin") {
-    res.status(403).json({ message: "Forbidden" });
-    return;
-  }
+async function readNotificationSweepStatusPayload() {
   const result = await pool.query(
     `select last_run_at, last_success_at, last_duration_ms,
             last_due_soon_count, last_overdue_count, last_forgot_clock_out_count,
@@ -8551,7 +8546,7 @@ router.get("/admin/notification-sweep-status", requireAnyPermission("manage_user
       where id = 'singleton'`,
   );
   const row = result.rows[0];
-  const payload = {
+  return {
     intervalMs: NOTIFICATION_SWEEP_INTERVAL_MS,
     lastRunAt: row?.last_run_at ? new Date(row.last_run_at).toISOString() : null,
     lastSuccessAt: row?.last_success_at ? new Date(row.last_success_at).toISOString() : null,
@@ -8567,7 +8562,37 @@ router.get("/admin/notification-sweep-status", requireAnyPermission("manage_user
     lifetimeOverdueCount: Number(row?.lifetime_overdue_count ?? 0),
     lifetimeForgotClockOutCount: Number(row?.lifetime_forgot_clock_out_count ?? 0),
   };
+}
+
+router.get("/admin/notification-sweep-status", requireAnyPermission("manage_users", "manage_team"), async (req: AuthedRequest, res) => {
+  const role = req.portalUser?.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const payload = await readNotificationSweepStatusPayload();
   res.json(api.GetNotificationSweepStatusResponse.parse(payload));
+});
+
+// On-demand trigger for the notification sweep. Reuses the same singleton
+// promise as the periodic scheduler — concurrent callers (e.g. an admin
+// double-clicking the button) attach to the in-flight run instead of starting
+// a second sweep, so the dedupe behaviour is identical to the boot/timer path.
+router.post("/admin/notification-sweep-status/run", async (req: AuthedRequest, res) => {
+  if (req.portalUser?.role !== "super_admin") {
+    res.status(403).json({ message: "Super admin only" });
+    return;
+  }
+  await runNotificationSweeps();
+  const payload = await readNotificationSweepStatusPayload();
+  await audit(
+    req.portalUser.id,
+    "notification_sweep_run",
+    "settings",
+    "notification_sweep",
+    `${req.portalUser.name} triggered an on-demand notification sweep`,
+  );
+  res.json(api.RunNotificationSweepNowResponse.parse(payload));
 });
 
 router.post("/profile/avatar", async (req: AuthedRequest, res) => {

@@ -2223,6 +2223,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationSweepStatus"
+  /admin/notification-sweep-status/run:
+    post:
+      operationId: runNotificationSweepNow
+      tags: [portal]
+      summary: Trigger the notification sweep immediately (super_admin only)
+      description: Forces an immediate run of the notification sweep instead of waiting for the next scheduled tick. The server already dedupes overlapping calls, so concurrent invocations attach to the in-flight run rather than starting a second sweep. Responds with the refreshed status snapshot.
+      responses:
+        "200":
+          description: Notification sweep status after the on-demand run completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationSweepStatus"
   /admin/users:
     get:
       operationId: listUsers
