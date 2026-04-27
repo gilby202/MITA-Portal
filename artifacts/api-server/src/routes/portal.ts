@@ -988,6 +988,20 @@ async function seed() {
   await pool.query("create unique index if not exists user_badges_user_badge_uniq on user_badges (user_id, badge_key)");
   await pool.query("create index if not exists user_badges_user_idx on user_badges (user_id, earned_at desc)");
   await pool.query("create index if not exists user_badges_badge_idx on user_badges (badge_key, earned_at desc)");
+  // ---- Leaderboards (Task #63) ----
+  // Per-user opt-out from leaderboards. Role-level opt-out lives in
+  // role_profile_permissions.can_appear_on_leaderboard. Global config
+  // (master switch, per-category enabled, sensitive flags, manager scope)
+  // lives in system_settings under key 'leaderboards'.
+  await pool.query(`
+    create table if not exists leaderboard_excluded_users (
+      user_id text primary key,
+      excluded_by_id text,
+      reason text not null default '',
+      created_at timestamptz not null default now()
+    )
+  `);
+
   await pool.query(`
     create table if not exists badge_audit_log (
       id text primary key,
@@ -8146,6 +8160,480 @@ router.get("/users/:userId/badges/history", async (req: AuthedRequest, res) => {
     metadata: row.metadata ?? {},
     createdAt: iso(row.created_at) ?? today(),
   })));
+});
+
+// ============================================================
+// Leaderboards (Task #63)
+// ============================================================
+
+type LeaderboardCategoryKey =
+  | "ticketsClosed"
+  | "fastestResolution"
+  | "mostHoursWorked"
+  | "bestFirstResponse"
+  | "mostTasksCompleted"
+  | "mostAssetsManaged"
+  | "mostImproved";
+
+type LeaderboardCategoryMeta = {
+  key: LeaderboardCategoryKey;
+  name: string;
+  description: string;
+  unit: string;
+  // 'desc' = higher is better; 'asc' = lower is better.
+  direction: "desc" | "asc";
+};
+
+const LEADERBOARD_CATEGORIES: LeaderboardCategoryMeta[] = [
+  { key: "ticketsClosed", name: "Most tickets closed", description: "Tickets resolved during the period.", unit: "tickets", direction: "desc" },
+  { key: "fastestResolution", name: "Fastest resolution", description: "Average resolution time on tickets closed in the period.", unit: "h", direction: "asc" },
+  { key: "mostHoursWorked", name: "Most hours worked", description: "Total hours clocked in.", unit: "h", direction: "desc" },
+  { key: "bestFirstResponse", name: "Best first response", description: "Average hours to first reply on assigned tickets.", unit: "h", direction: "asc" },
+  { key: "mostTasksCompleted", name: "Most tasks completed", description: "Tasks marked completed during the period.", unit: "tasks", direction: "desc" },
+  { key: "mostAssetsManaged", name: "Most assets managed", description: "Number of assets currently assigned to the user.", unit: "assets", direction: "desc" },
+  { key: "mostImproved", name: "Most improved", description: "Tickets-closed % change vs the previous equal-length period.", unit: "%", direction: "desc" },
+];
+
+type LeaderboardCategorySettings = { enabled: boolean; sensitive: boolean };
+type LeaderboardSettings = {
+  enabled: boolean;
+  managerScopeOnlyTeam: boolean;
+  categories: Record<LeaderboardCategoryKey, LeaderboardCategorySettings>;
+};
+
+function defaultLeaderboardSettings(): LeaderboardSettings {
+  const categories = {} as Record<LeaderboardCategoryKey, LeaderboardCategorySettings>;
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    categories[cat.key] = { enabled: true, sensitive: false };
+  }
+  return { enabled: true, managerScopeOnlyTeam: true, categories };
+}
+
+async function getLeaderboardSettings(): Promise<LeaderboardSettings> {
+  const r = await pool.query<{ value: Record<string, unknown> }>(
+    "select value from system_settings where key = 'leaderboards'",
+  );
+  const def = defaultLeaderboardSettings();
+  const stored = r.rows[0]?.value ?? {};
+  const merged: LeaderboardSettings = {
+    enabled: typeof stored.enabled === "boolean" ? stored.enabled : def.enabled,
+    managerScopeOnlyTeam:
+      typeof stored.managerScopeOnlyTeam === "boolean" ? stored.managerScopeOnlyTeam : def.managerScopeOnlyTeam,
+    categories: { ...def.categories },
+  };
+  const storedCats = (stored.categories as Record<string, Partial<LeaderboardCategorySettings>> | undefined) ?? {};
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const s = storedCats[cat.key];
+    if (s) {
+      merged.categories[cat.key] = {
+        enabled: typeof s.enabled === "boolean" ? s.enabled : merged.categories[cat.key].enabled,
+        sensitive: typeof s.sensitive === "boolean" ? s.sensitive : merged.categories[cat.key].sensitive,
+      };
+    }
+  }
+  return merged;
+}
+
+async function saveLeaderboardSettings(next: LeaderboardSettings): Promise<void> {
+  await pool.query(
+    `insert into system_settings (key, value, updated_at) values ('leaderboards', $1::jsonb, now())
+       on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    [JSON.stringify(next)],
+  );
+}
+
+type PeriodKey = "daily" | "weekly" | "monthly" | "quarterly" | "yearly" | "custom";
+
+function resolvePeriodRange(period: PeriodKey, fromQ: string | null, toQ: string | null): { from: Date; to: Date } {
+  const now = new Date();
+  if (period === "custom" && fromQ && toQ) {
+    const f = new Date(fromQ);
+    let t = new Date(toQ);
+    if (!isNaN(f.getTime()) && !isNaN(t.getTime()) && f <= t) {
+      // Date-only "to" (no time component) is treated as inclusive end-of-day:
+      // bump to the next day midnight so the half-open `< to` query covers it.
+      if (
+        t.getUTCHours() === 0 && t.getUTCMinutes() === 0 &&
+        t.getUTCSeconds() === 0 && t.getUTCMilliseconds() === 0
+      ) {
+        t = new Date(t.getTime() + 24 * 60 * 60 * 1000);
+      }
+      return { from: f, to: t };
+    }
+  }
+  const to = now;
+  const from = new Date(now);
+  if (period === "daily") from.setUTCDate(from.getUTCDate() - 1);
+  else if (period === "weekly") from.setUTCDate(from.getUTCDate() - 7);
+  else if (period === "monthly") from.setUTCMonth(from.getUTCMonth() - 1);
+  else if (period === "quarterly") from.setUTCMonth(from.getUTCMonth() - 3);
+  else if (period === "yearly") from.setUTCFullYear(from.getUTCFullYear() - 1);
+  else from.setUTCMonth(from.getUTCMonth() - 1);
+  return { from, to };
+}
+
+function previousPeriodRange(from: Date, to: Date): { from: Date; to: Date } {
+  const span = to.getTime() - from.getTime();
+  return { from: new Date(from.getTime() - span), to: new Date(from.getTime()) };
+}
+
+// Returns the user IDs eligible to be ranked for the given viewer.
+// Server-side enforcement of: role-level "can appear on leaderboard",
+// per-user opt-out, role/department/team filters, and manager scope.
+async function eligibleUserIds(
+  viewer: PortalUser,
+  settings: LeaderboardSettings,
+  filters: { role?: string | null; department?: string | null; team?: string | null },
+): Promise<{ ids: string[]; users: Map<string, { id: string; name: string; role: string; department: string; avatarUrl: string | null }> }> {
+  const conditions: string[] = ["pu.status = 'active'", "rpp.can_appear_on_leaderboard = true"];
+  const params: unknown[] = [];
+  if (filters.role) { params.push(filters.role); conditions.push(`pu.role = $${params.length}::portal_role`); }
+  if (filters.department) { params.push(filters.department); conditions.push(`pu.department = $${params.length}`); }
+  if (filters.team) { params.push(filters.team); conditions.push(`pu.manager_id = $${params.length}`); }
+  if (settings.managerScopeOnlyTeam && viewer.role === "manager") {
+    params.push(viewer.id);
+    conditions.push(`(pu.manager_id = $${params.length} or pu.id = $${params.length})`);
+  }
+  const sql = `
+    select pu.id, pu.name, pu.role, pu.department, pu.avatar_url
+      from portal_users pu
+      join role_profile_permissions rpp on rpp.role = pu.role::text
+     where ${conditions.join(" and ")}
+       and pu.id not in (select user_id from leaderboard_excluded_users)
+  `;
+  const r = await pool.query<{ id: string; name: string; role: string; department: string; avatar_url: string | null }>(sql, params);
+  const users = new Map<string, { id: string; name: string; role: string; department: string; avatarUrl: string | null }>();
+  for (const row of r.rows) {
+    users.set(row.id, { id: row.id, name: row.name, role: row.role, department: row.department, avatarUrl: row.avatar_url });
+  }
+  return { ids: r.rows.map((r) => r.id), users };
+}
+
+type RawScore = { userId: string; value: number };
+
+async function scoreTicketsClosed(userIds: string[], from: Date, to: Date): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  const r = await pool.query<{ user_id: string; value: string }>(
+    `select assigned_to_id as user_id, count(*)::int as value
+       from tickets
+      where assigned_to_id = any($1::text[]) and resolved_at is not null
+        and resolved_at >= $2 and resolved_at < $3
+      group by 1`,
+    [userIds, from, to],
+  );
+  return r.rows.map((row) => ({ userId: row.user_id, value: Number(row.value) }));
+}
+
+async function scoreFastestResolution(userIds: string[], from: Date, to: Date): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  // Require at least 3 closed tickets so a single one-off win can't dominate.
+  const r = await pool.query<{ user_id: string; value: string }>(
+    `select assigned_to_id as user_id,
+            round(avg(extract(epoch from (resolved_at - created_at)) / 3600.0)::numeric, 2) as value
+       from tickets
+      where assigned_to_id = any($1::text[]) and resolved_at is not null
+        and resolved_at >= $2 and resolved_at < $3
+      group by 1
+     having count(*) >= 3`,
+    [userIds, from, to],
+  );
+  return r.rows.map((row) => ({ userId: row.user_id, value: Number(row.value) }));
+}
+
+async function scoreHoursWorked(userIds: string[], from: Date, to: Date): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  const r = await pool.query<{ user_id: string; value: string }>(
+    `select user_id,
+            round(sum(extract(epoch from (coalesce(clock_out_at, clock_in_at) - clock_in_at)) / 3600.0)::numeric, 2) as value
+       from time_entries
+      where user_id = any($1::text[])
+        and clock_in_at >= $2 and clock_in_at < $3
+      group by 1`,
+    [userIds, from, to],
+  );
+  return r.rows.map((row) => ({ userId: row.user_id, value: Number(row.value) }));
+}
+
+async function scoreBestFirstResponse(userIds: string[], from: Date, to: Date): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  // Reuse the same first-response shape used by the trends endpoint.
+  const r = await pool.query<{ user_id: string; value: string }>(
+    `select t.assigned_to_id as user_id,
+            round(avg(extract(epoch from (fc.first_at - t.created_at)) / 3600.0)::numeric, 2) as value
+       from tickets t
+       join lateral (
+         select min(created_at) as first_at
+           from ticket_comments
+          where ticket_id = t.id and author_id = t.assigned_to_id and created_at >= t.created_at
+       ) fc on fc.first_at is not null
+      where t.assigned_to_id = any($1::text[])
+        and t.created_at >= $2 and t.created_at < $3
+      group by 1
+     having count(*) >= 3`,
+    [userIds, from, to],
+  );
+  return r.rows.map((row) => ({ userId: row.user_id, value: Number(row.value) }));
+}
+
+async function scoreTasksCompleted(userIds: string[], from: Date, to: Date): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  const r = await pool.query<{ user_id: string; value: string }>(
+    `select assigned_to_id as user_id, count(*)::int as value
+       from tasks
+      where assigned_to_id = any($1::text[]) and status = 'Completed'
+        and updated_at >= $2 and updated_at < $3
+      group by 1`,
+    [userIds, from, to],
+  );
+  return r.rows.map((row) => ({ userId: row.user_id, value: Number(row.value) }));
+}
+
+async function scoreAssetsManaged(userIds: string[]): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  // Point-in-time snapshot — assets table doesn't track per-period assignment
+  // history, so this is the count currently assigned to the user.
+  const r = await pool.query<{ user_id: string; value: string }>(
+    `select assigned_user_id as user_id, count(*)::int as value
+       from assets
+      where assigned_user_id = any($1::text[])
+      group by 1`,
+    [userIds],
+  );
+  return r.rows.map((row) => ({ userId: row.user_id, value: Number(row.value) }));
+}
+
+async function scoreMostImproved(userIds: string[], from: Date, to: Date): Promise<RawScore[]> {
+  if (userIds.length === 0) return [];
+  const prev = previousPeriodRange(from, to);
+  const [curr, prior] = await Promise.all([
+    scoreTicketsClosed(userIds, from, to),
+    scoreTicketsClosed(userIds, prev.from, prev.to),
+  ]);
+  const priorMap = new Map(prior.map((s) => [s.userId, s.value]));
+  const out: RawScore[] = [];
+  for (const c of curr) {
+    const p = priorMap.get(c.userId) ?? 0;
+    if (p === 0 && c.value === 0) continue;
+    // Use absolute delta when there's no baseline so brand-new contributors
+    // surface at all, otherwise straight percentage change.
+    const delta = p === 0 ? c.value * 100 : ((c.value - p) / p) * 100;
+    out.push({ userId: c.userId, value: Math.round(delta * 10) / 10 });
+  }
+  return out;
+}
+
+function rankCategory(meta: LeaderboardCategoryMeta, scores: RawScore[], topN = 10): RawScore[] {
+  const sorted = [...scores].sort((a, b) =>
+    meta.direction === "desc" ? b.value - a.value : a.value - b.value,
+  );
+  return sorted.slice(0, topN);
+}
+
+const requireLeaderboardAdmin = (req: AuthedRequest, res: Response, next: NextFunction) => {
+  const role = req.portalUser?.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  next();
+};
+
+router.get("/leaderboards", async (req: AuthedRequest, res) => {
+  await seed();
+  const viewer = req.portalUser!;
+  const settings = await getLeaderboardSettings();
+  if (!settings.enabled) {
+    res.json({
+      enabled: false,
+      period: "monthly",
+      from: new Date().toISOString(),
+      to: new Date().toISOString(),
+      scope: { role: null, department: null, team: null, managerOnlyTeam: settings.managerScopeOnlyTeam && viewer.role === "manager" },
+      categories: [],
+    });
+    return;
+  }
+
+  const periodRaw = String(req.query.period ?? "monthly");
+  const period: PeriodKey = (["daily", "weekly", "monthly", "quarterly", "yearly", "custom"] as PeriodKey[]).includes(
+    periodRaw as PeriodKey,
+  )
+    ? (periodRaw as PeriodKey)
+    : "monthly";
+  const fromQ = req.query.from ? String(req.query.from) : null;
+  const toQ = req.query.to ? String(req.query.to) : null;
+  const { from, to } = resolvePeriodRange(period, fromQ, toQ);
+
+  const filters = {
+    role: req.query.role ? String(req.query.role) : null,
+    department: req.query.department ? String(req.query.department) : null,
+    team: req.query.team ? String(req.query.team) : null,
+  };
+
+  const { ids, users } = await eligibleUserIds(viewer, settings, filters);
+  const isAdminLike = viewer.role === "super_admin" || viewer.role === "admin";
+
+  const out: {
+    key: LeaderboardCategoryKey;
+    name: string;
+    description: string;
+    unit: string;
+    direction: "desc" | "asc";
+    sensitive: boolean;
+    noData: boolean;
+    entries: { rank: number; userId: string; userName: string; role: string; department: string; avatarUrl: string | null; value: number }[];
+  }[] = [];
+
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const cfg = settings.categories[cat.key];
+    if (!cfg.enabled) continue;
+    if (cfg.sensitive && !isAdminLike) continue;
+
+    let scores: RawScore[];
+    if (cat.key === "ticketsClosed") scores = await scoreTicketsClosed(ids, from, to);
+    else if (cat.key === "fastestResolution") scores = await scoreFastestResolution(ids, from, to);
+    else if (cat.key === "mostHoursWorked") scores = await scoreHoursWorked(ids, from, to);
+    else if (cat.key === "bestFirstResponse") scores = await scoreBestFirstResponse(ids, from, to);
+    else if (cat.key === "mostTasksCompleted") scores = await scoreTasksCompleted(ids, from, to);
+    else if (cat.key === "mostAssetsManaged") scores = await scoreAssetsManaged(ids);
+    else scores = await scoreMostImproved(ids, from, to);
+
+    const ranked = rankCategory(cat, scores);
+    out.push({
+      key: cat.key,
+      name: cat.name,
+      description: cat.description,
+      unit: cat.unit,
+      direction: cat.direction,
+      sensitive: cfg.sensitive,
+      noData: ranked.length === 0,
+      entries: ranked.map((s, i) => {
+        const u = users.get(s.userId);
+        return {
+          rank: i + 1,
+          userId: s.userId,
+          userName: u?.name ?? "(unknown)",
+          role: u?.role ?? "",
+          department: u?.department ?? "",
+          avatarUrl: u?.avatarUrl ?? null,
+          value: s.value,
+        };
+      }),
+    });
+  }
+
+  res.json({
+    enabled: true,
+    period,
+    from: from.toISOString(),
+    to: to.toISOString(),
+    scope: {
+      role: filters.role,
+      department: filters.department,
+      team: filters.team,
+      managerOnlyTeam: settings.managerScopeOnlyTeam && viewer.role === "manager",
+    },
+    categories: out,
+  });
+});
+
+router.get("/leaderboards/admin/settings", requireLeaderboardAdmin, async (_req: AuthedRequest, res) => {
+  await seed();
+  const settings = await getLeaderboardSettings();
+  res.json({
+    settings,
+    catalog: LEADERBOARD_CATEGORIES.map((c) => ({
+      key: c.key,
+      name: c.name,
+      description: c.description,
+      unit: c.unit,
+      direction: c.direction,
+    })),
+  });
+});
+
+router.patch("/leaderboards/admin/settings", requireLeaderboardAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const current = await getLeaderboardSettings();
+  const body = (req.body ?? {}) as Partial<LeaderboardSettings>;
+  const next: LeaderboardSettings = {
+    enabled: typeof body.enabled === "boolean" ? body.enabled : current.enabled,
+    managerScopeOnlyTeam:
+      typeof body.managerScopeOnlyTeam === "boolean" ? body.managerScopeOnlyTeam : current.managerScopeOnlyTeam,
+    categories: { ...current.categories },
+  };
+  const incoming = (body.categories ?? {}) as Record<string, Partial<LeaderboardCategorySettings>>;
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const patch = incoming[cat.key];
+    if (!patch) continue;
+    next.categories[cat.key] = {
+      enabled: typeof patch.enabled === "boolean" ? patch.enabled : current.categories[cat.key].enabled,
+      sensitive: typeof patch.sensitive === "boolean" ? patch.sensitive : current.categories[cat.key].sensitive,
+    };
+  }
+  await saveLeaderboardSettings(next);
+  await audit(actor.id, "leaderboard_settings_update", "leaderboard", "settings", `${actor.name} updated leaderboard settings`);
+  res.json(next);
+});
+
+router.get("/leaderboards/admin/exclusions", requireLeaderboardAdmin, async (_req: AuthedRequest, res) => {
+  await seed();
+  const r = await pool.query<{
+    user_id: string;
+    excluded_by_id: string | null;
+    reason: string;
+    created_at: Date;
+    user_name: string;
+    user_role: string;
+    actor_name: string | null;
+  }>(
+    `select e.user_id, e.excluded_by_id, e.reason, e.created_at,
+            pu.name as user_name, pu.role as user_role,
+            actor.name as actor_name
+       from leaderboard_excluded_users e
+       left join portal_users pu on pu.id = e.user_id
+       left join portal_users actor on actor.id = e.excluded_by_id
+      order by e.created_at desc`,
+  );
+  res.json(r.rows.map((row) => ({
+    userId: row.user_id,
+    userName: row.user_name ?? "(removed user)",
+    userRole: row.user_role ?? "",
+    excludedById: row.excluded_by_id,
+    excludedByName: row.actor_name,
+    reason: row.reason ?? "",
+    createdAt: iso(row.created_at) ?? today(),
+  })));
+});
+
+router.post("/leaderboards/admin/exclusions", requireLeaderboardAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const userId = String(req.body?.userId ?? "").trim();
+  const reason = String(req.body?.reason ?? "");
+  if (!userId) { res.status(400).json({ message: "userId is required" }); return; }
+  const exists = await pool.query<{ id: string; name: string }>("select id, name from portal_users where id = $1", [userId]);
+  if (!exists.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  await pool.query(
+    `insert into leaderboard_excluded_users (user_id, excluded_by_id, reason)
+     values ($1,$2,$3)
+     on conflict (user_id) do update set excluded_by_id = excluded.excluded_by_id, reason = excluded.reason, created_at = now()`,
+    [userId, actor.id, reason],
+  );
+  await audit(actor.id, "leaderboard_exclude", "leaderboard", userId, `${actor.name} excluded ${exists.rows[0].name} from leaderboards`);
+  res.status(201).json({ userId, reason });
+});
+
+router.delete("/leaderboards/admin/exclusions/:userId", requireLeaderboardAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const userId = String(req.params.userId);
+  const r = await pool.query("delete from leaderboard_excluded_users where user_id = $1", [userId]);
+  if ((r.rowCount ?? 0) > 0) {
+    await audit(actor.id, "leaderboard_unexclude", "leaderboard", userId, `${actor.name} re-included a user on leaderboards`);
+  }
+  res.status(204).end();
 });
 
 export default router;

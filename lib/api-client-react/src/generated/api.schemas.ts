@@ -1479,6 +1479,127 @@ export interface BadgeAuditEntry {
   createdAt: string;
 }
 
+export interface LeaderboardCategorySettings {
+  enabled: boolean;
+  sensitive: boolean;
+}
+
+export type LeaderboardSettingsCategories = {
+  [key: string]: LeaderboardCategorySettings;
+};
+
+export interface LeaderboardSettings {
+  enabled: boolean;
+  managerScopeOnlyTeam: boolean;
+  categories: LeaderboardSettingsCategories;
+}
+
+export type LeaderboardSettingsUpdateCategories = {
+  [key: string]: {
+    enabled?: boolean;
+    sensitive?: boolean;
+  };
+};
+
+export interface LeaderboardSettingsUpdate {
+  enabled?: boolean;
+  managerScopeOnlyTeam?: boolean;
+  categories?: LeaderboardSettingsUpdateCategories;
+}
+
+export type LeaderboardCategoryMetaDirection =
+  (typeof LeaderboardCategoryMetaDirection)[keyof typeof LeaderboardCategoryMetaDirection];
+
+export const LeaderboardCategoryMetaDirection = {
+  asc: "asc",
+  desc: "desc",
+} as const;
+
+export interface LeaderboardCategoryMeta {
+  key: string;
+  name: string;
+  description: string;
+  unit: string;
+  direction: LeaderboardCategoryMetaDirection;
+}
+
+export interface LeaderboardSettingsResponse {
+  settings: LeaderboardSettings;
+  catalog: LeaderboardCategoryMeta[];
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  userName: string;
+  role: string;
+  department: string;
+  avatarUrl?: string | null;
+  value: number;
+}
+
+export type LeaderboardCategoryDirection =
+  (typeof LeaderboardCategoryDirection)[keyof typeof LeaderboardCategoryDirection];
+
+export const LeaderboardCategoryDirection = {
+  asc: "asc",
+  desc: "desc",
+} as const;
+
+export interface LeaderboardCategory {
+  key: string;
+  name: string;
+  description: string;
+  unit: string;
+  direction: LeaderboardCategoryDirection;
+  sensitive: boolean;
+  noData: boolean;
+  entries: LeaderboardEntry[];
+}
+
+export interface LeaderboardScope {
+  role?: string | null;
+  department?: string | null;
+  team?: string | null;
+  managerOnlyTeam: boolean;
+}
+
+export type LeaderboardsResponsePeriod =
+  (typeof LeaderboardsResponsePeriod)[keyof typeof LeaderboardsResponsePeriod];
+
+export const LeaderboardsResponsePeriod = {
+  daily: "daily",
+  weekly: "weekly",
+  monthly: "monthly",
+  quarterly: "quarterly",
+  yearly: "yearly",
+  custom: "custom",
+} as const;
+
+export interface LeaderboardsResponse {
+  enabled: boolean;
+  period: LeaderboardsResponsePeriod;
+  from: string;
+  to: string;
+  scope: LeaderboardScope;
+  categories: LeaderboardCategory[];
+}
+
+export interface LeaderboardExclusion {
+  userId: string;
+  userName: string;
+  userRole: string;
+  excludedById?: string | null;
+  excludedByName?: string | null;
+  reason: string;
+  createdAt: string;
+}
+
+export interface LeaderboardExclusionInput {
+  userId: string;
+  reason?: string;
+}
+
 export type PtoRequestType =
   (typeof PtoRequestType)[keyof typeof PtoRequestType];
 
@@ -1856,6 +1977,27 @@ export type ListUserBadgeHistoryParams = {
    */
   limit?: number;
 };
+
+export type GetLeaderboardsParams = {
+  period?: GetLeaderboardsPeriod;
+  from?: string;
+  to?: string;
+  role?: string;
+  department?: string;
+  team?: string;
+};
+
+export type GetLeaderboardsPeriod =
+  (typeof GetLeaderboardsPeriod)[keyof typeof GetLeaderboardsPeriod];
+
+export const GetLeaderboardsPeriod = {
+  daily: "daily",
+  weekly: "weekly",
+  monthly: "monthly",
+  quarterly: "quarterly",
+  yearly: "yearly",
+  custom: "custom",
+} as const;
 
 export type GlobalSearchParams = {
   q: string;

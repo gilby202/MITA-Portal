@@ -21,6 +21,7 @@ import {
   UserCheck,
   Volume2,
   VolumeX,
+  Trophy,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
@@ -64,6 +65,7 @@ const navigation = [
   { name: "Checklists", href: "/checklists", icon: ListChecks },
   { name: "Activity", href: "/activity", icon: Activity },
   { name: "Reports", href: "/reports", icon: BarChart3 },
+  { name: "Leaderboards", href: "/leaderboards", icon: Trophy },
 ];
 
 const ADMIN_LABEL: Record<string, string> = {

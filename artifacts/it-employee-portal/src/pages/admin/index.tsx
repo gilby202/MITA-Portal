@@ -10,8 +10,9 @@ import PermissionsAdmin from "./permissions";
 import { ChecklistTemplatesCard } from "./checklist-templates";
 import { AdminProfileSettings } from "./profile-settings";
 import { BadgesAdminCard } from "./badges";
+import AdminLeaderboards from "./leaderboards";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -98,6 +99,10 @@ export default function Admin() {
               <Award className="h-4 w-4 mr-2" />
               Badges
             </TabsTrigger>
+            <TabsTrigger value="leaderboards">
+              <Trophy className="h-4 w-4 mr-2" />
+              Leaderboards
+            </TabsTrigger>
             <TabsTrigger value="system">
               <Settings className="h-4 w-4 mr-2" />
               System
@@ -180,6 +185,16 @@ export default function Admin() {
                 description="Manage the badge catalogue, watch real-time grant activity, and award one-off badges from any user's profile."
               />
               <BadgesAdminCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="leaderboards" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Leaderboards"
+                description="Toggle the master switch, enable individual category cards, mark sensitive ones admin-only, and exclude specific users."
+              />
+              <AdminLeaderboards />
             </div>
           </TabsContent>
 

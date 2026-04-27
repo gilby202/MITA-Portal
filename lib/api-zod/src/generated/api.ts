@@ -4329,6 +4329,148 @@ export const ListUserBadgeHistoryResponse = zod.array(
 );
 
 /**
+ * @summary Get all leaderboard categories for a period and scope
+ */
+export const GetLeaderboardsQueryParams = zod.object({
+  period: zod
+    .enum(["daily", "weekly", "monthly", "quarterly", "yearly", "custom"])
+    .optional(),
+  from: zod.date().optional(),
+  to: zod.date().optional(),
+  role: zod.coerce.string().optional(),
+  department: zod.coerce.string().optional(),
+  team: zod.coerce.string().optional(),
+});
+
+export const GetLeaderboardsResponse = zod.object({
+  enabled: zod.boolean(),
+  period: zod.enum([
+    "daily",
+    "weekly",
+    "monthly",
+    "quarterly",
+    "yearly",
+    "custom",
+  ]),
+  from: zod.string(),
+  to: zod.string(),
+  scope: zod.object({
+    role: zod.string().nullish(),
+    department: zod.string().nullish(),
+    team: zod.string().nullish(),
+    managerOnlyTeam: zod.boolean(),
+  }),
+  categories: zod.array(
+    zod.object({
+      key: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+      unit: zod.string(),
+      direction: zod.enum(["asc", "desc"]),
+      sensitive: zod.boolean(),
+      noData: zod.boolean(),
+      entries: zod.array(
+        zod.object({
+          rank: zod.number(),
+          userId: zod.string(),
+          userName: zod.string(),
+          role: zod.string(),
+          department: zod.string(),
+          avatarUrl: zod.string().nullish(),
+          value: zod.number(),
+        }),
+      ),
+    }),
+  ),
+});
+
+/**
+ * @summary Get leaderboard global settings + category catalog (admin)
+ */
+export const GetLeaderboardSettingsResponse = zod.object({
+  settings: zod.object({
+    enabled: zod.boolean(),
+    managerScopeOnlyTeam: zod.boolean(),
+    categories: zod.record(
+      zod.string(),
+      zod.object({
+        enabled: zod.boolean(),
+        sensitive: zod.boolean(),
+      }),
+    ),
+  }),
+  catalog: zod.array(
+    zod.object({
+      key: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+      unit: zod.string(),
+      direction: zod.enum(["asc", "desc"]),
+    }),
+  ),
+});
+
+/**
+ * @summary Update leaderboard settings (admin)
+ */
+export const UpdateLeaderboardSettingsBody = zod.object({
+  enabled: zod.boolean().optional(),
+  managerScopeOnlyTeam: zod.boolean().optional(),
+  categories: zod
+    .record(
+      zod.string(),
+      zod.object({
+        enabled: zod.boolean().optional(),
+        sensitive: zod.boolean().optional(),
+      }),
+    )
+    .optional(),
+});
+
+export const UpdateLeaderboardSettingsResponse = zod.object({
+  enabled: zod.boolean(),
+  managerScopeOnlyTeam: zod.boolean(),
+  categories: zod.record(
+    zod.string(),
+    zod.object({
+      enabled: zod.boolean(),
+      sensitive: zod.boolean(),
+    }),
+  ),
+});
+
+/**
+ * @summary List users explicitly excluded from leaderboards (admin)
+ */
+export const ListLeaderboardExclusionsResponseItem = zod.object({
+  userId: zod.string(),
+  userName: zod.string(),
+  userRole: zod.string(),
+  excludedById: zod.string().nullish(),
+  excludedByName: zod.string().nullish(),
+  reason: zod.string(),
+  createdAt: zod.string(),
+});
+export const ListLeaderboardExclusionsResponse = zod.array(
+  ListLeaderboardExclusionsResponseItem,
+);
+
+/**
+ * @summary Exclude a user from leaderboards (admin)
+ */
+export const AddLeaderboardExclusionBody = zod.object({
+  userId: zod.string(),
+  reason: zod.string().optional(),
+});
+
+/**
+ * @summary Remove a user's leaderboard exclusion (admin)
+ */
+export const RemoveLeaderboardExclusionParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+/**
  * @summary Global role-aware search
  */
 export const GlobalSearchQueryParams = zod.object({

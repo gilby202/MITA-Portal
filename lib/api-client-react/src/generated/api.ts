@@ -57,6 +57,7 @@ import type {
   Feature,
   GetCurrentChecklistParams,
   GetDashboardParams,
+  GetLeaderboardsParams,
   GetMyTimesheetParams,
   GetProfileTrendsParams,
   GetReportAuditParams,
@@ -67,6 +68,12 @@ import type {
   GetReportTimeParams,
   GlobalSearchParams,
   HealthStatus,
+  LeaderboardExclusion,
+  LeaderboardExclusionInput,
+  LeaderboardSettings,
+  LeaderboardSettingsResponse,
+  LeaderboardSettingsUpdate,
+  LeaderboardsResponse,
   ListActivityParams,
   ListAdminTimesheetsParams,
   ListBadgeAuditLogParams,
@@ -12264,6 +12271,519 @@ export function useListUserBadgeHistory<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Get all leaderboard categories for a period and scope
+ */
+export const getGetLeaderboardsUrl = (params?: GetLeaderboardsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/leaderboards?${stringifiedParams}`
+    : `/api/leaderboards`;
+};
+
+export const getLeaderboards = async (
+  params?: GetLeaderboardsParams,
+  options?: RequestInit,
+): Promise<LeaderboardsResponse> => {
+  return customFetch<LeaderboardsResponse>(getGetLeaderboardsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetLeaderboardsQueryKey = (params?: GetLeaderboardsParams) => {
+  return [`/api/leaderboards`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetLeaderboardsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLeaderboards>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLeaderboardsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLeaderboards>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetLeaderboardsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getLeaderboards>>> = ({
+    signal,
+  }) => getLeaderboards(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLeaderboards>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLeaderboardsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLeaderboards>>
+>;
+export type GetLeaderboardsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get all leaderboard categories for a period and scope
+ */
+
+export function useGetLeaderboards<
+  TData = Awaited<ReturnType<typeof getLeaderboards>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: GetLeaderboardsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getLeaderboards>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLeaderboardsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Get leaderboard global settings + category catalog (admin)
+ */
+export const getGetLeaderboardSettingsUrl = () => {
+  return `/api/leaderboards/admin/settings`;
+};
+
+export const getLeaderboardSettings = async (
+  options?: RequestInit,
+): Promise<LeaderboardSettingsResponse> => {
+  return customFetch<LeaderboardSettingsResponse>(
+    getGetLeaderboardSettingsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetLeaderboardSettingsQueryKey = () => {
+  return [`/api/leaderboards/admin/settings`] as const;
+};
+
+export const getGetLeaderboardSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getLeaderboardSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getLeaderboardSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetLeaderboardSettingsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getLeaderboardSettings>>
+  > = ({ signal }) => getLeaderboardSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getLeaderboardSettings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetLeaderboardSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getLeaderboardSettings>>
+>;
+export type GetLeaderboardSettingsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get leaderboard global settings + category catalog (admin)
+ */
+
+export function useGetLeaderboardSettings<
+  TData = Awaited<ReturnType<typeof getLeaderboardSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getLeaderboardSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetLeaderboardSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update leaderboard settings (admin)
+ */
+export const getUpdateLeaderboardSettingsUrl = () => {
+  return `/api/leaderboards/admin/settings`;
+};
+
+export const updateLeaderboardSettings = async (
+  leaderboardSettingsUpdate: LeaderboardSettingsUpdate,
+  options?: RequestInit,
+): Promise<LeaderboardSettings> => {
+  return customFetch<LeaderboardSettings>(getUpdateLeaderboardSettingsUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(leaderboardSettingsUpdate),
+  });
+};
+
+export const getUpdateLeaderboardSettingsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateLeaderboardSettings>>,
+    TError,
+    { data: BodyType<LeaderboardSettingsUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateLeaderboardSettings>>,
+  TError,
+  { data: BodyType<LeaderboardSettingsUpdate> },
+  TContext
+> => {
+  const mutationKey = ["updateLeaderboardSettings"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateLeaderboardSettings>>,
+    { data: BodyType<LeaderboardSettingsUpdate> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateLeaderboardSettings(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateLeaderboardSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateLeaderboardSettings>>
+>;
+export type UpdateLeaderboardSettingsMutationBody =
+  BodyType<LeaderboardSettingsUpdate>;
+export type UpdateLeaderboardSettingsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update leaderboard settings (admin)
+ */
+export const useUpdateLeaderboardSettings = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateLeaderboardSettings>>,
+    TError,
+    { data: BodyType<LeaderboardSettingsUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateLeaderboardSettings>>,
+  TError,
+  { data: BodyType<LeaderboardSettingsUpdate> },
+  TContext
+> => {
+  return useMutation(getUpdateLeaderboardSettingsMutationOptions(options));
+};
+
+/**
+ * @summary List users explicitly excluded from leaderboards (admin)
+ */
+export const getListLeaderboardExclusionsUrl = () => {
+  return `/api/leaderboards/admin/exclusions`;
+};
+
+export const listLeaderboardExclusions = async (
+  options?: RequestInit,
+): Promise<LeaderboardExclusion[]> => {
+  return customFetch<LeaderboardExclusion[]>(
+    getListLeaderboardExclusionsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListLeaderboardExclusionsQueryKey = () => {
+  return [`/api/leaderboards/admin/exclusions`] as const;
+};
+
+export const getListLeaderboardExclusionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listLeaderboardExclusions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listLeaderboardExclusions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListLeaderboardExclusionsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listLeaderboardExclusions>>
+  > = ({ signal }) => listLeaderboardExclusions({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listLeaderboardExclusions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListLeaderboardExclusionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listLeaderboardExclusions>>
+>;
+export type ListLeaderboardExclusionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List users explicitly excluded from leaderboards (admin)
+ */
+
+export function useListLeaderboardExclusions<
+  TData = Awaited<ReturnType<typeof listLeaderboardExclusions>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listLeaderboardExclusions>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListLeaderboardExclusionsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Exclude a user from leaderboards (admin)
+ */
+export const getAddLeaderboardExclusionUrl = () => {
+  return `/api/leaderboards/admin/exclusions`;
+};
+
+export const addLeaderboardExclusion = async (
+  leaderboardExclusionInput: LeaderboardExclusionInput,
+  options?: RequestInit,
+): Promise<LeaderboardExclusionInput> => {
+  return customFetch<LeaderboardExclusionInput>(
+    getAddLeaderboardExclusionUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(leaderboardExclusionInput),
+    },
+  );
+};
+
+export const getAddLeaderboardExclusionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addLeaderboardExclusion>>,
+    TError,
+    { data: BodyType<LeaderboardExclusionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addLeaderboardExclusion>>,
+  TError,
+  { data: BodyType<LeaderboardExclusionInput> },
+  TContext
+> => {
+  const mutationKey = ["addLeaderboardExclusion"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addLeaderboardExclusion>>,
+    { data: BodyType<LeaderboardExclusionInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return addLeaderboardExclusion(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddLeaderboardExclusionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addLeaderboardExclusion>>
+>;
+export type AddLeaderboardExclusionMutationBody =
+  BodyType<LeaderboardExclusionInput>;
+export type AddLeaderboardExclusionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Exclude a user from leaderboards (admin)
+ */
+export const useAddLeaderboardExclusion = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addLeaderboardExclusion>>,
+    TError,
+    { data: BodyType<LeaderboardExclusionInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addLeaderboardExclusion>>,
+  TError,
+  { data: BodyType<LeaderboardExclusionInput> },
+  TContext
+> => {
+  return useMutation(getAddLeaderboardExclusionMutationOptions(options));
+};
+
+/**
+ * @summary Remove a user's leaderboard exclusion (admin)
+ */
+export const getRemoveLeaderboardExclusionUrl = (userId: string) => {
+  return `/api/leaderboards/admin/exclusions/${userId}`;
+};
+
+export const removeLeaderboardExclusion = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRemoveLeaderboardExclusionUrl(userId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getRemoveLeaderboardExclusionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeLeaderboardExclusion>>,
+    TError,
+    { userId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removeLeaderboardExclusion>>,
+  TError,
+  { userId: string },
+  TContext
+> => {
+  const mutationKey = ["removeLeaderboardExclusion"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeLeaderboardExclusion>>,
+    { userId: string }
+  > = (props) => {
+    const { userId } = props ?? {};
+
+    return removeLeaderboardExclusion(userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveLeaderboardExclusionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removeLeaderboardExclusion>>
+>;
+
+export type RemoveLeaderboardExclusionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Remove a user's leaderboard exclusion (admin)
+ */
+export const useRemoveLeaderboardExclusion = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeLeaderboardExclusion>>,
+    TError,
+    { userId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof removeLeaderboardExclusion>>,
+  TError,
+  { userId: string },
+  TContext
+> => {
+  return useMutation(getRemoveLeaderboardExclusionMutationOptions(options));
+};
 
 /**
  * @summary Global role-aware search

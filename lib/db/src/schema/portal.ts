@@ -446,4 +446,16 @@ export const badgeAuditLogTable = pgTable("badge_audit_log", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// ---------- Leaderboards (Task #63) ----------
+// Explicit per-user opt-out from leaderboards. Role-level opt-out is handled
+// by the existing role_profile_permissions.can_appear_on_leaderboard flag.
+// Global config (master switch, per-category enabled, sensitive flags,
+// manager-scope toggle) lives in system_settings under key 'leaderboards'.
+export const leaderboardExcludedUsersTable = pgTable("leaderboard_excluded_users", {
+  userId: text("user_id").primaryKey(),
+  excludedById: text("excluded_by_id"),
+  reason: text("reason").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type PortalUser = typeof portalUsersTable.$inferSelect;

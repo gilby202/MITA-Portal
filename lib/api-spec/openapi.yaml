@@ -2451,6 +2451,118 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/BadgeAuditEntry"
+  /leaderboards:
+    get:
+      operationId: getLeaderboards
+      tags: [portal]
+      summary: Get all leaderboard categories for a period and scope
+      parameters:
+        - name: period
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [daily, weekly, monthly, quarterly, yearly, custom]
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: role
+          in: query
+          required: false
+          schema: { type: string }
+        - name: department
+          in: query
+          required: false
+          schema: { type: string }
+        - name: team
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Leaderboards response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardsResponse"
+  /leaderboards/admin/settings:
+    get:
+      operationId: getLeaderboardSettings
+      tags: [portal]
+      summary: Get leaderboard global settings + category catalog (admin)
+      responses:
+        "200":
+          description: Settings + catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardSettingsResponse"
+    patch:
+      operationId: updateLeaderboardSettings
+      tags: [portal]
+      summary: Update leaderboard settings (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaderboardSettingsUpdate"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardSettings"
+  /leaderboards/admin/exclusions:
+    get:
+      operationId: listLeaderboardExclusions
+      tags: [portal]
+      summary: List users explicitly excluded from leaderboards (admin)
+      responses:
+        "200":
+          description: Exclusion list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LeaderboardExclusion"
+    post:
+      operationId: addLeaderboardExclusion
+      tags: [portal]
+      summary: Exclude a user from leaderboards (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaderboardExclusionInput"
+      responses:
+        "201":
+          description: Excluded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaderboardExclusionInput"
+  /leaderboards/admin/exclusions/{userId}:
+    delete:
+      operationId: removeLeaderboardExclusion
+      tags: [portal]
+      summary: Remove a user's leaderboard exclusion (admin)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Removed
   /search:
     get:
       operationId: globalSearch
@@ -3994,6 +4106,118 @@ components:
           additionalProperties: true
         createdAt: { type: string }
       required: [id, badgeKey, badgeName, action, reason, metadata, createdAt]
+    LeaderboardCategorySettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        sensitive: { type: boolean }
+      required: [enabled, sensitive]
+    LeaderboardSettings:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        managerScopeOnlyTeam: { type: boolean }
+        categories:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/LeaderboardCategorySettings"
+      required: [enabled, managerScopeOnlyTeam, categories]
+    LeaderboardSettingsUpdate:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        managerScopeOnlyTeam: { type: boolean }
+        categories:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              enabled: { type: boolean }
+              sensitive: { type: boolean }
+    LeaderboardCategoryMeta:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        unit: { type: string }
+        direction: { type: string, enum: [asc, desc] }
+      required: [key, name, description, unit, direction]
+    LeaderboardSettingsResponse:
+      type: object
+      properties:
+        settings:
+          $ref: "#/components/schemas/LeaderboardSettings"
+        catalog:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardCategoryMeta"
+      required: [settings, catalog]
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank: { type: integer }
+        userId: { type: string }
+        userName: { type: string }
+        role: { type: string }
+        department: { type: string }
+        avatarUrl: { type: string, nullable: true }
+        value: { type: number }
+      required: [rank, userId, userName, role, department, value]
+    LeaderboardCategory:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        unit: { type: string }
+        direction: { type: string, enum: [asc, desc] }
+        sensitive: { type: boolean }
+        noData: { type: boolean }
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardEntry"
+      required: [key, name, description, unit, direction, sensitive, noData, entries]
+    LeaderboardScope:
+      type: object
+      properties:
+        role: { type: string, nullable: true }
+        department: { type: string, nullable: true }
+        team: { type: string, nullable: true }
+        managerOnlyTeam: { type: boolean }
+      required: [managerOnlyTeam]
+    LeaderboardsResponse:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        period: { type: string, enum: [daily, weekly, monthly, quarterly, yearly, custom] }
+        from: { type: string }
+        to: { type: string }
+        scope:
+          $ref: "#/components/schemas/LeaderboardScope"
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaderboardCategory"
+      required: [enabled, period, from, to, scope, categories]
+    LeaderboardExclusion:
+      type: object
+      properties:
+        userId: { type: string }
+        userName: { type: string }
+        userRole: { type: string }
+        excludedById: { type: string, nullable: true }
+        excludedByName: { type: string, nullable: true }
+        reason: { type: string }
+        createdAt: { type: string }
+      required: [userId, userName, userRole, reason, createdAt]
+    LeaderboardExclusionInput:
+      type: object
+      properties:
+        userId: { type: string }
+        reason: { type: string }
+      required: [userId]
     PtoRequest:
       type: object
       properties:
