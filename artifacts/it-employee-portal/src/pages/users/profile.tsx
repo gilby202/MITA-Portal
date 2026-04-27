@@ -1171,18 +1171,18 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
   const earnedKey = ["user-badges", userId];
   const earnedQuery = useQuery({
     queryKey: earnedKey,
-    queryFn: () => customFetch<UserBadgeDto[]>(`/users/${userId}/badges`),
+    queryFn: () => customFetch<UserBadgeDto[]>(`/api/users/${userId}/badges`),
   });
   const defsQuery = useQuery({
     queryKey: ["badge-definitions"],
-    queryFn: () => customFetch<BadgeDefDto[]>(`/badges/definitions`),
+    queryFn: () => customFetch<BadgeDefDto[]>(`/api/badges/definitions`),
     enabled: isAdminLike,
   });
   const historyKey = ["user-badge-history", userId];
   const historyQuery = useQuery({
     queryKey: historyKey,
     queryFn: () =>
-      customFetch<BadgeAuditDto[]>(`/users/${userId}/badges/history?limit=50`),
+      customFetch<BadgeAuditDto[]>(`/api/users/${userId}/badges/history?limit=50`),
     enabled: isHistoryViewer,
   });
   // Mirror backend's `canEditOwn` gate on self hide/show.
@@ -1209,7 +1209,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
 
   const toggleHidden = useMutation({
     mutationFn: async (vars: { badgeKey: string; hidden: boolean }) =>
-      customFetch<UserBadgeDto>(`/users/${userId}/badges/${vars.badgeKey}`, {
+      customFetch<UserBadgeDto>(`/api/users/${userId}/badges/${vars.badgeKey}`, {
         method: "PATCH",
         body: JSON.stringify({ hidden: vars.hidden }),
       }),
@@ -1219,7 +1219,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
 
   const award = useMutation({
     mutationFn: async (vars: { badgeKey: string; reason: string }) =>
-      customFetch<UserBadgeDto>(`/users/${userId}/badges/${vars.badgeKey}/award`, {
+      customFetch<UserBadgeDto>(`/api/users/${userId}/badges/${vars.badgeKey}/award`, {
         method: "POST",
         body: JSON.stringify({ reason: vars.reason }),
       }),
@@ -1233,7 +1233,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
 
   const revoke = useMutation({
     mutationFn: async (args: { badgeKey: string; reason: string }) =>
-      customFetch<void>(`/users/${userId}/badges/${args.badgeKey}/revoke`, { method: "POST", body: JSON.stringify({ reason: args.reason }) }),
+      customFetch<void>(`/api/users/${userId}/badges/${args.badgeKey}/revoke`, { method: "POST", body: JSON.stringify({ reason: args.reason }) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: earnedKey });
       toast({ title: "Badge revoked" });
