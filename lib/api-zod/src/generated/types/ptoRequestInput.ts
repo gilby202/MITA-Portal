@@ -12,4 +12,6 @@ export interface PtoRequestInput {
   startDate: string;
   endDate: string;
   notes?: string;
+  /** Viewer's local calendar day (YYYY-MM-DD). Used so the advance-notice check matches the day the user sees in the schedule, regardless of UTC offset. */
+  clientToday?: string;
 }

@@ -20,7 +20,15 @@ type PtoType = (typeof PTO_TYPES)[number];
 type PolicyError = { message: string; field?: string; code?: string };
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  // Use the viewer's local calendar day so the dialog default and notice math
+  // line up with the day they see in the Schedule grid (which renders cells
+  // from the browser's local date). Using `toISOString()` here would shift to
+  // UTC and pre-fill yesterday for users on negative-UTC offsets near midnight.
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 function addDays(iso: string, days: number): string {
@@ -65,7 +73,7 @@ export function RequestTimeOffDialog({
     setServerError(null);
     try {
       await create.mutateAsync({
-        data: { type, startDate, endDate, notes },
+        data: { type, startDate, endDate, notes, clientToday: todayIso() },
       });
       qc.invalidateQueries({ queryKey: getListPtoRequestsQueryKey() });
       toast({ title: "Time off requested", description: "Your request is pending approval." });

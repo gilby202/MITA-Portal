@@ -7782,7 +7782,22 @@ router.post("/pto-requests", async (req: AuthedRequest, res) => {
 
   const policy = await loadPtoPolicy();
   const lengthDays = daysBetween(start, end);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  // Prefer the viewer's local "today" so the advance-notice check matches the
+  // day the user sees in the schedule. We trust `clientToday` only when it's
+  // within ±1 day of UTC today — the largest difference any real timezone
+  // offset can produce — so a malicious client can't backdate `clientToday`
+  // to bypass `minNoticeDays`. Fall back to UTC otherwise.
+  const utcTodayStr = new Date().toISOString().slice(0, 10);
+  let todayStr = utcTodayStr;
+  if (body.clientToday && isIsoDate(body.clientToday)) {
+    const diffDays = Math.round(
+      (new Date(`${body.clientToday}T00:00:00Z`).getTime() -
+        new Date(`${utcTodayStr}T00:00:00Z`).getTime()) / 86400000,
+    );
+    if (Math.abs(diffDays) <= 1) {
+      todayStr = body.clientToday;
+    }
+  }
   const noticeDays = Math.floor(
     (new Date(`${start}T00:00:00Z`).getTime() - new Date(`${todayStr}T00:00:00Z`).getTime()) / 86400000,
   );
