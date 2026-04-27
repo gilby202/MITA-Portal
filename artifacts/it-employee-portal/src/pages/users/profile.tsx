@@ -160,6 +160,10 @@ function formatWeekRange(start: string, end: string): string {
   return `${fmt(start)} → ${fmt(end)}`;
 }
 
+function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
 function formatHours(h: number): string {
   const total = Math.max(0, Math.round(h * 60));
   const hh = Math.floor(total / 60);
@@ -627,7 +631,7 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
               <div key={day.date}>
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-semibold text-sm">
-                    {DAYS[day.dayOfWeek]} · {day.date}
+                    {DAYS[day.dayOfWeek]} · {formatShortDate(day.date)}
                   </h3>
                   <span className="text-sm tabular-nums text-muted-foreground">{formatHours(day.hours)}</span>
                 </div>
