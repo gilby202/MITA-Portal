@@ -151,6 +151,22 @@ function formatDateTime(d: string | Date | null | undefined): string {
   return date.toLocaleString();
 }
 
+function formatTimeOnly(d: string | Date | null | undefined): string {
+  if (!d) return "—";
+  const date = typeof d === "string" ? new Date(d) : d;
+  return date.toLocaleTimeString();
+}
+
+function isSameLocalDay(a: string | Date, b: string | Date): boolean {
+  const da = typeof a === "string" ? new Date(a) : a;
+  const db = typeof b === "string" ? new Date(b) : b;
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
+
 // The timesheet API returns weekStart/weekEnd as ISO strings pinned to UTC
 // midnight (e.g. "2026-04-27T00:00:00.000Z"). Render them as short dates in
 // UTC so the displayed weekday doesn't drift across timezones.
@@ -640,7 +656,12 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
                     <div key={e.id} className="flex items-center justify-between p-3 text-sm" data-testid={`row-entry-${e.id}`}>
                       <div className="flex-1 min-w-0">
                         <div className="font-mono">
-                          {formatDateTime(e.clockInAt)} → {e.clockOutAt ? formatDateTime(e.clockOutAt) : <span className="text-emerald-600">in progress</span>}
+                          {formatDateTime(e.clockInAt)} → {e.clockOutAt
+                            ? (isSameLocalDay(e.clockInAt, e.clockOutAt)
+                                ? formatTimeOnly(e.clockOutAt)
+                                : formatDateTime(e.clockOutAt))
+                            : <span className="text-emerald-600">in progress</span>
+                          }
                         </div>
                         <div className="flex gap-2 mt-1">
                           {e.entryType === "auto_clock_out" && (
