@@ -9,6 +9,8 @@ export type ReportType =
   | "badges"
   | "full";
 
+type ColDef = { label: string; x: number; w: number; right?: boolean };
+
 export type TimeEntryRow = {
   clockInAt: Date | string;
   clockOutAt: Date | string | null;
@@ -601,15 +603,15 @@ function renderProfile(c: PdfCanvas, input: UserReportInput) {
 
 function renderTime(c: PdfCanvas, entries: TimeEntryRow[]) {
   c.drawSectionHeader("Time & Attendance");
-  const cols = [
+  const cols: ColDef[] = [
     { label: "Date", x: 0, w: 85 },
     { label: "Clock In", x: 85, w: 78 },
     { label: "Clock Out", x: 163, w: 78 },
     { label: "Duration", x: 241, w: 65 },
     { label: "Type", x: 306, w: 72 },
     { label: "Note", x: 378, w: 138 },
-  ] as const;
-  c.drawTableHeader(cols as any);
+  ];
+  c.drawTableHeader(cols);
   if (!entries.length) {
     c.drawEmptyRow("No time entries in this period.");
   } else {
@@ -633,15 +635,15 @@ function renderTime(c: PdfCanvas, entries: TimeEntryRow[]) {
 
 function renderTickets(c: PdfCanvas, tickets: TicketRow[]) {
   c.drawSectionHeader("Ticket History");
-  const cols = [
+  const cols: ColDef[] = [
     { label: "#", x: 0, w: 36, right: true },
     { label: "Title", x: 36, w: 165 },
     { label: "Client", x: 201, w: 95 },
     { label: "Status", x: 296, w: 75 },
     { label: "Priority", x: 371, w: 62 },
     { label: "Created", x: 433, w: 83 },
-  ] as const;
-  c.drawTableHeader(cols as any);
+  ];
+  c.drawTableHeader(cols);
   if (!tickets.length) {
     c.drawEmptyRow("No tickets in this period.");
   } else {
@@ -665,13 +667,13 @@ function renderTickets(c: PdfCanvas, tickets: TicketRow[]) {
 
 function renderTasks(c: PdfCanvas, tasks: TaskRow[]) {
   c.drawSectionHeader("Task History");
-  const cols = [
+  const cols: ColDef[] = [
     { label: "Title", x: 0, w: 225 },
     { label: "Status", x: 225, w: 85 },
     { label: "Priority", x: 310, w: 75 },
     { label: "Due Date", x: 385, w: 131 },
-  ] as const;
-  c.drawTableHeader(cols as any);
+  ];
+  c.drawTableHeader(cols);
   if (!tasks.length) {
     c.drawEmptyRow("No tasks in this period.");
   } else {
@@ -693,14 +695,14 @@ function renderTasks(c: PdfCanvas, tasks: TaskRow[]) {
 
 function renderAssets(c: PdfCanvas, assets: AssetRow[]) {
   c.drawSectionHeader("Assigned Assets");
-  const cols = [
+  const cols: ColDef[] = [
     { label: "Asset Tag", x: 0, w: 125 },
     { label: "Category", x: 125, w: 105 },
     { label: "Serial #", x: 230, w: 118 },
     { label: "Location", x: 348, w: 105 },
     { label: "Status", x: 453, w: 63 },
-  ] as const;
-  c.drawTableHeader(cols as any);
+  ];
+  c.drawTableHeader(cols);
   if (!assets.length) {
     c.drawEmptyRow("No assets currently assigned.");
   } else {
@@ -723,13 +725,13 @@ function renderAssets(c: PdfCanvas, assets: AssetRow[]) {
 
 function renderBadges(c: PdfCanvas, badges: BadgeRow[]) {
   c.drawSectionHeader("Badge Collection");
-  const cols = [
+  const cols: ColDef[] = [
     { label: "Badge", x: 0, w: 140 },
     { label: "Description", x: 140, w: 200 },
     { label: "Earned", x: 340, w: 90 },
     { label: "Note", x: 430, w: 86 },
-  ] as const;
-  c.drawTableHeader(cols as any);
+  ];
+  c.drawTableHeader(cols);
   if (!badges.length) {
     c.drawEmptyRow("No badges earned yet.");
   } else {
