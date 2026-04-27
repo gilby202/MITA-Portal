@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { ClerkProvider, SignUp, useClerk, useUser } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, useClerk, useUser } from "@clerk/react";
 import DemoSignIn from "@/pages/demo-sign-in";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
@@ -34,6 +34,7 @@ import { useGetSession } from "@workspace/api-client-react";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 
+const isDemoMode = import.meta.env.VITE_DEMO_MODE === "true";
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -97,13 +98,29 @@ const clerkAppearance = {
 };
 
 function SignInPage() {
-  // Demo mode: no Clerk UI, no passwords — pick a seeded portal user.
-  return <DemoSignIn />;
+  if (isDemoMode) {
+    // Demo mode: no Clerk UI, no passwords — pick a seeded portal user.
+    return <DemoSignIn />;
+  }
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4">
+      <SignIn
+        routing="path"
+        path={`${basePath}/sign-in`}
+        signUpUrl={`${basePath}/sign-up`}
+        fallbackRedirectUrl={`${basePath}/portal`}
+        forceRedirectUrl={undefined}
+      />
+    </div>
+  );
 }
 
 // Subscribe to localStorage changes for the demo user ID so auth state stays
 // reactive across tabs and after picker selection.
+// These helpers are only active when VITE_DEMO_MODE=true; in production they
+// are no-ops so a crafted localStorage entry cannot bypass Clerk auth.
 function subscribeDemoUser(callback: () => void) {
+  if (!isDemoMode) return () => {};
   const handler = (e: StorageEvent) => {
     if (e.key === "portalDemoUserId" || e.key === null) callback();
   };
@@ -111,6 +128,7 @@ function subscribeDemoUser(callback: () => void) {
   return () => window.removeEventListener("storage", handler);
 }
 function getDemoUserId(): string | null {
+  if (!isDemoMode) return null;
   try { return window.localStorage.getItem("portalDemoUserId"); } catch { return null; }
 }
 function useDemoUserId(): string | null {

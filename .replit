@@ -41,3 +41,9 @@ externalPort = 3002
 
 [nix]
 channel = "stable-25_05"
+
+[userenv]
+
+[userenv.development]
+DEMO_MODE = "true"
+VITE_DEMO_MODE = "true"

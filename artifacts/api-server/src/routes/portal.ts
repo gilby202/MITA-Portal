@@ -1229,19 +1229,33 @@ async function doSeed() {
     return;
   }
 
-  await pool.query(`
-    insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
-    ('u-super','Avery Stone','super.admin@myitassistance.local','super_admin','Executive',null,'active',120,now()),
-    ('u-admin','Morgan Reed','admin@myitassistance.local','admin','Operations','u-super','active',96,now()),
-    ('u-manager','Jordan Lee','manager@myitassistance.local','manager','Service Desk','u-admin','active',88,now()),
-    ('u-tech','Taylor Brooks','technician@myitassistance.local','technician','Service Desk','u-manager','active',72,now()),
-    ('u-dispatch','Riley Carter','dispatcher@myitassistance.local','dispatcher','Dispatch','u-manager','active',80,now()),
-    ('u-sales','Casey Parker','sales@myitassistance.local','sales','Sales','u-admin','active',80,now()),
-    ('u-billing','Jamie Quinn','billing@myitassistance.local','billing','Billing','u-admin','active',80,now()),
-    ('u-readonly','Sam Rivera','readonly@myitassistance.local','read_only','Compliance','u-admin','active',40,now())
-    on conflict (id) do nothing
-  `);
+  if (process.env.DEMO_MODE === "true") {
+    // Demo mode: seed 8 role-diverse accounts for the user-picker sign-in.
+    await pool.query(`
+      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
+      ('u-super','Avery Stone','super.admin@myitassistance.local','super_admin','Executive',null,'active',120,now()),
+      ('u-admin','Morgan Reed','admin@myitassistance.local','admin','Operations','u-super','active',96,now()),
+      ('u-manager','Jordan Lee','manager@myitassistance.local','manager','Service Desk','u-admin','active',88,now()),
+      ('u-tech','Taylor Brooks','technician@myitassistance.local','technician','Service Desk','u-manager','active',72,now()),
+      ('u-dispatch','Riley Carter','dispatcher@myitassistance.local','dispatcher','Dispatch','u-manager','active',80,now()),
+      ('u-sales','Casey Parker','sales@myitassistance.local','sales','Sales','u-admin','active',80,now()),
+      ('u-billing','Jamie Quinn','billing@myitassistance.local','billing','Billing','u-admin','active',80,now()),
+      ('u-readonly','Sam Rivera','readonly@myitassistance.local','read_only','Compliance','u-admin','active',40,now())
+      on conflict (id) do nothing
+    `);
+  } else {
+    // Production mode: seed only the initial super admin account.
+    // Task #141 will replace this placeholder with the real production account details.
+    await pool.query(`
+      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
+      ('u-super','Super Admin','admin@myitassistance.com','super_admin','Executive',null,'active',0,now())
+      on conflict (id) do nothing
+    `);
+  }
 
+  // Sample data is only seeded in demo mode. Production deployments start
+  // with an empty database except for the super admin user row above.
+  if (process.env.DEMO_MODE === "true") {
   await pool.query(`
     insert into clients (id, business_name, main_contact, phone, email, address, tags, locations, contacts, devices) values
     ('c-northstar','Northstar Dental Group','Dr. Elena Ruiz','(555) 010-1111','elena@northstardental.local','410 Market St, Suite 220','["healthcare","managed-services"]','["Market St Clinic","Westside Annex"]','["Dr. Elena Ruiz","Mia Chen - Office Manager"]','["Firewall FW-220","12 Windows workstations","Synology backup NAS"]'),
@@ -1384,16 +1398,17 @@ async function doSeed() {
     ('act-4','u-billing','pto_update','pto','pto-2','Jamie recorded approved sick leave','{}',now() - interval '1 day')
     on conflict (id) do nothing
   `);
+  } // end DEMO_MODE sample data block
 
   seeded = true;
 }
 
 async function currentUser(req: AuthedRequest, res: Response, next: NextFunction) {
   await seed();
-  // Demo header is only honored outside production so a forged header cannot
-  // impersonate a portal user on a live deployment. In production the user must
-  // come from a real Clerk session.
-  const demoId = process.env.NODE_ENV !== "production"
+  // Demo header is only honored when DEMO_MODE=true so a forged header cannot
+  // impersonate a portal user on a production deployment. Without DEMO_MODE,
+  // the user must come from a real Clerk session.
+  const demoId = process.env.DEMO_MODE === "true"
     ? req.header("x-demo-user-id")
     : undefined;
   const auth = getAuth(req);
@@ -1415,11 +1430,11 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
   }
 
-  // Dev fallback: if no user resolved by any means in development, fall back to the
-  // super admin demo account. This ensures developers can always access the app
+  // Demo fallback: if no user resolved by any means in DEMO_MODE, fall back to the
+  // super admin demo account. This ensures the demo can always be accessed
   // regardless of Clerk account linking or stale localStorage demo IDs.
-  // Never applies in production.
-  if (!user && process.env.NODE_ENV !== "production") {
+  // Never applies when DEMO_MODE is not set.
+  if (!user && process.env.DEMO_MODE === "true") {
     const result = await pool.query("select * from portal_users where id = 'u-super'");
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
   }
@@ -1722,10 +1737,10 @@ async function checklistHistory(user: PortalUser, limit: number, cadence: Cadenc
   return Promise.all(result.rows.map(checklistFromRow));
 }
 
-// Public, dev-only endpoint that powers the demo "pick a user" sign-in screen.
-// Disabled in production so real deployments still require Clerk auth.
+// Public endpoint that powers the demo "pick a user" sign-in screen.
+// Only active when DEMO_MODE=true; production deployments return 404.
 router.get("/demo/users", async (_req, res) => {
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.DEMO_MODE !== "true") {
     res.status(404).json({ message: "Not found" });
     return;
   }
@@ -1759,7 +1774,7 @@ router.use(currentUser);
 
 router.get("/session", async (req: AuthedRequest, res) => {
   const isSuper = req.portalUser!.role === "super_admin";
-  const demo = isSuper
+  const demo = isSuper && process.env.DEMO_MODE === "true"
     ? await pool.query("select * from portal_users order by case role when 'super_admin' then 1 when 'admin' then 2 when 'manager' then 3 when 'technician' then 4 when 'dispatcher' then 5 when 'sales' then 6 when 'billing' then 7 else 8 end, name asc")
     : { rows: [] as any[] };
   const prev = await pool.query("select last_login_at from portal_users where id = $1", [req.portalUser!.id]);
