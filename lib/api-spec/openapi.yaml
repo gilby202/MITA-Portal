@@ -1490,6 +1490,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BulkImportAssetsResult"
+  /assets/import-batches:
+    get:
+      operationId: listAssetImportBatches
+      tags: [portal]
+      summary: List past asset bulk-import runs (newest first)
+      description: Admin-only audit listing of every CSV import that produced at least one asset.
+      responses:
+        "200":
+          description: Past import batches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssetImportBatch"
+  /assets/import-batches/{id}:
+    get:
+      operationId: getAssetImportBatch
+      tags: [portal]
+      summary: Look up one import batch and the assets it produced
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Batch metadata plus the assets it created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssetImportBatchDetail"
+  /assets/import-batches/{id}/undo:
+    post:
+      operationId: undoAssetImportBatch
+      tags: [portal]
+      summary: Undo an import batch (retire all assets it produced)
+      description: |
+        Soft-undo: every still-existing asset created by the batch is moved
+        to status `Retired` and tagged in `notes` so admins can recognise
+        the rollback. Already-retired or already-deleted assets are
+        skipped so re-running the undo is safe.
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Counts of retired vs skipped, plus the updated batch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UndoAssetImportResult"
   /assets/export.csv:
     get:
       operationId: exportAssetsCsv
@@ -4113,6 +4161,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BulkImportAssetRow"
+        filename:
+          type: string
+          nullable: true
+          description: Original CSV filename, surfaced on the import-history view so admins can recognise the source upload.
       required: [rows]
     BulkImportAssetResultRow:
       type: object
@@ -4130,11 +4182,60 @@ components:
       properties:
         imported: { type: integer }
         skipped: { type: integer }
+        batchId:
+          type: string
+          nullable: true
+          description: ID of the parent import-batch record. Null when no rows were inserted (we don't write a batch with zero assets).
         results:
           type: array
           items:
             $ref: "#/components/schemas/BulkImportAssetResultRow"
       required: [imported, skipped, results]
+    AssetImportBatch:
+      type: object
+      description: Audit summary for one bulk-import run.
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        actorName: { type: string, nullable: true }
+        filename: { type: string, nullable: true }
+        importedCount: { type: integer }
+        skippedCount: { type: integer }
+        assetCount: { type: integer, description: "Number of asset IDs still recorded on the batch (matches importedCount unless some were undone)." }
+        undoneAt: { type: string, nullable: true }
+        undoneById: { type: string, nullable: true }
+        undoneByName: { type: string, nullable: true }
+        undoneCount: { type: integer }
+        createdAt: { type: string }
+      required: [id, actorId, importedCount, skippedCount, assetCount, undoneCount, createdAt]
+    AssetImportBatchAsset:
+      type: object
+      description: A row that was created by this import batch.
+      properties:
+        id: { type: string }
+        assetTag: { type: string, nullable: true, description: "Null if the asset was deleted after the import." }
+        category: { type: string, nullable: true }
+        status: { type: string, nullable: true }
+        location: { type: string, nullable: true }
+        deleted: { type: boolean, description: "True if the asset row no longer exists (e.g. permanently deleted by an admin or removed by an undo)." }
+      required: [id, deleted]
+    AssetImportBatchDetail:
+      type: object
+      properties:
+        batch:
+          $ref: "#/components/schemas/AssetImportBatch"
+        assets:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssetImportBatchAsset"
+      required: [batch, assets]
+    UndoAssetImportResult:
+      type: object
+      properties:
+        retired: { type: integer, description: "Assets transitioned to Retired (and tagged with a note) by this undo." }
+        skipped: { type: integer, description: "Assets the undo left alone (already retired, deleted, or missing)." }
+        batch: { $ref: "#/components/schemas/AssetImportBatch" }
+      required: [retired, skipped, batch]
     NotificationCategory:
       type: string
       enum:

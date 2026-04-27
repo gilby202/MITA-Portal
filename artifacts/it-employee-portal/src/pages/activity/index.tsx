@@ -46,6 +46,7 @@ import {
   Search as SearchIcon,
   Filter as FilterIcon,
   Download,
+  Upload,
   X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -84,6 +85,8 @@ const ACTION_LABELS: Record<string, string> = {
   vault_delete: "Deleted vault entry",
   asset_create: "Created asset",
   asset_update: "Updated asset",
+  asset_bulk_import: "Imported assets",
+  asset_bulk_import_undo: "Undid asset import",
   pto_request: "Requested PTO",
   pto_decision: "Updated PTO request",
   schedule_update: "Updated schedule",
@@ -123,6 +126,7 @@ function iconForAction(action: string): React.ComponentType<{ className?: string
   if (action.startsWith("task_")) return CheckSquare;
   if (action.startsWith("client_") || action === "note_create") return Users;
   if (action.startsWith("vault_")) return Lock;
+  if (action === "asset_bulk_import" || action === "asset_bulk_import_undo") return Upload;
   if (action.startsWith("asset_")) return Settings;
   if (action.startsWith("pto_")) return CalendarOff;
   if (action.startsWith("schedule_")) return Calendar;
@@ -227,6 +231,7 @@ function entityHref(item: ActivityItem): string | null {
     case "ticket": return `/tickets/${item.entityId}`;
     case "client": return `/clients/${item.entityId}`;
     case "asset": return `/assets`;
+    case "asset_import_batch": return `/assets?importBatch=${item.entityId}`;
     case "task": return `/tasks`;
     case "announcement": return `/announcements`;
     case "sop": return `/sops`;

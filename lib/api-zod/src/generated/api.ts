@@ -2828,11 +2828,23 @@ export const BulkImportAssetsBody = zod.object({
         "One parsed CSV row as the admin previewed it. Field names mirror the columns in the Asset form so the same CSV can round-trip through export and re-import.",
       ),
   ),
+  filename: zod
+    .string()
+    .nullish()
+    .describe(
+      "Original CSV filename, surfaced on the import-history view so admins can recognise the source upload.",
+    ),
 });
 
 export const BulkImportAssetsResponse = zod.object({
   imported: zod.number(),
   skipped: zod.number(),
+  batchId: zod
+    .string()
+    .nullish()
+    .describe(
+      "ID of the parent import-batch record. Null when no rows were inserted (we don't write a batch with zero assets).",
+    ),
   results: zod.array(
     zod.object({
       rowNumber: zod.number(),
@@ -2842,6 +2854,128 @@ export const BulkImportAssetsResponse = zod.object({
       errors: zod.array(zod.string()),
     }),
   ),
+});
+
+/**
+ * Admin-only audit listing of every CSV import that produced at least one asset.
+ * @summary List past asset bulk-import runs (newest first)
+ */
+export const ListAssetImportBatchesResponseItem = zod
+  .object({
+    id: zod.string(),
+    actorId: zod.string(),
+    actorName: zod.string().nullish(),
+    filename: zod.string().nullish(),
+    importedCount: zod.number(),
+    skippedCount: zod.number(),
+    assetCount: zod
+      .number()
+      .describe(
+        "Number of asset IDs still recorded on the batch (matches importedCount unless some were undone).",
+      ),
+    undoneAt: zod.string().nullish(),
+    undoneById: zod.string().nullish(),
+    undoneByName: zod.string().nullish(),
+    undoneCount: zod.number(),
+    createdAt: zod.string(),
+  })
+  .describe("Audit summary for one bulk-import run.");
+export const ListAssetImportBatchesResponse = zod.array(
+  ListAssetImportBatchesResponseItem,
+);
+
+/**
+ * @summary Look up one import batch and the assets it produced
+ */
+export const GetAssetImportBatchParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetAssetImportBatchResponse = zod.object({
+  batch: zod
+    .object({
+      id: zod.string(),
+      actorId: zod.string(),
+      actorName: zod.string().nullish(),
+      filename: zod.string().nullish(),
+      importedCount: zod.number(),
+      skippedCount: zod.number(),
+      assetCount: zod
+        .number()
+        .describe(
+          "Number of asset IDs still recorded on the batch (matches importedCount unless some were undone).",
+        ),
+      undoneAt: zod.string().nullish(),
+      undoneById: zod.string().nullish(),
+      undoneByName: zod.string().nullish(),
+      undoneCount: zod.number(),
+      createdAt: zod.string(),
+    })
+    .describe("Audit summary for one bulk-import run."),
+  assets: zod.array(
+    zod
+      .object({
+        id: zod.string(),
+        assetTag: zod
+          .string()
+          .nullish()
+          .describe("Null if the asset was deleted after the import."),
+        category: zod.string().nullish(),
+        status: zod.string().nullish(),
+        location: zod.string().nullish(),
+        deleted: zod
+          .boolean()
+          .describe(
+            "True if the asset row no longer exists (e.g. permanently deleted by an admin or removed by an undo).",
+          ),
+      })
+      .describe("A row that was created by this import batch."),
+  ),
+});
+
+/**
+ * Soft-undo: every still-existing asset created by the batch is moved
+to status `Retired` and tagged in `notes` so admins can recognise
+the rollback. Already-retired or already-deleted assets are
+skipped so re-running the undo is safe.
+
+ * @summary Undo an import batch (retire all assets it produced)
+ */
+export const UndoAssetImportBatchParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UndoAssetImportBatchResponse = zod.object({
+  retired: zod
+    .number()
+    .describe(
+      "Assets transitioned to Retired (and tagged with a note) by this undo.",
+    ),
+  skipped: zod
+    .number()
+    .describe(
+      "Assets the undo left alone (already retired, deleted, or missing).",
+    ),
+  batch: zod
+    .object({
+      id: zod.string(),
+      actorId: zod.string(),
+      actorName: zod.string().nullish(),
+      filename: zod.string().nullish(),
+      importedCount: zod.number(),
+      skippedCount: zod.number(),
+      assetCount: zod
+        .number()
+        .describe(
+          "Number of asset IDs still recorded on the batch (matches importedCount unless some were undone).",
+        ),
+      undoneAt: zod.string().nullish(),
+      undoneById: zod.string().nullish(),
+      undoneByName: zod.string().nullish(),
+      undoneCount: zod.number(),
+      createdAt: zod.string(),
+    })
+    .describe("Audit summary for one bulk-import run."),
 });
 
 /**

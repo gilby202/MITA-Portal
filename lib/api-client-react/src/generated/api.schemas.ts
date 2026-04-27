@@ -1277,6 +1277,8 @@ export interface BulkImportAssetRow {
 
 export interface BulkImportAssetsInput {
   rows: BulkImportAssetRow[];
+  /** Original CSV filename, surfaced on the import-history view so admins can recognise the source upload. */
+  filename?: string | null;
 }
 
 export interface BulkImportAssetResultRow {
@@ -1290,7 +1292,55 @@ export interface BulkImportAssetResultRow {
 export interface BulkImportAssetsResult {
   imported: number;
   skipped: number;
+  /** ID of the parent import-batch record. Null when no rows were inserted (we don't write a batch with zero assets). */
+  batchId?: string | null;
   results: BulkImportAssetResultRow[];
+}
+
+/**
+ * Audit summary for one bulk-import run.
+ */
+export interface AssetImportBatch {
+  id: string;
+  actorId: string;
+  actorName?: string | null;
+  filename?: string | null;
+  importedCount: number;
+  skippedCount: number;
+  /** Number of asset IDs still recorded on the batch (matches importedCount unless some were undone). */
+  assetCount: number;
+  undoneAt?: string | null;
+  undoneById?: string | null;
+  undoneByName?: string | null;
+  undoneCount: number;
+  createdAt: string;
+}
+
+/**
+ * A row that was created by this import batch.
+ */
+export interface AssetImportBatchAsset {
+  id: string;
+  /** Null if the asset was deleted after the import. */
+  assetTag?: string | null;
+  category?: string | null;
+  status?: string | null;
+  location?: string | null;
+  /** True if the asset row no longer exists (e.g. permanently deleted by an admin or removed by an undo). */
+  deleted: boolean;
+}
+
+export interface AssetImportBatchDetail {
+  batch: AssetImportBatch;
+  assets: AssetImportBatchAsset[];
+}
+
+export interface UndoAssetImportResult {
+  /** Assets transitioned to Retired (and tagged with a note) by this undo. */
+  retired: number;
+  /** Assets the undo left alone (already retired, deleted, or missing). */
+  skipped: number;
+  batch: AssetImportBatch;
 }
 
 export interface UnreadNotificationCount {

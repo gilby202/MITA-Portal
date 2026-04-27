@@ -9,4 +9,6 @@ import type { BulkImportAssetRow } from "./bulkImportAssetRow";
 
 export interface BulkImportAssetsInput {
   rows: BulkImportAssetRow[];
+  /** Original CSV filename, surfaced on the import-history view so admins can recognise the source upload. */
+  filename?: string | null;
 }

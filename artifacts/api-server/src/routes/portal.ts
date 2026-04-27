@@ -6494,6 +6494,41 @@ router.post("/assets/bulk-import", requirePermissionDb("assets", "add"), async (
     }
   }
 
+  // We only record a parent batch row when at least one asset was actually
+  // committed. A run that produced zero assets (every row failed validation)
+  // would just be noise on the import-history view and would have nothing
+  // for "undo this import" to act on.
+  // NOTE: `results` only contains failure rows at this point; success rows
+  // are appended further down. So compute skipped from the original input
+  // total minus what actually committed — that captures both validation
+  // failures and insert-time failures correctly.
+  const skippedCount = body.rows.length - inserted.length;
+  const filename = (body.filename ?? "").trim() || null;
+  let batchId: string | null = null;
+  if (inserted.length > 0) {
+    batchId = id("aib");
+    const assetIds = inserted.map((i) => i.assetId);
+    await pool.query(
+      "insert into asset_import_batches (id, actor_id, filename, imported_count, skipped_count, asset_ids) values ($1,$2,$3,$4,$5,$6::jsonb)",
+      [batchId, actor.id, filename, inserted.length, skippedCount, JSON.stringify(assetIds)],
+    );
+    const sourceLabel = filename ? ` from ${filename}` : "";
+    await audit(
+      actor.id,
+      "asset_bulk_import",
+      "asset_import_batch",
+      batchId,
+      `${actor.name} imported ${inserted.length} asset${inserted.length === 1 ? "" : "s"}${sourceLabel}`,
+      {
+        batchId,
+        filename,
+        importedCount: inserted.length,
+        skippedCount,
+        assetIds,
+      },
+    );
+  }
+
   // Audit + assignee notifications happen after commit so we don't write
   // those side-effects for a transaction that ended up rolling back.
   for (const { row, assetId } of inserted) {
@@ -6503,7 +6538,10 @@ router.post("/assets/bulk-import", requirePermissionDb("assets", "add"), async (
       "asset",
       assetId,
       `${actor.name} created asset ${row.assetTag} via bulk import`,
-      { source: "bulk_import" },
+      // batchId/filename let the activity log link a single asset's create
+      // entry back to the parent import row, and let "undo" filter for
+      // assets that came from a specific batch.
+      { source: "bulk_import", batchId, filename },
     );
     await notifyAssetAssignment({
       assetId,
@@ -6518,10 +6556,205 @@ router.post("/assets/bulk-import", requirePermissionDb("assets", "add"), async (
   results.sort((a, b) => a.rowNumber - b.rowNumber);
   res.json(api.BulkImportAssetsResponse.parse({
     imported: inserted.length,
-    skipped: results.length - inserted.length,
+    skipped: skippedCount,
+    batchId,
     results,
   }));
 });
+
+// ─── Asset import batches (audit + undo) ────────────────────────────────────
+
+type ImportBatchRow = {
+  id: string;
+  actor_id: string;
+  actor_name: string | null;
+  filename: string | null;
+  imported_count: number;
+  skipped_count: number;
+  asset_ids: string[] | null;
+  undone_at: Date | string | null;
+  undone_by_id: string | null;
+  undone_by_name: string | null;
+  undone_count: number;
+  created_at: Date | string;
+};
+
+function importBatchRow(row: ImportBatchRow) {
+  const assetIds = Array.isArray(row.asset_ids) ? row.asset_ids : [];
+  return {
+    id: row.id,
+    actorId: row.actor_id,
+    actorName: row.actor_name,
+    filename: row.filename,
+    importedCount: row.imported_count,
+    skippedCount: row.skipped_count,
+    assetCount: assetIds.length,
+    undoneAt: row.undone_at ? new Date(row.undone_at as string).toISOString() : null,
+    undoneById: row.undone_by_id,
+    undoneByName: row.undone_by_name,
+    undoneCount: row.undone_count,
+    createdAt: new Date(row.created_at as string).toISOString(),
+  };
+}
+
+const IMPORT_BATCH_SELECT = `
+  select b.id, b.actor_id, ua.name as actor_name, b.filename, b.imported_count,
+         b.skipped_count, b.asset_ids, b.undone_at, b.undone_by_id,
+         uu.name as undone_by_name, b.undone_count, b.created_at
+  from asset_import_batches b
+  left join portal_users ua on ua.id = b.actor_id
+  left join portal_users uu on uu.id = b.undone_by_id
+`;
+
+router.get(
+  "/assets/import-batches",
+  requirePermissionDb("assets", "add"),
+  async (_req: AuthedRequest, res) => {
+    const result = await pool.query<ImportBatchRow>(
+      `${IMPORT_BATCH_SELECT} order by b.created_at desc, b.id desc limit 200`,
+    );
+    res.json(api.ListAssetImportBatchesResponse.parse(result.rows.map(importBatchRow)));
+  },
+);
+
+router.get(
+  "/assets/import-batches/:id",
+  requirePermissionDb("assets", "add"),
+  async (req: AuthedRequest, res) => {
+    const params = api.GetAssetImportBatchParams.parse(req.params);
+    const batchRes = await pool.query<ImportBatchRow>(
+      `${IMPORT_BATCH_SELECT} where b.id = $1`,
+      [params.id],
+    );
+    const batch = batchRes.rows[0];
+    if (!batch) {
+      res.status(404).json({ message: "Import batch not found" });
+      return;
+    }
+    const assetIds = Array.isArray(batch.asset_ids) ? batch.asset_ids : [];
+    // Pull the current state of every asset the batch produced. We left-join
+    // so that assets the admin has since deleted still surface as a row
+    // (with `deleted: true`) instead of vanishing from the audit trail.
+    const assets: {
+      id: string;
+      assetTag: string | null;
+      category: string | null;
+      status: string | null;
+      location: string | null;
+      deleted: boolean;
+    }[] = [];
+    if (assetIds.length > 0) {
+      const existing = await pool.query<{
+        id: string;
+        asset_tag: string;
+        category: string | null;
+        status: string | null;
+        location: string | null;
+      }>(
+        "select id, asset_tag, category, status, location from assets where id = any($1::text[])",
+        [assetIds],
+      );
+      const byId = new Map(existing.rows.map((r) => [r.id, r]));
+      for (const id of assetIds) {
+        const found = byId.get(id);
+        if (found) {
+          assets.push({
+            id: found.id,
+            assetTag: found.asset_tag,
+            category: found.category,
+            status: found.status,
+            location: found.location,
+            deleted: false,
+          });
+        } else {
+          assets.push({ id, assetTag: null, category: null, status: null, location: null, deleted: true });
+        }
+      }
+    }
+    res.json(
+      api.GetAssetImportBatchResponse.parse({
+        batch: importBatchRow(batch),
+        assets,
+      }),
+    );
+  },
+);
+
+router.post(
+  "/assets/import-batches/:id/undo",
+  requirePermissionDb("assets", "delete"),
+  async (req: AuthedRequest, res) => {
+    const params = api.UndoAssetImportBatchParams.parse(req.params);
+    const actor = req.portalUser!;
+    const batchRes = await pool.query<ImportBatchRow>(
+      `${IMPORT_BATCH_SELECT} where b.id = $1`,
+      [params.id],
+    );
+    const batch = batchRes.rows[0];
+    if (!batch) {
+      res.status(404).json({ message: "Import batch not found" });
+      return;
+    }
+    if (batch.undone_at) {
+      res.status(409).json({ message: "This import has already been undone." });
+      return;
+    }
+    const assetIds = Array.isArray(batch.asset_ids) ? batch.asset_ids : [];
+    let retired = 0;
+    let skipped = 0;
+    const undoneIds: string[] = [];
+    const undoTag = `[undo-import:${batch.id}@${new Date().toISOString().slice(0, 10)}]`;
+    // Soft-undo: we transition each batch asset to Retired and tag the
+    // notes field. We deliberately skip assets that are already Retired or
+    // missing so re-running undo is idempotent and can't quietly clobber
+    // a status admins changed by hand after the import.
+    for (const assetId of assetIds) {
+      const existing = await pool.query<{ id: string; asset_tag: string; status: string; notes: string | null }>(
+        "select id, asset_tag, status, notes from assets where id = $1",
+        [assetId],
+      );
+      const row = existing.rows[0];
+      if (!row) { skipped++; continue; }
+      if (row.status === "Retired") { skipped++; continue; }
+      const newNotes = ((row.notes ?? "").trim() ? `${row.notes}\n${undoTag}` : undoTag);
+      await pool.query("update assets set status = 'Retired', notes = $2 where id = $1", [assetId, newNotes]);
+      retired++;
+      undoneIds.push(assetId);
+      await audit(
+        actor.id,
+        "asset_update",
+        "asset",
+        assetId,
+        `${actor.name} retired asset ${row.asset_tag} (undo of import ${batch.id})`,
+        { source: "bulk_import_undo", batchId: batch.id, previousStatus: row.status },
+      );
+    }
+    await pool.query(
+      "update asset_import_batches set undone_at = now(), undone_by_id = $2, undone_count = $3 where id = $1",
+      [batch.id, actor.id, retired],
+    );
+    const sourceLabel = batch.filename ? ` from ${batch.filename}` : "";
+    await audit(
+      actor.id,
+      "asset_bulk_import_undo",
+      "asset_import_batch",
+      batch.id,
+      `${actor.name} undid import of ${retired} asset${retired === 1 ? "" : "s"}${sourceLabel} (${skipped} already retired or missing)`,
+      { batchId: batch.id, retired, skipped, undoneAssetIds: undoneIds },
+    );
+    const updated = await pool.query<ImportBatchRow>(
+      `${IMPORT_BATCH_SELECT} where b.id = $1`,
+      [batch.id],
+    );
+    res.json(
+      api.UndoAssetImportBatchResponse.parse({
+        retired,
+        skipped,
+        batch: importBatchRow(updated.rows[0]!),
+      }),
+    );
+  },
+);
 
 // Streams the asset list as CSV for warranty / audit reviews. Optional
 // `?ids=` query lets the UI export just the currently filtered subset; if

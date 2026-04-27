@@ -25,6 +25,8 @@ import type {
   AnnouncementUpdateInput,
   Asset,
   AssetAssignmentHistory,
+  AssetImportBatch,
+  AssetImportBatchDetail,
   AssetInput,
   AutoClockOutInput,
   BadgeAuditEntry,
@@ -145,6 +147,7 @@ import type {
   TimeEntryEdit,
   TimeEntryEditInput,
   Timesheet,
+  UndoAssetImportResult,
   UnreadNotificationCount,
   UpdateMyProfile200,
   UserBadge,
@@ -7549,6 +7552,259 @@ export const useBulkImportAssets = <
   TContext
 > => {
   return useMutation(getBulkImportAssetsMutationOptions(options));
+};
+
+/**
+ * Admin-only audit listing of every CSV import that produced at least one asset.
+ * @summary List past asset bulk-import runs (newest first)
+ */
+export const getListAssetImportBatchesUrl = () => {
+  return `/api/assets/import-batches`;
+};
+
+export const listAssetImportBatches = async (
+  options?: RequestInit,
+): Promise<AssetImportBatch[]> => {
+  return customFetch<AssetImportBatch[]>(getListAssetImportBatchesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAssetImportBatchesQueryKey = () => {
+  return [`/api/assets/import-batches`] as const;
+};
+
+export const getListAssetImportBatchesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAssetImportBatches>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listAssetImportBatches>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListAssetImportBatchesQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAssetImportBatches>>
+  > = ({ signal }) => listAssetImportBatches({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAssetImportBatches>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAssetImportBatchesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAssetImportBatches>>
+>;
+export type ListAssetImportBatchesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List past asset bulk-import runs (newest first)
+ */
+
+export function useListAssetImportBatches<
+  TData = Awaited<ReturnType<typeof listAssetImportBatches>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listAssetImportBatches>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAssetImportBatchesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Look up one import batch and the assets it produced
+ */
+export const getGetAssetImportBatchUrl = (id: string) => {
+  return `/api/assets/import-batches/${id}`;
+};
+
+export const getAssetImportBatch = async (
+  id: string,
+  options?: RequestInit,
+): Promise<AssetImportBatchDetail> => {
+  return customFetch<AssetImportBatchDetail>(getGetAssetImportBatchUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetAssetImportBatchQueryKey = (id: string) => {
+  return [`/api/assets/import-batches/${id}`] as const;
+};
+
+export const getGetAssetImportBatchQueryOptions = <
+  TData = Awaited<ReturnType<typeof getAssetImportBatch>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getAssetImportBatch>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetAssetImportBatchQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getAssetImportBatch>>
+  > = ({ signal }) => getAssetImportBatch(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getAssetImportBatch>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetAssetImportBatchQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getAssetImportBatch>>
+>;
+export type GetAssetImportBatchQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Look up one import batch and the assets it produced
+ */
+
+export function useGetAssetImportBatch<
+  TData = Awaited<ReturnType<typeof getAssetImportBatch>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getAssetImportBatch>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetAssetImportBatchQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Soft-undo: every still-existing asset created by the batch is moved
+to status `Retired` and tagged in `notes` so admins can recognise
+the rollback. Already-retired or already-deleted assets are
+skipped so re-running the undo is safe.
+
+ * @summary Undo an import batch (retire all assets it produced)
+ */
+export const getUndoAssetImportBatchUrl = (id: string) => {
+  return `/api/assets/import-batches/${id}/undo`;
+};
+
+export const undoAssetImportBatch = async (
+  id: string,
+  options?: RequestInit,
+): Promise<UndoAssetImportResult> => {
+  return customFetch<UndoAssetImportResult>(getUndoAssetImportBatchUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getUndoAssetImportBatchMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof undoAssetImportBatch>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof undoAssetImportBatch>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["undoAssetImportBatch"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof undoAssetImportBatch>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return undoAssetImportBatch(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UndoAssetImportBatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof undoAssetImportBatch>>
+>;
+
+export type UndoAssetImportBatchMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Undo an import batch (retire all assets it produced)
+ */
+export const useUndoAssetImportBatch = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof undoAssetImportBatch>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof undoAssetImportBatch>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getUndoAssetImportBatchMutationOptions(options));
 };
 
 /**

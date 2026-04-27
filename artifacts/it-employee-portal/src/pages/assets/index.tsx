@@ -11,9 +11,13 @@ import {
   useListAssetAssignmentHistory,
   useGetSession,
   useBulkImportAssets,
+  useListAssetImportBatches,
+  useGetAssetImportBatch,
+  useUndoAssetImportBatch,
   type Asset,
   type AssetInput,
   type AssetAssignmentHistory,
+  type AssetImportBatch,
   type BulkImportAssetResultRow,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -78,6 +82,9 @@ import {
   Download,
   AlertCircle,
   CheckCircle2,
+  History,
+  RotateCcw,
+  FileText,
 } from "lucide-react";
 
 // Persisted in the URL as `?mine=1` so notifications about a freshly-assigned
@@ -744,6 +751,10 @@ function AssetImportDialog({
   const [rows, setRows] = useState<ImportPreviewRow[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  // Captured so the server-side audit / import-history view can show "Avery
+  // imported 47 assets from inventory.csv". Cleared when the user pastes
+  // text directly because we don't have a real filename in that case.
+  const [filename, setFilename] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Reset form state every time the dialog opens so the next import starts
@@ -754,6 +765,7 @@ function AssetImportDialog({
       setRows([]);
       setParseError(null);
       setSubmitted(false);
+      setFilename(null);
     }
   }, [open]);
 
@@ -765,8 +777,11 @@ function AssetImportDialog({
     [userEmails, clientNames],
   );
 
-  function reparse(input: string) {
+  function reparse(input: string, source: { filename?: string | null } = {}) {
     setSubmitted(false);
+    if (source.filename !== undefined) {
+      setFilename(source.filename);
+    }
     if (!input.trim()) {
       setRows([]);
       setParseError(null);
@@ -812,7 +827,7 @@ function AssetImportDialog({
     reader.onload = () => {
       const content = String(reader.result ?? "");
       setText(content);
-      reparse(content);
+      reparse(content, { filename: file.name });
     };
     reader.onerror = () => setParseError("Could not read file");
     reader.readAsText(file);
@@ -852,6 +867,10 @@ function AssetImportDialog({
             location: (r.raw.location ?? "").trim(),
             notes: r.raw.notes ?? "",
           })),
+          // Round-trip the filename so the import-history view can label
+          // this batch with the original source file. Pasted CSVs send null
+          // and surface as "Pasted CSV" in the listing.
+          filename,
         },
       });
       const byRow = new Map(response.results.map((res) => [res.rowNumber, res]));
@@ -859,6 +878,8 @@ function AssetImportDialog({
       setSubmitted(true);
       qc.invalidateQueries({ queryKey: ["/api/assets"] });
       qc.invalidateQueries({ queryKey: ["listAssets"] });
+      qc.invalidateQueries({ queryKey: ["/api/assets/import-batches"] });
+      qc.invalidateQueries({ queryKey: ["listAssetImportBatches"] });
       toast({
         title: response.skipped > 0 ? `Imported ${response.imported}, skipped ${response.skipped}` : `Imported ${response.imported}`,
         description: response.skipped > 0 ? "Server rejected some rows — see the preview for details." : "Inventory updated.",
@@ -1050,6 +1071,299 @@ function AssetImportDialog({
   );
 }
 
+function formatBatchTimestamp(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function batchSourceLabel(batch: AssetImportBatch): string {
+  if (batch.filename && batch.filename.trim().length > 0) return batch.filename;
+  return "Pasted CSV";
+}
+
+// Detail panel inside the Import History sheet. Pulls the per-asset
+// breakdown for one batch on demand so the listing query stays slim.
+function ImportBatchDetailPanel({
+  batchId,
+  onUndone,
+  canUndo,
+}: {
+  batchId: string;
+  onUndone: () => void;
+  canUndo: boolean;
+}) {
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const { data, isLoading, isError } = useGetAssetImportBatch(batchId);
+  const undoMutation = useUndoAssetImportBatch();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  if (isLoading) {
+    return (
+      <div className="space-y-2">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-10 bg-muted/40 animate-pulse rounded" />
+        ))}
+      </div>
+    );
+  }
+  if (isError || !data) {
+    return <p className="text-sm text-destructive">Could not load this import.</p>;
+  }
+
+  const batch = data.batch;
+  const assets = data.assets;
+  const liveCount = assets.filter((a) => !a.deleted && a.status !== "Retired").length;
+  const undoneAlready = batch.undoneAt != null;
+  const undoDisabled = undoneAlready || liveCount === 0 || undoMutation.isPending;
+
+  async function handleUndo() {
+    try {
+      const result = await undoMutation.mutateAsync({ id: batchId });
+      qc.invalidateQueries({ queryKey: ["/api/assets"] });
+      qc.invalidateQueries({ queryKey: ["listAssets"] });
+      qc.invalidateQueries({ queryKey: ["/api/assets/import-batches"] });
+      qc.invalidateQueries({ queryKey: ["listAssetImportBatches"] });
+      qc.invalidateQueries({ queryKey: ["/api/assets/import-batches", batchId] });
+      qc.invalidateQueries({ queryKey: ["getAssetImportBatch", batchId] });
+      toast({
+        title: `Undid import (retired ${result.retired})`,
+        description:
+          result.skipped > 0
+            ? `${result.skipped} asset${result.skipped === 1 ? "" : "s"} were already retired or deleted and were left alone.`
+            : "Every asset from this batch was moved to Retired.",
+      });
+      setConfirmOpen(false);
+      onUndone();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Please try again.";
+      toast({ title: "Undo failed", description: msg, variant: "destructive" });
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded-md border bg-muted/30 p-3 text-xs space-y-1">
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">Imported</span>
+          <span className="font-medium tabular-nums">{batch.importedCount}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">Skipped at upload</span>
+          <span className="font-medium tabular-nums">{batch.skippedCount}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">Still live (not retired/deleted)</span>
+          <span className="font-medium tabular-nums">{liveCount}</span>
+        </div>
+        {undoneAlready && (
+          <div className="flex justify-between gap-2 pt-1 border-t">
+            <span className="text-muted-foreground">Undone</span>
+            <span className="font-medium">
+              {batch.undoneByName ?? "Someone"} • retired {batch.undoneCount}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {canUndo && (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={undoDisabled}
+            onClick={() => setConfirmOpen(true)}
+            data-testid={`button-undo-import-${batchId}`}
+            className="text-destructive hover:text-destructive"
+          >
+            <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+            {undoneAlready
+              ? "Already undone"
+              : liveCount === 0
+              ? "Nothing left to undo"
+              : `Undo this import (${liveCount})`}
+          </Button>
+        </div>
+      )}
+
+      <div className="rounded-md border overflow-hidden">
+        <table className="w-full text-xs">
+          <thead className="bg-muted/40 text-[11px] uppercase tracking-wide text-muted-foreground">
+            <tr>
+              <th className="text-left font-medium px-2 py-1.5">Tag</th>
+              <th className="text-left font-medium px-2 py-1.5 hidden sm:table-cell">Category</th>
+              <th className="text-left font-medium px-2 py-1.5">Status</th>
+              <th className="text-left font-medium px-2 py-1.5 hidden sm:table-cell">Location</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {assets.length === 0 && (
+              <tr>
+                <td colSpan={4} className="px-2 py-4 text-center text-muted-foreground">
+                  No assets recorded for this batch.
+                </td>
+              </tr>
+            )}
+            {assets.map((a) => (
+              <tr
+                key={a.id}
+                className={a.deleted ? "text-muted-foreground/70" : ""}
+                data-testid={`row-import-asset-${a.id}`}
+              >
+                <td className="px-2 py-1.5 font-medium">
+                  {a.assetTag ?? <span className="italic">(deleted)</span>}
+                </td>
+                <td className="px-2 py-1.5 hidden sm:table-cell">{a.category ?? "—"}</td>
+                <td className="px-2 py-1.5">
+                  {a.deleted ? (
+                    <Badge variant="outline" className="text-[10px]">Deleted</Badge>
+                  ) : (
+                    <Badge className={`border ${STATUS_COLORS[a.status ?? ""] ?? ""}`}>{a.status}</Badge>
+                  )}
+                </td>
+                <td className="px-2 py-1.5 hidden sm:table-cell text-muted-foreground">{a.location ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Undo this import?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {`We'll move ${liveCount} asset${liveCount === 1 ? "" : "s"} from this batch to status `}
+              <span className="font-mono">Retired</span>
+              {" and tag the notes so you can recognise the rollback. Already-retired or deleted assets are left alone. This action is reversible — you can change status back manually."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleUndo}
+              disabled={undoMutation.isPending}
+              data-testid={`button-confirm-undo-${batchId}`}
+            >
+              {undoMutation.isPending ? "Undoing…" : "Undo import"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function ImportHistorySheet({
+  open,
+  onClose,
+  initialBatchId,
+  canUndo,
+}: {
+  open: boolean;
+  onClose: () => void;
+  initialBatchId?: string | null;
+  canUndo: boolean;
+}) {
+  const { data: batches, isLoading, isError } = useListAssetImportBatches({
+    query: { enabled: open },
+  });
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  // Auto-expand a batch when the sheet was opened from a deep-link
+  // (?importBatch=<id>) or the activity-log entry-link.
+  useEffect(() => {
+    if (open) setExpanded(initialBatchId ?? null);
+  }, [open, initialBatchId]);
+
+  return (
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto">
+        <SheetHeader>
+          <SheetTitle>Import History</SheetTitle>
+          <SheetDescription>
+            Every CSV import that produced at least one asset. Drill in to see the rows it created or to undo the whole batch.
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="mt-4 space-y-3">
+          {isLoading && (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="h-16 bg-muted/40 animate-pulse rounded" />
+              ))}
+            </div>
+          )}
+          {isError && (
+            <p className="text-sm text-destructive">Could not load import history.</p>
+          )}
+          {!isLoading && !isError && (batches?.length ?? 0) === 0 && (
+            <div className="text-center py-12 text-muted-foreground">
+              <Upload className="h-8 w-8 mx-auto mb-2 opacity-30" />
+              <p className="text-sm">No bulk imports yet.</p>
+            </div>
+          )}
+          {batches?.map((b) => {
+            const isExpanded = expanded === b.id;
+            return (
+              <div
+                key={b.id}
+                className="rounded-lg border bg-card overflow-hidden"
+                data-testid={`row-import-batch-${b.id}`}
+              >
+                <button
+                  type="button"
+                  className="w-full text-left px-4 py-3 flex items-start justify-between gap-3 hover:bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setExpanded(isExpanded ? null : b.id)}
+                  aria-expanded={isExpanded}
+                  data-testid={`button-toggle-import-${b.id}`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
+                      <span className="font-medium truncate">{batchSourceLabel(b)}</span>
+                      {b.undoneAt && (
+                        <Badge variant="outline" className="text-[10px]">Undone</Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {b.actorName ?? "Someone"} imported {b.importedCount}{" "}
+                      {b.importedCount === 1 ? "asset" : "assets"}
+                      {b.skippedCount > 0 ? ` (${b.skippedCount} skipped)` : ""} •{" "}
+                      {formatBatchTimestamp(b.createdAt)}
+                    </p>
+                  </div>
+                  <Badge variant="secondary" className="shrink-0 tabular-nums">
+                    {b.assetCount}
+                  </Badge>
+                </button>
+                {isExpanded && (
+                  <div className="border-t px-4 py-3 bg-muted/20">
+                    <ImportBatchDetailPanel
+                      batchId={b.id}
+                      canUndo={canUndo}
+                      onUndone={() => {
+                        // keep panel expanded; the batch listing refreshes via invalidation
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 export default function Assets() {
   const { data: assets, isLoading } = useListAssets();
   const { data: users } = useListUsers();
@@ -1078,11 +1392,35 @@ export default function Assets() {
   const [detail, setDetail] = useState<Asset | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Asset | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  // Initialise from `?importBatch=<id>` so the activity log can deep-link
+  // straight into a specific batch's detail panel.
+  const [historyOpen, setHistoryOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).has("importBatch");
+  });
+  const [historyInitial, setHistoryInitial] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("importBatch");
+  });
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     syncMineToUrl(mineOnly);
   }, [mineOnly]);
+
+  // Strip ?importBatch from the URL when the sheet closes so back-navigation
+  // doesn't pop it open again. Keeps `?mine=1` and other params intact.
+  function closeHistory() {
+    setHistoryOpen(false);
+    setHistoryInitial(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("importBatch")) {
+        url.searchParams.delete("importBatch");
+        window.history.replaceState({}, "", url.toString());
+      }
+    }
+  }
 
   // Count what's currently assigned to me (independent of other filters) so
   // we can label the pill with a tally and decide whether to even show it.
@@ -1259,6 +1597,18 @@ export default function Assets() {
               data-testid="button-import-assets"
             >
               <Upload className="mr-2 h-4 w-4" /> Import
+            </Button>
+          )}
+          {canAdd && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setHistoryInitial(null);
+                setHistoryOpen(true);
+              }}
+              data-testid="button-import-history"
+            >
+              <History className="mr-2 h-4 w-4" /> Import History
             </Button>
           )}
           {canAdd && (
@@ -1520,6 +1870,13 @@ export default function Assets() {
         onClose={() => setImportOpen(false)}
         userEmails={importUserEmails}
         clientNames={importClientNames}
+      />
+
+      <ImportHistorySheet
+        open={historyOpen}
+        onClose={closeHistory}
+        initialBatchId={historyInitial}
+        canUndo={canDelete}
       />
     </div>
   );

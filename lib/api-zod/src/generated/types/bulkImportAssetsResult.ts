@@ -10,5 +10,7 @@ import type { BulkImportAssetResultRow } from "./bulkImportAssetResultRow";
 export interface BulkImportAssetsResult {
   imported: number;
   skipped: number;
+  /** ID of the parent import-batch record. Null when no rows were inserted (we don't write a batch with zero assets). */
+  batchId?: string | null;
   results: BulkImportAssetResultRow[];
 }

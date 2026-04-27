@@ -378,6 +378,26 @@ export const activityLogsTable = pgTable("activity_logs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Parent record for one bulk-import run. Each successful run gets a row here
+// so admins can audit "who imported what, when, from which file" at the
+// batch level instead of having to reconstruct it from N per-asset audit
+// entries. `assetIds` is the canonical list of assets created by this batch
+// (used for drill-down and for the optional one-click undo). `undoneAt` /
+// `undoneById` mark a batch as rolled back; we keep the row for history
+// rather than deleting it so the activity log retains a coherent trail.
+export const assetImportBatchesTable = pgTable("asset_import_batches", {
+  id: text("id").primaryKey(),
+  actorId: text("actor_id").notNull(),
+  filename: text("filename"),
+  importedCount: integer("imported_count").notNull().default(0),
+  skippedCount: integer("skipped_count").notNull().default(0),
+  assetIds: jsonb("asset_ids").$type<string[]>().notNull().default([]),
+  undoneAt: timestamp("undone_at", { withTimezone: true }),
+  undoneById: text("undone_by_id"),
+  undoneCount: integer("undone_count").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const documentAccessLogsTable = pgTable("document_access_logs", {
   id: text("id").primaryKey(),
   actorId: text("actor_id").notNull(),
