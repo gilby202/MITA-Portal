@@ -42,6 +42,17 @@ onlyBuiltDependencies:
   - unrs-resolver
 
 overrides:
+  # Security vulnerability fixes (Task #138)
+  'picomatch@^2': '2.3.2'
+  'picomatch@^4': '4.0.4'
+  'path-to-regexp@^8': '8.4.2'
+  lodash: '4.18.1'
+  'brace-expansion@^2': '2.1.0'
+  postcss: '8.5.12'
+  '@google-cloud/storage>uuid': '14.0.0'
+  'gaxios>uuid': '14.0.0'
+  'teeny-request>uuid': '14.0.0'
+  'http-proxy-agent>@tootallnate/once': '3.0.1'
   '@esbuild-kit/esm-loader': npm:tsx@^4.21.0
   '@expo/ngrok-bin>@expo/ngrok-bin-darwin-arm64': '-'
   '@expo/ngrok-bin>@expo/ngrok-bin-darwin-x64': '-'
