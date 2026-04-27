@@ -960,6 +960,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
   const deleteRule = useDeleteRecurringRule();
   const runRule = useRunRecurringRule();
   const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
+  const [confirmRun, setConfirmRun] = useState<RecurringRule | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
   const [runningRuleId, setRunningRuleId] = useState<string | null>(null);
 
@@ -1155,7 +1156,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem
-                          onClick={() => handleRunNow(r)}
+                          onClick={() => setConfirmRun(r)}
                           disabled={runningRuleId === r.id}
                         >
                           <Zap className="mr-2 h-4 w-4" /> {runningRuleId === r.id ? "Running…" : "Run now"}
@@ -1191,6 +1192,45 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction onClick={handleDelete} className="bg-red-600 hover:bg-red-700">Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!confirmRun} onOpenChange={v => !v && setConfirmRun(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Run this recurring rule now?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              {confirmRun ? (
+                <div className="space-y-2">
+                  <div>
+                    <span className="font-medium text-gray-900 dark:text-gray-100">{confirmRun.title}</span>
+                    <span className="text-gray-500"> · Assignee: </span>
+                    <span className="text-gray-900 dark:text-gray-100">
+                      {confirmRun.assignmentType === "employee"
+                        ? (confirmRun.assigneeName ?? confirmRun.assignee)
+                        : confirmRun.assignmentType === "role"
+                          ? (ROLE_LABELS[confirmRun.assignee] ?? confirmRun.assignee)
+                          : confirmRun.assignee}
+                    </span>
+                  </div>
+                  <div>A new task will be created and the assignee will be notified.</div>
+                </div>
+              ) : <span />}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmRun) {
+                  const rule = confirmRun;
+                  setConfirmRun(null);
+                  void handleRunNow(rule);
+                }
+              }}
+            >
+              Run now
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
