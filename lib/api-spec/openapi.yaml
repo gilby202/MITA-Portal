@@ -1785,6 +1785,96 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ChecklistTemplate"
+    delete:
+      operationId: resetChecklistTemplate
+      tags: [portal]
+      summary: Reset a role + cadence checklist template back to system defaults
+      description: Removes any admin-configured items and the configured marker so future checklists fall back to the seeded defaults (or empty placeholders for cadences without seeds).
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UserRole"
+        - name: cadence
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
+      responses:
+        "200":
+          description: Reset template (now reflects defaults)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistTemplate"
+  /checklist-defaults:
+    get:
+      operationId: listChecklistDefaults
+      tags: [portal]
+      summary: List the per-role default checklist for each (role, cadence) combo
+      description: Returns one entry per (role, cadence) combo. When a role's own active template is empty and unconfigured, currentChecklist falls back to that role's default. Admins edit them on the same admin page.
+      responses:
+        "200":
+          description: Per-role default templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ChecklistDefaultTemplate"
+  /checklist-defaults/{role}/{cadence}:
+    put:
+      operationId: updateChecklistDefault
+      tags: [portal]
+      summary: Replace a role's default checklist for a cadence
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UserRole"
+        - name: cadence
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChecklistTemplateUpdateInput"
+      responses:
+        "200":
+          description: Updated default
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistDefaultTemplate"
+    delete:
+      operationId: resetChecklistDefault
+      tags: [portal]
+      summary: Reset a role's default for a cadence back to built-in placeholders
+      description: Removes any admin-configured default items and the marker for this role+cadence so it falls back to the built-in defaults (daily) or empty (weekly/monthly).
+      parameters:
+        - name: role
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/UserRole"
+        - name: cadence
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
+      responses:
+        "200":
+          description: Reset default (now reflects built-in fallback)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChecklistDefaultTemplate"
   /checklists/{id}/items:
     post:
       operationId: addChecklistItem
@@ -4375,6 +4465,22 @@ components:
           type: array
           items: { type: string }
       required: [items]
+    ChecklistDefaultTemplate:
+      type: object
+      description: Per-role default checklist for a single cadence. Used as the fallback when a role has no active template configured. Each role has its own customizable default placeholder.
+      properties:
+        role:
+          $ref: "#/components/schemas/UserRole"
+        cadence:
+          $ref: "#/components/schemas/ChecklistCadence"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChecklistTemplateItem"
+        configured:
+          type: boolean
+          description: True if an admin has explicitly saved a default for this role+cadence (including saving an empty list to override the built-in placeholders with nothing). False means no admin has touched it; daily falls back to built-in placeholders, weekly/monthly fall back to empty.
+      required: [role, cadence, items, configured]
     ActivityItem:
       type: object
       properties:

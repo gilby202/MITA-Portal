@@ -36,6 +36,7 @@ export * from "./bulkImportAssetRow";
 export * from "./bulkImportAssetsInput";
 export * from "./bulkImportAssetsResult";
 export * from "./checklistCadence";
+export * from "./checklistDefaultTemplate";
 export * from "./checklistItem";
 export * from "./checklistItemCreateInput";
 export * from "./checklistItemUpdateInput";

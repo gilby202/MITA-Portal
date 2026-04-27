@@ -1704,6 +1704,17 @@ export interface ChecklistTemplateUpdateInput {
   items: string[];
 }
 
+/**
+ * Per-role default checklist for a single cadence. Used as the fallback when a role has no active template configured. Each role has its own customizable default placeholder.
+ */
+export interface ChecklistDefaultTemplate {
+  role: UserRole;
+  cadence: ChecklistCadence;
+  items: ChecklistTemplateItem[];
+  /** True if an admin has explicitly saved a default for this role+cadence (including saving an empty list to override the built-in placeholders with nothing). False means no admin has touched it; daily falls back to built-in placeholders, weekly/monthly fall back to empty. */
+  configured: boolean;
+}
+
 export interface ReportsOverview {
   timeByEmployee: MetricCard[];
   ticketStatus: MetricCard[];

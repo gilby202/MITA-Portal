@@ -37,6 +37,7 @@ import type {
   BulkImportAssetsInput,
   BulkImportAssetsResult,
   ChecklistCadence,
+  ChecklistDefaultTemplate,
   ChecklistItemCreateInput,
   ChecklistItemUpdateInput,
   ChecklistTemplate,
@@ -9084,6 +9085,384 @@ export const useUpdateChecklistTemplate = <
   TContext
 > => {
   return useMutation(getUpdateChecklistTemplateMutationOptions(options));
+};
+
+/**
+ * Removes any admin-configured items and the configured marker so future checklists fall back to the seeded defaults (or empty placeholders for cadences without seeds).
+ * @summary Reset a role + cadence checklist template back to system defaults
+ */
+export const getResetChecklistTemplateUrl = (
+  role: UserRole,
+  cadence: ChecklistCadence,
+) => {
+  return `/api/checklist-templates/${role}/${cadence}`;
+};
+
+export const resetChecklistTemplate = async (
+  role: UserRole,
+  cadence: ChecklistCadence,
+  options?: RequestInit,
+): Promise<ChecklistTemplate> => {
+  return customFetch<ChecklistTemplate>(
+    getResetChecklistTemplateUrl(role, cadence),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+export const getResetChecklistTemplateMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetChecklistTemplate>>,
+    TError,
+    { role: UserRole; cadence: ChecklistCadence },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetChecklistTemplate>>,
+  TError,
+  { role: UserRole; cadence: ChecklistCadence },
+  TContext
+> => {
+  const mutationKey = ["resetChecklistTemplate"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetChecklistTemplate>>,
+    { role: UserRole; cadence: ChecklistCadence }
+  > = (props) => {
+    const { role, cadence } = props ?? {};
+
+    return resetChecklistTemplate(role, cadence, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetChecklistTemplateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetChecklistTemplate>>
+>;
+
+export type ResetChecklistTemplateMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Reset a role + cadence checklist template back to system defaults
+ */
+export const useResetChecklistTemplate = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetChecklistTemplate>>,
+    TError,
+    { role: UserRole; cadence: ChecklistCadence },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetChecklistTemplate>>,
+  TError,
+  { role: UserRole; cadence: ChecklistCadence },
+  TContext
+> => {
+  return useMutation(getResetChecklistTemplateMutationOptions(options));
+};
+
+/**
+ * Returns one entry per (role, cadence) combo. When a role's own active template is empty and unconfigured, currentChecklist falls back to that role's default. Admins edit them on the same admin page.
+ * @summary List the per-role default checklist for each (role, cadence) combo
+ */
+export const getListChecklistDefaultsUrl = () => {
+  return `/api/checklist-defaults`;
+};
+
+export const listChecklistDefaults = async (
+  options?: RequestInit,
+): Promise<ChecklistDefaultTemplate[]> => {
+  return customFetch<ChecklistDefaultTemplate[]>(
+    getListChecklistDefaultsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListChecklistDefaultsQueryKey = () => {
+  return [`/api/checklist-defaults`] as const;
+};
+
+export const getListChecklistDefaultsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listChecklistDefaults>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listChecklistDefaults>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListChecklistDefaultsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listChecklistDefaults>>
+  > = ({ signal }) => listChecklistDefaults({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listChecklistDefaults>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListChecklistDefaultsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listChecklistDefaults>>
+>;
+export type ListChecklistDefaultsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List the per-role default checklist for each (role, cadence) combo
+ */
+
+export function useListChecklistDefaults<
+  TData = Awaited<ReturnType<typeof listChecklistDefaults>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listChecklistDefaults>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListChecklistDefaultsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Replace a role's default checklist for a cadence
+ */
+export const getUpdateChecklistDefaultUrl = (
+  role: UserRole,
+  cadence: ChecklistCadence,
+) => {
+  return `/api/checklist-defaults/${role}/${cadence}`;
+};
+
+export const updateChecklistDefault = async (
+  role: UserRole,
+  cadence: ChecklistCadence,
+  checklistTemplateUpdateInput: ChecklistTemplateUpdateInput,
+  options?: RequestInit,
+): Promise<ChecklistDefaultTemplate> => {
+  return customFetch<ChecklistDefaultTemplate>(
+    getUpdateChecklistDefaultUrl(role, cadence),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(checklistTemplateUpdateInput),
+    },
+  );
+};
+
+export const getUpdateChecklistDefaultMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateChecklistDefault>>,
+    TError,
+    {
+      role: UserRole;
+      cadence: ChecklistCadence;
+      data: BodyType<ChecklistTemplateUpdateInput>;
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateChecklistDefault>>,
+  TError,
+  {
+    role: UserRole;
+    cadence: ChecklistCadence;
+    data: BodyType<ChecklistTemplateUpdateInput>;
+  },
+  TContext
+> => {
+  const mutationKey = ["updateChecklistDefault"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateChecklistDefault>>,
+    {
+      role: UserRole;
+      cadence: ChecklistCadence;
+      data: BodyType<ChecklistTemplateUpdateInput>;
+    }
+  > = (props) => {
+    const { role, cadence, data } = props ?? {};
+
+    return updateChecklistDefault(role, cadence, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateChecklistDefaultMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateChecklistDefault>>
+>;
+export type UpdateChecklistDefaultMutationBody =
+  BodyType<ChecklistTemplateUpdateInput>;
+export type UpdateChecklistDefaultMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Replace a role's default checklist for a cadence
+ */
+export const useUpdateChecklistDefault = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateChecklistDefault>>,
+    TError,
+    {
+      role: UserRole;
+      cadence: ChecklistCadence;
+      data: BodyType<ChecklistTemplateUpdateInput>;
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateChecklistDefault>>,
+  TError,
+  {
+    role: UserRole;
+    cadence: ChecklistCadence;
+    data: BodyType<ChecklistTemplateUpdateInput>;
+  },
+  TContext
+> => {
+  return useMutation(getUpdateChecklistDefaultMutationOptions(options));
+};
+
+/**
+ * Removes any admin-configured default items and the marker for this role+cadence so it falls back to the built-in defaults (daily) or empty (weekly/monthly).
+ * @summary Reset a role's default for a cadence back to built-in placeholders
+ */
+export const getResetChecklistDefaultUrl = (
+  role: UserRole,
+  cadence: ChecklistCadence,
+) => {
+  return `/api/checklist-defaults/${role}/${cadence}`;
+};
+
+export const resetChecklistDefault = async (
+  role: UserRole,
+  cadence: ChecklistCadence,
+  options?: RequestInit,
+): Promise<ChecklistDefaultTemplate> => {
+  return customFetch<ChecklistDefaultTemplate>(
+    getResetChecklistDefaultUrl(role, cadence),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+export const getResetChecklistDefaultMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetChecklistDefault>>,
+    TError,
+    { role: UserRole; cadence: ChecklistCadence },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetChecklistDefault>>,
+  TError,
+  { role: UserRole; cadence: ChecklistCadence },
+  TContext
+> => {
+  const mutationKey = ["resetChecklistDefault"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetChecklistDefault>>,
+    { role: UserRole; cadence: ChecklistCadence }
+  > = (props) => {
+    const { role, cadence } = props ?? {};
+
+    return resetChecklistDefault(role, cadence, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetChecklistDefaultMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetChecklistDefault>>
+>;
+
+export type ResetChecklistDefaultMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Reset a role's default for a cadence back to built-in placeholders
+ */
+export const useResetChecklistDefault = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetChecklistDefault>>,
+    TError,
+    { role: UserRole; cadence: ChecklistCadence },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetChecklistDefault>>,
+  TError,
+  { role: UserRole; cadence: ChecklistCadence },
+  TContext
+> => {
+  return useMutation(getResetChecklistDefaultMutationOptions(options));
 };
 
 /**

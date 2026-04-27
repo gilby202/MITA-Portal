@@ -3383,6 +3383,186 @@ export const UpdateChecklistTemplateResponse = zod.object({
 });
 
 /**
+ * Removes any admin-configured items and the configured marker so future checklists fall back to the seeded defaults (or empty placeholders for cadences without seeds).
+ * @summary Reset a role + cadence checklist template back to system defaults
+ */
+export const ResetChecklistTemplateParams = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+});
+
+export const ResetChecklistTemplateResponse = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      sortOrder: zod.number(),
+    }),
+  ),
+  configured: zod
+    .boolean()
+    .describe(
+      "True if an admin has explicitly saved a template for this role+cadence (including saving an empty list to disable that cadence's checklist). False means no admin has touched it and daily checklists will fall back to default placeholder items (other cadences fall back to empty when unconfigured).",
+    ),
+});
+
+/**
+ * Returns one entry per (role, cadence) combo. When a role's own active template is empty and unconfigured, currentChecklist falls back to that role's default. Admins edit them on the same admin page.
+ * @summary List the per-role default checklist for each (role, cadence) combo
+ */
+export const ListChecklistDefaultsResponseItem = zod
+  .object({
+    role: zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+    cadence: zod.enum(["daily", "weekly", "monthly"]),
+    items: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        sortOrder: zod.number(),
+      }),
+    ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True if an admin has explicitly saved a default for this role+cadence (including saving an empty list to override the built-in placeholders with nothing). False means no admin has touched it; daily falls back to built-in placeholders, weekly\/monthly fall back to empty.",
+      ),
+  })
+  .describe(
+    "Per-role default checklist for a single cadence. Used as the fallback when a role has no active template configured. Each role has its own customizable default placeholder.",
+  );
+export const ListChecklistDefaultsResponse = zod.array(
+  ListChecklistDefaultsResponseItem,
+);
+
+/**
+ * @summary Replace a role's default checklist for a cadence
+ */
+export const UpdateChecklistDefaultParams = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+});
+
+export const UpdateChecklistDefaultBody = zod.object({
+  items: zod.array(zod.string()),
+});
+
+export const UpdateChecklistDefaultResponse = zod
+  .object({
+    role: zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+    cadence: zod.enum(["daily", "weekly", "monthly"]),
+    items: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        sortOrder: zod.number(),
+      }),
+    ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True if an admin has explicitly saved a default for this role+cadence (including saving an empty list to override the built-in placeholders with nothing). False means no admin has touched it; daily falls back to built-in placeholders, weekly\/monthly fall back to empty.",
+      ),
+  })
+  .describe(
+    "Per-role default checklist for a single cadence. Used as the fallback when a role has no active template configured. Each role has its own customizable default placeholder.",
+  );
+
+/**
+ * Removes any admin-configured default items and the marker for this role+cadence so it falls back to the built-in defaults (daily) or empty (weekly/monthly).
+ * @summary Reset a role's default for a cadence back to built-in placeholders
+ */
+export const ResetChecklistDefaultParams = zod.object({
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+});
+
+export const ResetChecklistDefaultResponse = zod
+  .object({
+    role: zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+    cadence: zod.enum(["daily", "weekly", "monthly"]),
+    items: zod.array(
+      zod.object({
+        id: zod.string(),
+        label: zod.string(),
+        sortOrder: zod.number(),
+      }),
+    ),
+    configured: zod
+      .boolean()
+      .describe(
+        "True if an admin has explicitly saved a default for this role+cadence (including saving an empty list to override the built-in placeholders with nothing). False means no admin has touched it; daily falls back to built-in placeholders, weekly\/monthly fall back to empty.",
+      ),
+  })
+  .describe(
+    "Per-role default checklist for a single cadence. Used as the fallback when a role has no active template configured. Each role has its own customizable default placeholder.",
+  );
+
+/**
  * @summary Add an ad-hoc item to a checklist
  */
 export const AddChecklistItemParams = zod.object({
