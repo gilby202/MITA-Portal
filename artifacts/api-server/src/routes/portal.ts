@@ -717,7 +717,22 @@ async function getTicketStakeholderIds(ticketId: string): Promise<string[]> {
   return r.rows.map((row) => row.user_id).filter(Boolean);
 }
 
+let seedPromise: Promise<void> | null = null;
 async function seed() {
+  if (seeded) return;
+  // Concurrent callers (boot-time runNotificationSweeps + the first inbound
+  // request hitting currentUser) can otherwise race the `create table if not
+  // exists` statements below, which Postgres does not synchronize and which
+  // periodically surfaces as a `pg_type_typname_nsp_index` duplicate-key
+  // error. Funnel everyone through the same in-flight promise.
+  if (seedPromise) return seedPromise;
+  seedPromise = doSeed().finally(() => {
+    seedPromise = null;
+  });
+  return seedPromise;
+}
+
+async function doSeed() {
   if (seeded) return;
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
   await pool.query("alter table portal_users add column if not exists quiet_hours_enabled boolean not null default false");
@@ -934,6 +949,33 @@ async function seed() {
       value text,
       updated_at timestamptz not null default now()
     )
+  `);
+  // Visibility/health readout for the periodic notification sweep (Task #38).
+  // Single-row table keyed on id='singleton' that runNotificationSweeps()
+  // updates on each tick so admins can see when it last ran, what it sent,
+  // and any recent failures.
+  await pool.query(`
+    create table if not exists notification_sweep_status (
+      id text primary key,
+      last_run_at timestamptz,
+      last_success_at timestamptz,
+      last_duration_ms integer,
+      last_due_soon_count integer not null default 0,
+      last_overdue_count integer not null default 0,
+      last_forgot_clock_out_count integer not null default 0,
+      last_error_at timestamptz,
+      last_error_message text,
+      total_runs bigint not null default 0,
+      total_failures bigint not null default 0,
+      lifetime_due_soon_count bigint not null default 0,
+      lifetime_overdue_count bigint not null default 0,
+      lifetime_forgot_clock_out_count bigint not null default 0,
+      updated_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(`
+    insert into notification_sweep_status (id) values ('singleton')
+    on conflict (id) do nothing
   `);
 
   // ---- Public profile system (Task #60) ----
@@ -5206,9 +5248,15 @@ let runSweepsPromise: Promise<void> | null = null;
  * Each emission uses {@link notifyOnce} keyed by entity_id (with date suffix
  * where appropriate) so the same notification is not sent twice.
  */
+export const NOTIFICATION_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
 export async function runNotificationSweeps(): Promise<void> {
   if (runSweepsPromise) return runSweepsPromise;
   runSweepsPromise = (async () => {
+    const startedAt = Date.now();
+    let dueSoonCount = 0;
+    let overdueCount = 0;
+    let forgotClockOutCount = 0;
     try {
       // The sweep depends on the `category` / `entity_type` / `entity_id`
       // columns that `seed()` adds during the boot migration. On a cold start
@@ -5225,7 +5273,7 @@ export async function runNotificationSweeps(): Promise<void> {
             and due_date <= now() + interval '24 hours'`,
       );
       for (const t of dueSoon.rows) {
-        await notifyOnce({
+        const sent = await notifyOnce({
           userId: t.assigned_to_id,
           category: "task.due_soon",
           title: `Task due soon: ${t.title}`,
@@ -5234,6 +5282,7 @@ export async function runNotificationSweeps(): Promise<void> {
           entityType: "task",
           entityId: t.id,
         });
+        if (sent) dueSoonCount++;
       }
 
       // Overdue tasks — daily reminder per (user, task, day)
@@ -5246,7 +5295,7 @@ export async function runNotificationSweeps(): Promise<void> {
       );
       const dayKey = new Date().toISOString().slice(0, 10);
       for (const t of overdue.rows) {
-        await notifyOnce({
+        const sent = await notifyOnce({
           userId: t.assigned_to_id,
           category: "task.overdue",
           title: `Task overdue: ${t.title}`,
@@ -5256,6 +5305,7 @@ export async function runNotificationSweeps(): Promise<void> {
           entityId: `${t.id}:${dayKey}`,
           link: "/tasks",
         });
+        if (sent) overdueCount++;
       }
 
       // Forgot to clock out — clocked in for over 12 hours
@@ -5266,7 +5316,7 @@ export async function runNotificationSweeps(): Promise<void> {
             and clock_in_at < now() - interval '12 hours'`,
       );
       for (const e of stale.rows) {
-        await notifyOnce({
+        const sent = await notifyOnce({
           userId: e.user_id,
           category: "system",
           title: "Did you forget to clock out?",
@@ -5276,13 +5326,52 @@ export async function runNotificationSweeps(): Promise<void> {
           entityId: `${e.id}:${dayKey}`,
           link: "/time-clock",
         });
+        if (sent) forgotClockOutCount++;
       }
 
       // Re-evaluate window-based badges on every sweep tick so they fire even
       // when no triggering event happened in the past interval.
       await runBadgeSweeps();
+
+      const durationMs = Date.now() - startedAt;
+      await pool
+        .query(
+          `update notification_sweep_status
+              set last_run_at = now(),
+                  last_success_at = now(),
+                  last_duration_ms = $1::integer,
+                  last_due_soon_count = $2::integer,
+                  last_overdue_count = $3::integer,
+                  last_forgot_clock_out_count = $4::integer,
+                  total_runs = total_runs + 1,
+                  lifetime_due_soon_count = lifetime_due_soon_count + $2::integer,
+                  lifetime_overdue_count = lifetime_overdue_count + $3::integer,
+                  lifetime_forgot_clock_out_count = lifetime_forgot_clock_out_count + $4::integer,
+                  updated_at = now()
+            where id = 'singleton'`,
+          [durationMs, dueSoonCount, overdueCount, forgotClockOutCount],
+        )
+        .catch((err) => {
+          logger.warn({ err }, "Failed to record notification sweep status");
+        });
     } catch (err) {
       logger.error({ err }, "Notification sweep failed");
+      const message = err instanceof Error ? err.message : String(err);
+      await pool
+        .query(
+          `update notification_sweep_status
+              set last_run_at = now(),
+                  last_error_at = now(),
+                  last_error_message = $1::text,
+                  total_runs = total_runs + 1,
+                  total_failures = total_failures + 1,
+                  updated_at = now()
+            where id = 'singleton'`,
+          [message.slice(0, 1000)],
+        )
+        .catch((logErr) => {
+          logger.warn({ err: logErr }, "Failed to record notification sweep failure");
+        });
     } finally {
       runSweepsPromise = null;
     }
@@ -7876,6 +7965,42 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
     logoDataUrl: row.value ?? null,
     updatedAt: new Date(row.updated_at).toISOString(),
   }));
+});
+
+router.get("/admin/notification-sweep-status", requireAnyPermission("manage_users", "manage_team"), async (req: AuthedRequest, res) => {
+  const role = req.portalUser?.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const result = await pool.query(
+    `select last_run_at, last_success_at, last_duration_ms,
+            last_due_soon_count, last_overdue_count, last_forgot_clock_out_count,
+            last_error_at, last_error_message,
+            total_runs, total_failures,
+            lifetime_due_soon_count, lifetime_overdue_count, lifetime_forgot_clock_out_count,
+            updated_at
+       from notification_sweep_status
+      where id = 'singleton'`,
+  );
+  const row = result.rows[0];
+  const payload = {
+    intervalMs: NOTIFICATION_SWEEP_INTERVAL_MS,
+    lastRunAt: row?.last_run_at ? new Date(row.last_run_at).toISOString() : null,
+    lastSuccessAt: row?.last_success_at ? new Date(row.last_success_at).toISOString() : null,
+    lastDurationMs: row?.last_duration_ms ?? null,
+    lastDueSoonCount: Number(row?.last_due_soon_count ?? 0),
+    lastOverdueCount: Number(row?.last_overdue_count ?? 0),
+    lastForgotClockOutCount: Number(row?.last_forgot_clock_out_count ?? 0),
+    lastErrorAt: row?.last_error_at ? new Date(row.last_error_at).toISOString() : null,
+    lastErrorMessage: row?.last_error_message ?? null,
+    totalRuns: Number(row?.total_runs ?? 0),
+    totalFailures: Number(row?.total_failures ?? 0),
+    lifetimeDueSoonCount: Number(row?.lifetime_due_soon_count ?? 0),
+    lifetimeOverdueCount: Number(row?.lifetime_overdue_count ?? 0),
+    lifetimeForgotClockOutCount: Number(row?.lifetime_forgot_clock_out_count ?? 0),
+  };
+  res.json(api.GetNotificationSweepStatusResponse.parse(payload));
 });
 
 router.post("/profile/avatar", async (req: AuthedRequest, res) => {

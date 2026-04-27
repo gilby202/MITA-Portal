@@ -1,9 +1,13 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { runDueRecurringRules, runNotificationSweeps } from "./routes/portal";
+import {
+  NOTIFICATION_SWEEP_INTERVAL_MS,
+  runDueRecurringRules,
+  runNotificationSweeps,
+} from "./routes/portal";
 
 const RECURRING_TICK_MS = 60_000;
-const NOTIFICATION_SWEEP_MS = 5 * 60_000;
+const NOTIFICATION_SWEEP_MS = NOTIFICATION_SWEEP_INTERVAL_MS;
 
 const rawPort = process.env["PORT"];
 

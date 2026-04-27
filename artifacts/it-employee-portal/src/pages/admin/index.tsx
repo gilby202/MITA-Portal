@@ -10,9 +10,10 @@ import PermissionsAdmin from "./permissions";
 import { ChecklistTemplatesCard } from "./checklist-templates";
 import { AdminProfileSettings } from "./profile-settings";
 import { BadgesAdminCard } from "./badges";
+import { NotificationSweepStatusCard } from "./notification-sweep-status";
 import AdminLeaderboards from "./leaderboards";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy, Activity } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -206,6 +207,13 @@ export default function Admin() {
               />
               <BrandingUpload />
             </div>
+            <div>
+              <SectionHeader
+                title="Background sweeps"
+                description="Monitor the periodic job that emits time-based reminders (task due soon, task overdue, forgot to clock out)."
+              />
+              <NotificationSweepStatusCard />
+            </div>
           </TabsContent>
         </Tabs>
       )}
@@ -237,6 +245,12 @@ export default function Admin() {
               <TabsTrigger value="badges">
                 <Award className="h-4 w-4 mr-2" />
                 Badges
+              </TabsTrigger>
+            )}
+            {isAdmin && (
+              <TabsTrigger value="system">
+                <Activity className="h-4 w-4 mr-2" />
+                System
               </TabsTrigger>
             )}
           </TabsList>
@@ -293,6 +307,18 @@ export default function Admin() {
                   description="Manage the badge catalogue, watch real-time grant activity, and award one-off badges from any user's profile."
                 />
                 <BadgesAdminCard />
+              </div>
+            </TabsContent>
+          )}
+
+          {isAdmin && (
+            <TabsContent value="system" className="space-y-6 mt-4">
+              <div>
+                <SectionHeader
+                  title="Background sweeps"
+                  description="Monitor the periodic job that emits time-based reminders (task due soon, task overdue, forgot to clock out)."
+                />
+                <NotificationSweepStatusCard />
               </div>
             </TabsContent>
           )}

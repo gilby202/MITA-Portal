@@ -91,6 +91,7 @@ import type {
   Notification,
   NotificationPreferences,
   NotificationPreferencesUpdate,
+  NotificationSweepStatus,
   PermissionEntry,
   PortalUser,
   ProfileActivityPage,
@@ -10542,6 +10543,86 @@ export function useGetReportAudit<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetReportAuditQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns the last-run timestamp, per-category counts of notifications emitted on the most recent run, and the last error (if any) for the background sweep that emits "task due soon", "task overdue", and "forgot to clock out" reminders.
+ * @summary Status of the periodic notification sweep (admin/manager)
+ */
+export const getGetNotificationSweepStatusUrl = () => {
+  return `/api/admin/notification-sweep-status`;
+};
+
+export const getNotificationSweepStatus = async (
+  options?: RequestInit,
+): Promise<NotificationSweepStatus> => {
+  return customFetch<NotificationSweepStatus>(
+    getGetNotificationSweepStatusUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetNotificationSweepStatusQueryKey = () => {
+  return [`/api/admin/notification-sweep-status`] as const;
+};
+
+export const getGetNotificationSweepStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getNotificationSweepStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getNotificationSweepStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetNotificationSweepStatusQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getNotificationSweepStatus>>
+  > = ({ signal }) => getNotificationSweepStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getNotificationSweepStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetNotificationSweepStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getNotificationSweepStatus>>
+>;
+export type GetNotificationSweepStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Status of the periodic notification sweep (admin/manager)
+ */
+
+export function useGetNotificationSweepStatus<
+  TData = Awaited<ReturnType<typeof getNotificationSweepStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getNotificationSweepStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetNotificationSweepStatusQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

@@ -120,6 +120,7 @@ export * from "./notificationChannel";
 export * from "./notificationChannelPrefs";
 export * from "./notificationPreferences";
 export * from "./notificationPreferencesUpdate";
+export * from "./notificationSweepStatus";
 export * from "./permissionEntry";
 export * from "./portalUser";
 export * from "./portalUserStatus";
