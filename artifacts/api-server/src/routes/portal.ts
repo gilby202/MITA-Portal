@@ -1244,11 +1244,11 @@ async function doSeed() {
       on conflict (id) do nothing
     `);
   } else {
-    // Production mode: seed only the initial super admin account.
-    // Task #141 will replace this placeholder with the real production account details.
+    // Production mode: seed only Kyle Gilbert's super admin account.
+    // No sample data is created — the production database starts clean.
     await pool.query(`
       insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
-      ('u-super','Super Admin','admin@myitassistance.com','super_admin','Executive',null,'active',0,now())
+      ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',0,now())
       on conflict (id) do nothing
     `);
   }
