@@ -7571,6 +7571,24 @@ function toDateString(value: string): string {
   return value.length >= 10 ? value.slice(0, 10) : value;
 }
 
+// Strictly validate a "YYYY-MM-DD" calendar date. Used to defend the API
+// against malformed values that would otherwise blow up at the Postgres
+// `$1::date` cast as a 500. Accepts only canonical YYYY-MM-DD (no time
+// component, no offset) and verifies it round-trips to the same date —
+// which rejects impossible days like 2025-02-30.
+function isIsoDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
 function daysBetween(startDate: string, endDate: string): number {
   const s = new Date(`${toDateString(startDate)}T00:00:00Z`);
   const e = new Date(`${toDateString(endDate)}T00:00:00Z`);
@@ -7683,8 +7701,25 @@ router.get("/pto/policy", async (_req: AuthedRequest, res) => {
 
 router.put("/pto/policy", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const body = api.UpdatePtoPolicyBody.parse(req.body);
-  // Validate each blackout range chronologically.
-  for (const range of body.blackoutRanges) {
+  // Validate each blackout range: well-formed dates first, then chronological order.
+  for (let i = 0; i < body.blackoutRanges.length; i++) {
+    const range = body.blackoutRanges[i];
+    if (!isIsoDate(range.start)) {
+      res.status(400).json({
+        message: `Blackout range #${i + 1} has an invalid start date — expected YYYY-MM-DD`,
+        field: `blackoutRanges.${i}.start`,
+        code: "invalid_date",
+      });
+      return;
+    }
+    if (!isIsoDate(range.end)) {
+      res.status(400).json({
+        message: `Blackout range #${i + 1} has an invalid end date — expected YYYY-MM-DD`,
+        field: `blackoutRanges.${i}.end`,
+        code: "invalid_date",
+      });
+      return;
+    }
     if (toDateString(range.start) > toDateString(range.end)) {
       res.status(400).json({ message: "Blackout end date must be on or after start date", field: "blackoutRanges", code: "invalid" });
       return;
@@ -7717,6 +7752,26 @@ router.put("/pto/policy", requirePermission("manage_users"), async (req: AuthedR
 router.post("/pto-requests", async (req: AuthedRequest, res) => {
   const body = api.CreatePtoRequestBody.parse(req.body);
   const me = req.portalUser!;
+
+  // Defend against malformed dates before any Postgres `::date` cast or
+  // date math runs — the generated schema accepts arbitrary strings.
+  if (!isIsoDate(body.startDate)) {
+    res.status(400).json({
+      message: "Start date must be a valid YYYY-MM-DD calendar date",
+      field: "startDate",
+      code: "invalid_date",
+    });
+    return;
+  }
+  if (!isIsoDate(body.endDate)) {
+    res.status(400).json({
+      message: "End date must be a valid YYYY-MM-DD calendar date",
+      field: "endDate",
+      code: "invalid_date",
+    });
+    return;
+  }
+
   const start = toDateString(body.startDate);
   const end = toDateString(body.endDate);
 
