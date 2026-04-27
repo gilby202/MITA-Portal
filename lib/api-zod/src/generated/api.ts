@@ -4247,6 +4247,7 @@ export const ListUserBadgesResponseItem = zod.object({
   earnedAt: zod.string(),
   source: zod.enum(["auto", "manual"]),
   awardedById: zod.string().nullable(),
+  awardedByName: zod.string().nullable(),
   reason: zod.string(),
   hidden: zod.boolean(),
 });
@@ -4275,6 +4276,7 @@ export const UpdateUserBadgeVisibilityResponse = zod.object({
   earnedAt: zod.string(),
   source: zod.enum(["auto", "manual"]),
   awardedById: zod.string().nullable(),
+  awardedByName: zod.string().nullable(),
   reason: zod.string(),
   hidden: zod.boolean(),
 });

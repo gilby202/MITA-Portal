@@ -4099,9 +4099,10 @@ components:
         earnedAt: { type: string }
         source: { type: string, enum: [auto, manual] }
         awardedById: { type: string, nullable: true }
+        awardedByName: { type: string, nullable: true }
         reason: { type: string }
         hidden: { type: boolean }
-      required: [id, userId, badgeKey, name, description, icon, category, earnedAt, source, awardedById, reason, hidden]
+      required: [id, userId, badgeKey, name, description, icon, category, earnedAt, source, awardedById, awardedByName, reason, hidden]
     UserBadgeVisibilityUpdate:
       type: object
       properties:

@@ -1300,10 +1300,16 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                         )}
                       </div>
                       <p className="text-xs text-muted-foreground line-clamp-2">{b.description}</p>
-                      <p className="text-[11px] text-muted-foreground mt-1">
-                        Earned {new Date(b.earnedAt).toLocaleDateString()}
+                      <p className="text-[11px] text-muted-foreground mt-1" data-testid={`text-badge-earned-${b.badgeKey}`}>
+                        {b.source === "manual" && b.awardedByName
+                          ? `Awarded by ${b.awardedByName} on ${new Date(b.earnedAt).toLocaleDateString()}`
+                          : `Earned ${new Date(b.earnedAt).toLocaleDateString()}`}
                       </p>
-                      {b.reason && <p className="text-[11px] italic text-muted-foreground mt-0.5">"{b.reason}"</p>}
+                      {b.reason && (
+                        <p className="text-[11px] italic text-muted-foreground mt-0.5" data-testid={`text-badge-reason-${b.badgeKey}`}>
+                          "{b.reason}"
+                        </p>
+                      )}
                     </div>
                     {((isSelf && canSelfHide) || isAdminLike) && (
                       <DropdownMenu>

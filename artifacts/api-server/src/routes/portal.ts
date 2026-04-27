@@ -7595,6 +7595,8 @@ type UserBadgeRow = {
   description: string | null;
   icon: string | null;
   category: string | null;
+  // joined from portal_users on awarded_by_id
+  awarded_by_name: string | null;
 };
 
 function userBadgeDto(row: UserBadgeRow) {
@@ -7609,6 +7611,7 @@ function userBadgeDto(row: UserBadgeRow) {
     earnedAt: iso(row.earned_at) ?? today(),
     source: row.source as "auto" | "manual",
     awardedById: row.awarded_by_id,
+    awardedByName: row.awarded_by_name,
     reason: row.reason ?? "",
     hidden: !!row.hidden,
   };
@@ -7617,9 +7620,11 @@ function userBadgeDto(row: UserBadgeRow) {
 const USER_BADGE_SELECT = `
   select ub.id, ub.user_id, ub.badge_key, ub.earned_at, ub.source,
          ub.awarded_by_id, ub.reason, ub.hidden,
-         bd.name, bd.description, bd.icon, bd.category
+         bd.name, bd.description, bd.icon, bd.category,
+         awarder.name as awarded_by_name
     from user_badges ub
     left join badge_definitions bd on bd.key = ub.badge_key
+    left join portal_users awarder on awarder.id = ub.awarded_by_id
 `;
 
 function isBadgeRuleType(value: unknown): value is BadgeRuleType {

@@ -18,6 +18,7 @@ export interface UserBadge {
   earnedAt: string;
   source: UserBadgeSource;
   awardedById: string | null;
+  awardedByName: string | null;
   reason: string;
   hidden: boolean;
 }
