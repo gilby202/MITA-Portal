@@ -1818,6 +1818,32 @@ export const ListTicketsView = {
 
 export type UpdateMyProfile200 = { [key: string]: unknown };
 
+export type ExportUserReportBodyReportType =
+  (typeof ExportUserReportBodyReportType)[keyof typeof ExportUserReportBodyReportType];
+
+export const ExportUserReportBodyReportType = {
+  public_profile: "public_profile",
+  internal_manager: "internal_manager",
+  time_tracking: "time_tracking",
+  ticket_performance: "ticket_performance",
+  asset_assignment: "asset_assignment",
+  badges: "badges",
+  full_performance: "full_performance",
+} as const;
+
+export type ExportUserReportBody = {
+  reportType: ExportUserReportBodyReportType;
+  /** Inclusive start date (YYYY-MM-DD or ISO timestamp). */
+  dateFrom?: string | null;
+  /** Inclusive end date (YYYY-MM-DD or ISO timestamp). */
+  dateTo?: string | null;
+  includeTickets?: boolean;
+  includeTime?: boolean;
+  includeAssets?: boolean;
+  includeBadges?: boolean;
+  includeManagerNotes?: boolean;
+};
+
 export type ListProfileActivityParams = {
   from?: string;
   to?: string;
