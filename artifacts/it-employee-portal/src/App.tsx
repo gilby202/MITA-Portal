@@ -22,6 +22,7 @@ import Assets from "@/pages/assets";
 import Notifications from "@/pages/notifications";
 import NotificationPreferences from "@/pages/notifications/preferences";
 import PTO from "@/pages/pto";
+import Schedule from "@/pages/schedule";
 import Checklists from "@/pages/checklists";
 import Activity from "@/pages/activity";
 import Reports from "@/pages/reports";
@@ -236,6 +237,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/notifications" component={() => <ProtectedRoute component={Notifications} />} />
           <Route path="/notifications/preferences" component={() => <ProtectedRoute component={NotificationPreferences} />} />
           <Route path="/pto" component={() => <ProtectedRoute component={PTO} />} />
+          <Route path="/schedule" component={() => <ProtectedRoute component={Schedule} />} />
           <Route path="/checklists" component={() => <ProtectedRoute component={Checklists} />} />
           <Route path="/activity" component={() => <ProtectedRoute component={Activity} />} />
           <Route path="/reports" component={() => <ProtectedRoute component={Reports} />} />

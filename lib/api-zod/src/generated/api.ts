@@ -3209,6 +3209,70 @@ export const UpdatePtoRequestResponse = zod.object({
 });
 
 /**
+ * @summary Time off policy (visible to all signed-in users)
+ */
+export const getPtoPolicyResponseMinNoticeDaysMin = 0;
+
+export const getPtoPolicyResponseMaxBalanceHoursMin = 0;
+
+export const GetPtoPolicyResponse = zod.object({
+  minNoticeDays: zod.number().min(getPtoPolicyResponseMinNoticeDaysMin),
+  maxConsecutiveDays: zod.number().min(1),
+  maxBalanceHours: zod.number().min(getPtoPolicyResponseMaxBalanceHoursMin),
+  maxOverlapPerDay: zod.number().min(1),
+  blackoutRanges: zod.array(
+    zod.object({
+      start: zod.string().describe("ISO date YYYY-MM-DD"),
+      end: zod.string().describe("ISO date YYYY-MM-DD"),
+      reason: zod.string(),
+    }),
+  ),
+  updatedAt: zod.string().nullish(),
+  updatedByName: zod.string().nullish(),
+});
+
+/**
+ * @summary Update the time off policy (manage_users)
+ */
+export const updatePtoPolicyBodyMinNoticeDaysMin = 0;
+
+export const updatePtoPolicyBodyMaxBalanceHoursMin = 0;
+
+export const UpdatePtoPolicyBody = zod.object({
+  minNoticeDays: zod.number().min(updatePtoPolicyBodyMinNoticeDaysMin),
+  maxConsecutiveDays: zod.number().min(1),
+  maxBalanceHours: zod.number().min(updatePtoPolicyBodyMaxBalanceHoursMin),
+  maxOverlapPerDay: zod.number().min(1),
+  blackoutRanges: zod.array(
+    zod.object({
+      start: zod.string().describe("ISO date YYYY-MM-DD"),
+      end: zod.string().describe("ISO date YYYY-MM-DD"),
+      reason: zod.string(),
+    }),
+  ),
+});
+
+export const updatePtoPolicyResponseMinNoticeDaysMin = 0;
+
+export const updatePtoPolicyResponseMaxBalanceHoursMin = 0;
+
+export const UpdatePtoPolicyResponse = zod.object({
+  minNoticeDays: zod.number().min(updatePtoPolicyResponseMinNoticeDaysMin),
+  maxConsecutiveDays: zod.number().min(1),
+  maxBalanceHours: zod.number().min(updatePtoPolicyResponseMaxBalanceHoursMin),
+  maxOverlapPerDay: zod.number().min(1),
+  blackoutRanges: zod.array(
+    zod.object({
+      start: zod.string().describe("ISO date YYYY-MM-DD"),
+      end: zod.string().describe("ISO date YYYY-MM-DD"),
+      reason: zod.string(),
+    }),
+  ),
+  updatedAt: zod.string().nullish(),
+  updatedByName: zod.string().nullish(),
+});
+
+/**
  * @summary Daily checklist
  */
 export const GetTodayChecklistResponse = zod.object({

@@ -37,7 +37,7 @@ export function ScheduleBanner() {
     >
       <AlertTriangle className="h-4 w-4 flex-shrink-0" />
       <p className="text-sm flex-1">{settings.bannerText}</p>
-      <Link href="/profile" className="text-sm font-medium underline hover:no-underline">
+      <Link href="/schedule" className="text-sm font-medium underline hover:no-underline" data-testid="link-banner-view-schedule">
         View schedule
       </Link>
     </div>

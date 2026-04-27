@@ -7153,12 +7153,193 @@ router.get("/pto-requests", async (req: AuthedRequest, res) => {
   res.json(api.ListPtoRequestsResponse.parse(result.rows.map((row) => ({ id: row.id, userId: row.user_id, userName: row.user_name, type: row.type, startDate: iso(row.start_date) ?? today(), endDate: iso(row.end_date) ?? today(), status: row.status, notes: row.notes, approverName: row.approver_name ?? null }))));
 });
 
+const DEFAULT_PTO_POLICY = {
+  minNoticeDays: 7,
+  maxConsecutiveDays: 15,
+  maxBalanceHours: 160,
+  maxOverlapPerDay: 2,
+  blackoutRanges: [] as { start: string; end: string; reason: string }[],
+  updatedAt: null as string | null,
+  updatedByName: null as string | null,
+};
+
+async function loadPtoPolicy() {
+  const result = await pool.query(
+    "select p.*, u.name as updated_by_name from pto_policies p left join portal_users u on u.id = p.updated_by where p.id = 'global'",
+  );
+  if (!result.rows[0]) return DEFAULT_PTO_POLICY;
+  const r = result.rows[0];
+  return {
+    minNoticeDays: Number(r.min_notice_days),
+    maxConsecutiveDays: Number(r.max_consecutive_days),
+    maxBalanceHours: Number(r.max_balance_hours),
+    maxOverlapPerDay: Number(r.max_overlap_per_day),
+    blackoutRanges: (r.blackout_ranges ?? []) as { start: string; end: string; reason: string }[],
+    updatedAt: iso(r.updated_at),
+    updatedByName: r.updated_by_name ?? null,
+  };
+}
+
+function toDateString(value: string): string {
+  // Accept "YYYY-MM-DD" or full ISO; always return "YYYY-MM-DD".
+  return value.length >= 10 ? value.slice(0, 10) : value;
+}
+
+function daysBetween(startDate: string, endDate: string): number {
+  const s = new Date(`${toDateString(startDate)}T00:00:00Z`);
+  const e = new Date(`${toDateString(endDate)}T00:00:00Z`);
+  return Math.floor((e.getTime() - s.getTime()) / 86400000) + 1;
+}
+
+function rangesOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+  return toDateString(aStart) <= toDateString(bEnd) && toDateString(bStart) <= toDateString(aEnd);
+}
+
+router.get("/pto/policy", async (_req: AuthedRequest, res) => {
+  res.json(api.GetPtoPolicyResponse.parse(await loadPtoPolicy()));
+});
+
+router.put("/pto/policy", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const body = api.UpdatePtoPolicyBody.parse(req.body);
+  // Validate each blackout range chronologically.
+  for (const range of body.blackoutRanges) {
+    if (toDateString(range.start) > toDateString(range.end)) {
+      res.status(400).json({ message: "Blackout end date must be on or after start date", field: "blackoutRanges", code: "invalid" });
+      return;
+    }
+  }
+  await pool.query(
+    `insert into pto_policies (id, min_notice_days, max_consecutive_days, max_balance_hours, max_overlap_per_day, blackout_ranges, updated_at, updated_by)
+       values ('global', $1, $2, $3, $4, $5::jsonb, now(), $6)
+     on conflict (id) do update set
+       min_notice_days = excluded.min_notice_days,
+       max_consecutive_days = excluded.max_consecutive_days,
+       max_balance_hours = excluded.max_balance_hours,
+       max_overlap_per_day = excluded.max_overlap_per_day,
+       blackout_ranges = excluded.blackout_ranges,
+       updated_at = now(),
+       updated_by = excluded.updated_by`,
+    [
+      body.minNoticeDays,
+      body.maxConsecutiveDays,
+      body.maxBalanceHours,
+      body.maxOverlapPerDay,
+      JSON.stringify(body.blackoutRanges),
+      req.portalUser!.id,
+    ],
+  );
+  await audit(req.portalUser!.id, "pto_policy_update", "settings", "pto_policy", `${req.portalUser!.name} updated the time off policy`);
+  res.json(api.UpdatePtoPolicyResponse.parse(await loadPtoPolicy()));
+});
+
 router.post("/pto-requests", async (req: AuthedRequest, res) => {
   const body = api.CreatePtoRequestBody.parse(req.body);
+  const me = req.portalUser!;
+  const start = toDateString(body.startDate);
+  const end = toDateString(body.endDate);
+
+  if (start > end) {
+    res.status(400).json({ message: "End date must be on or after start date", field: "endDate", code: "invalid" });
+    return;
+  }
+
+  const policy = await loadPtoPolicy();
+  const lengthDays = daysBetween(start, end);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const noticeDays = Math.floor(
+    (new Date(`${start}T00:00:00Z`).getTime() - new Date(`${todayStr}T00:00:00Z`).getTime()) / 86400000,
+  );
+
+  // 1. Notice period
+  if (noticeDays < policy.minNoticeDays) {
+    res.status(400).json({
+      message: `Requires at least ${policy.minNoticeDays} day${policy.minNoticeDays === 1 ? "" : "s"} of advance notice`,
+      field: "startDate",
+      code: "notice",
+    });
+    return;
+  }
+
+  // 2. Maximum consecutive days
+  if (lengthDays > policy.maxConsecutiveDays) {
+    res.status(400).json({
+      message: `Cannot exceed ${policy.maxConsecutiveDays} consecutive day${policy.maxConsecutiveDays === 1 ? "" : "s"} (request is ${lengthDays})`,
+      field: "endDate",
+      code: "consecutive",
+    });
+    return;
+  }
+
+  // 3. Blackout ranges
+  for (const blackout of policy.blackoutRanges) {
+    if (rangesOverlap(start, end, blackout.start, blackout.end)) {
+      res.status(400).json({
+        message: `Overlaps blackout ${blackout.start}–${blackout.end}: ${blackout.reason}`,
+        field: "startDate",
+        code: "blackout",
+      });
+      return;
+    }
+  }
+
+  // 4. Team coverage overlap (same department, Pending or Approved)
+  const overlapResult = await pool.query(
+    `select p.user_id, p.start_date, p.end_date from pto_requests p
+       join portal_users u on u.id = p.user_id
+      where u.department = $1
+        and p.user_id <> $2
+        and p.status in ('Pending', 'Approved')
+        and p.start_date <= $4::date
+        and p.end_date >= $3::date`,
+    [me.department, me.id, start, end],
+  );
+  if (overlapResult.rows.length > 0) {
+    // Walk every requested day, count distinct concurrent teammates off, find the worst day.
+    let worstDay = "";
+    let worstCount = 0;
+    for (let cursor = new Date(`${start}T00:00:00Z`); cursor.getTime() <= new Date(`${end}T00:00:00Z`).getTime(); cursor = new Date(cursor.getTime() + 86400000)) {
+      const day = cursor.toISOString().slice(0, 10);
+      const distinctUsers = new Set<string>();
+      for (const r of overlapResult.rows) {
+        if (toDateString(iso(r.start_date) ?? "") <= day && toDateString(iso(r.end_date) ?? "") >= day) {
+          distinctUsers.add(r.user_id);
+        }
+      }
+      const count = distinctUsers.size;
+      if (count + 1 > worstCount) {
+        worstCount = count + 1;
+        worstDay = day;
+      }
+    }
+    if (worstCount > policy.maxOverlapPerDay) {
+      res.status(400).json({
+        message: `Would exceed max ${policy.maxOverlapPerDay} ${me.department} teammate${policy.maxOverlapPerDay === 1 ? "" : "s"} off on ${worstDay}`,
+        field: "startDate",
+        code: "overlap",
+      });
+      return;
+    }
+  }
+
+  // 5. PTO balance (only enforced for type === 'PTO')
+  if (body.type === "PTO") {
+    const userResult = await pool.query("select pto_balance_hours from portal_users where id = $1", [me.id]);
+    const balanceHours = Number(userResult.rows[0]?.pto_balance_hours ?? 0);
+    const requestedHours = lengthDays * 8;
+    if (requestedHours > balanceHours) {
+      res.status(400).json({
+        message: `Only ${balanceHours}h PTO available — request is ${requestedHours}h`,
+        field: "type",
+        code: "balance",
+      });
+      return;
+    }
+  }
+
   const ptoId = id("pto");
-  await pool.query("insert into pto_requests (id,user_id,type,start_date,end_date,status,notes) values ($1,$2,$3,$4,$5,'Pending',$6)", [ptoId, req.portalUser!.id, body.type, body.startDate, body.endDate, body.notes ?? ""]);
-  await audit(req.portalUser!.id, "pto_request", "pto", ptoId, `${req.portalUser!.name} requested ${body.type}`);
-  res.status(201).json(api.ListPtoRequestsResponseItem.parse({ id: ptoId, userId: req.portalUser!.id, userName: req.portalUser!.name, type: body.type, startDate: body.startDate, endDate: body.endDate, status: "Pending", notes: body.notes ?? "", approverName: null }));
+  await pool.query("insert into pto_requests (id,user_id,type,start_date,end_date,status,notes) values ($1,$2,$3,$4,$5,'Pending',$6)", [ptoId, me.id, body.type, body.startDate, body.endDate, body.notes ?? ""]);
+  await audit(me.id, "pto_request", "pto", ptoId, `${me.name} requested ${body.type} ${start}–${end}`);
+  res.status(201).json(api.ListPtoRequestsResponseItem.parse({ id: ptoId, userId: me.id, userName: me.name, type: body.type, startDate: body.startDate, endDate: body.endDate, status: "Pending", notes: body.notes ?? "", approverName: null }));
 });
 
 router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: AuthedRequest, res) => {

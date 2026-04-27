@@ -100,6 +100,8 @@ import type {
   ProfileSettingsInput,
   ProfileSettingsResponse,
   ProfileTrendsResponse,
+  PtoPolicy,
+  PtoPolicyInput,
   PtoRequest,
   PtoRequestInput,
   PtoUpdateInput,
@@ -8705,6 +8707,167 @@ export const useUpdatePtoRequest = <
   TContext
 > => {
   return useMutation(getUpdatePtoRequestMutationOptions(options));
+};
+
+/**
+ * @summary Time off policy (visible to all signed-in users)
+ */
+export const getGetPtoPolicyUrl = () => {
+  return `/api/pto/policy`;
+};
+
+export const getPtoPolicy = async (
+  options?: RequestInit,
+): Promise<PtoPolicy> => {
+  return customFetch<PtoPolicy>(getGetPtoPolicyUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetPtoPolicyQueryKey = () => {
+  return [`/api/pto/policy`] as const;
+};
+
+export const getGetPtoPolicyQueryOptions = <
+  TData = Awaited<ReturnType<typeof getPtoPolicy>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPtoPolicy>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetPtoPolicyQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getPtoPolicy>>> = ({
+    signal,
+  }) => getPtoPolicy({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getPtoPolicy>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetPtoPolicyQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getPtoPolicy>>
+>;
+export type GetPtoPolicyQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Time off policy (visible to all signed-in users)
+ */
+
+export function useGetPtoPolicy<
+  TData = Awaited<ReturnType<typeof getPtoPolicy>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getPtoPolicy>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetPtoPolicyQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update the time off policy (manage_users)
+ */
+export const getUpdatePtoPolicyUrl = () => {
+  return `/api/pto/policy`;
+};
+
+export const updatePtoPolicy = async (
+  ptoPolicyInput: PtoPolicyInput,
+  options?: RequestInit,
+): Promise<PtoPolicy> => {
+  return customFetch<PtoPolicy>(getUpdatePtoPolicyUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(ptoPolicyInput),
+  });
+};
+
+export const getUpdatePtoPolicyMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updatePtoPolicy>>,
+    TError,
+    { data: BodyType<PtoPolicyInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updatePtoPolicy>>,
+  TError,
+  { data: BodyType<PtoPolicyInput> },
+  TContext
+> => {
+  const mutationKey = ["updatePtoPolicy"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updatePtoPolicy>>,
+    { data: BodyType<PtoPolicyInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updatePtoPolicy(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdatePtoPolicyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updatePtoPolicy>>
+>;
+export type UpdatePtoPolicyMutationBody = BodyType<PtoPolicyInput>;
+export type UpdatePtoPolicyMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update the time off policy (manage_users)
+ */
+export const useUpdatePtoPolicy = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updatePtoPolicy>>,
+    TError,
+    { data: BodyType<PtoPolicyInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updatePtoPolicy>>,
+  TError,
+  { data: BodyType<PtoPolicyInput> },
+  TContext
+> => {
+  return useMutation(getUpdatePtoPolicyMutationOptions(options));
 };
 
 /**

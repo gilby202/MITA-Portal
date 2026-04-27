@@ -1703,6 +1703,40 @@ export interface PtoUpdateInput {
   notes?: string;
 }
 
+export interface PtoBlackoutRange {
+  /** ISO date YYYY-MM-DD */
+  start: string;
+  /** ISO date YYYY-MM-DD */
+  end: string;
+  reason: string;
+}
+
+export interface PtoPolicy {
+  /** @minimum 0 */
+  minNoticeDays: number;
+  /** @minimum 1 */
+  maxConsecutiveDays: number;
+  /** @minimum 0 */
+  maxBalanceHours: number;
+  /** @minimum 1 */
+  maxOverlapPerDay: number;
+  blackoutRanges: PtoBlackoutRange[];
+  updatedAt?: string | null;
+  updatedByName?: string | null;
+}
+
+export interface PtoPolicyInput {
+  /** @minimum 0 */
+  minNoticeDays: number;
+  /** @minimum 1 */
+  maxConsecutiveDays: number;
+  /** @minimum 0 */
+  maxBalanceHours: number;
+  /** @minimum 1 */
+  maxOverlapPerDay: number;
+  blackoutRanges: PtoBlackoutRange[];
+}
+
 export interface AddTaskToChecklistResponse {
   checklistId: string;
   itemId: string;

@@ -11,6 +11,7 @@ import { ChecklistTemplatesCard } from "./checklist-templates";
 import { AdminProfileSettings } from "./profile-settings";
 import { BadgesAdminCard } from "./badges";
 import { NotificationSweepStatusCard } from "./notification-sweep-status";
+import { PtoPolicyCard } from "./pto-policy";
 import AdminLeaderboards from "./leaderboards";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy, Activity } from "lucide-react";
@@ -141,6 +142,13 @@ export default function Admin() {
                 description="Configure activity check intervals, auto-clock-out rules, and the schedule reminder banner."
               />
               <TimeClockSettingsCard />
+            </div>
+            <div>
+              <SectionHeader
+                title="Time Off Policy"
+                description="Set notice period, max consecutive days, balance cap, team coverage limit, and blackout windows enforced when employees request PTO."
+              />
+              <PtoPolicyCard />
             </div>
           </TabsContent>
 
@@ -273,6 +281,15 @@ export default function Admin() {
               />
               <AdminTimesheetsCard />
             </div>
+            {isAdmin && (
+              <div>
+                <SectionHeader
+                  title="Time Off Policy"
+                  description="Set notice period, max consecutive days, balance cap, team coverage limit, and blackout windows enforced when employees request PTO."
+                />
+                <PtoPolicyCard />
+              </div>
+            )}
           </TabsContent>
 
           {isAdmin && (

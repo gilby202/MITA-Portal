@@ -325,6 +325,17 @@ export const notificationsTable = pgTable("notifications", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const ptoPoliciesTable = pgTable("pto_policies", {
+  id: text("id").primaryKey(),
+  minNoticeDays: integer("min_notice_days").notNull().default(7),
+  maxConsecutiveDays: integer("max_consecutive_days").notNull().default(15),
+  maxBalanceHours: numeric("max_balance_hours").notNull().default("160"),
+  maxOverlapPerDay: integer("max_overlap_per_day").notNull().default(2),
+  blackoutRanges: jsonb("blackout_ranges").$type<{ start: string; end: string; reason: string }[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text("updated_by"),
+});
+
 export const ptoRequestsTable = pgTable("pto_requests", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),

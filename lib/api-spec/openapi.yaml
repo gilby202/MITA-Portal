@@ -1705,6 +1705,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PtoRequest"
+  /pto/policy:
+    get:
+      operationId: getPtoPolicy
+      tags: [portal]
+      summary: Time off policy (visible to all signed-in users)
+      responses:
+        "200":
+          description: Policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtoPolicy"
+    put:
+      operationId: updatePtoPolicy
+      tags: [portal]
+      summary: Update the time off policy (manage_users)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PtoPolicyInput"
+      responses:
+        "200":
+          description: Updated policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PtoPolicy"
   /checklists/today:
     get:
       operationId: getTodayChecklist
@@ -4483,6 +4512,39 @@ components:
         status: { type: string, enum: [Approved, Denied] }
         notes: { type: string }
       required: [status]
+    PtoBlackoutRange:
+      type: object
+      properties:
+        start: { type: string, description: "ISO date YYYY-MM-DD" }
+        end: { type: string, description: "ISO date YYYY-MM-DD" }
+        reason: { type: string }
+      required: [start, end, reason]
+    PtoPolicy:
+      type: object
+      properties:
+        minNoticeDays: { type: integer, minimum: 0 }
+        maxConsecutiveDays: { type: integer, minimum: 1 }
+        maxBalanceHours: { type: number, minimum: 0 }
+        maxOverlapPerDay: { type: integer, minimum: 1 }
+        blackoutRanges:
+          type: array
+          items:
+            $ref: "#/components/schemas/PtoBlackoutRange"
+        updatedAt: { type: string, nullable: true }
+        updatedByName: { type: string, nullable: true }
+      required: [minNoticeDays, maxConsecutiveDays, maxBalanceHours, maxOverlapPerDay, blackoutRanges]
+    PtoPolicyInput:
+      type: object
+      properties:
+        minNoticeDays: { type: integer, minimum: 0 }
+        maxConsecutiveDays: { type: integer, minimum: 1 }
+        maxBalanceHours: { type: number, minimum: 0 }
+        maxOverlapPerDay: { type: integer, minimum: 1 }
+        blackoutRanges:
+          type: array
+          items:
+            $ref: "#/components/schemas/PtoBlackoutRange"
+      required: [minNoticeDays, maxConsecutiveDays, maxBalanceHours, maxOverlapPerDay, blackoutRanges]
     ChecklistCadence:
       type: string
       enum: [daily, weekly, monthly]
