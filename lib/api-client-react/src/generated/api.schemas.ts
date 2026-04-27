@@ -305,6 +305,7 @@ export const NotificationCategory = {
   mention: "mention",
   system: "system",
   time_clockclocked_in: "time_clock.clocked_in",
+  badgeearned: "badge.earned",
 } as const;
 
 export interface Notification {
@@ -1283,6 +1284,7 @@ export const NotificationCategoryPreferenceGroup = {
   sops: "sops",
   mentions: "mentions",
   system: "system",
+  badges: "badges",
 } as const;
 
 export interface NotificationCategoryPreference {

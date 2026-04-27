@@ -26,4 +26,5 @@ export const NotificationCategory = {
   mention: "mention",
   system: "system",
   time_clockclocked_in: "time_clock.clocked_in",
+  badgeearned: "badge.earned",
 } as const;

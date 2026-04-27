@@ -3910,6 +3910,7 @@ components:
         - mention
         - system
         - time_clock.clocked_in
+        - badge.earned
     Notification:
       type: object
       properties:
@@ -3945,7 +3946,7 @@ components:
         key: { $ref: "#/components/schemas/NotificationCategory" }
         group:
           type: string
-          enum: [tickets, tasks, announcements, sops, mentions, system]
+          enum: [tickets, tasks, announcements, sops, mentions, system, badges]
         label: { type: string }
         description: { type: string }
         critical: { type: boolean }
