@@ -1001,6 +1001,29 @@ async function seed() {
       created_at timestamptz not null default now()
     )
   `);
+  // Register the leaderboards feature in the existing permission system so
+  // sidebar/route gating and the GET /leaderboards endpoint can use the same
+  // useCanPermission/requirePermissionDb mechanism every other feature uses.
+  await pool.query(`
+    insert into features (id, key, name, description, category)
+    values ('leaderboards','leaderboards','Leaderboards','Performance leaderboards across the team','operations')
+    on conflict (key) do nothing
+  `);
+  // role_permissions has a NOT NULL `id text` PK with no default, so each row
+  // needs an explicit id. We compose it as `<feature>-<role>-<action>` to
+  // match the deterministic shape used elsewhere in this codebase.
+  await pool.query(`
+    insert into role_permissions (id, role, feature_key, action, allowed) values
+      ('leaderboards-super_admin-view','super_admin','leaderboards','view',true),
+      ('leaderboards-admin-view','admin','leaderboards','view',true),
+      ('leaderboards-manager-view','manager','leaderboards','view',true),
+      ('leaderboards-technician-view','technician','leaderboards','view',true),
+      ('leaderboards-dispatcher-view','dispatcher','leaderboards','view',true),
+      ('leaderboards-sales-view','sales','leaderboards','view',true),
+      ('leaderboards-billing-view','billing','leaderboards','view',true),
+      ('leaderboards-read_only-view','read_only','leaderboards','view',false)
+    on conflict (role, feature_key, action) do nothing
+  `);
 
   await pool.query(`
     create table if not exists badge_audit_log (
@@ -8173,7 +8196,8 @@ type LeaderboardCategoryKey =
   | "bestFirstResponse"
   | "mostTasksCompleted"
   | "mostAssetsManaged"
-  | "mostImproved";
+  | "mostImproved"
+  | "customerSatisfaction";
 
 type LeaderboardCategoryMeta = {
   key: LeaderboardCategoryKey;
@@ -8189,9 +8213,10 @@ const LEADERBOARD_CATEGORIES: LeaderboardCategoryMeta[] = [
   { key: "fastestResolution", name: "Fastest resolution", description: "Average resolution time on tickets closed in the period.", unit: "h", direction: "asc" },
   { key: "mostHoursWorked", name: "Most hours worked", description: "Total hours clocked in.", unit: "h", direction: "desc" },
   { key: "bestFirstResponse", name: "Best first response", description: "Average hours to first reply on assigned tickets.", unit: "h", direction: "asc" },
-  { key: "mostTasksCompleted", name: "Most tasks completed", description: "Tasks marked completed during the period.", unit: "tasks", direction: "desc" },
+  { key: "mostTasksCompleted", name: "Most recurring tasks completed", description: "Recurring/maintenance tasks marked completed during the period.", unit: "tasks", direction: "desc" },
   { key: "mostAssetsManaged", name: "Most assets managed", description: "Number of assets currently assigned to the user.", unit: "assets", direction: "desc" },
   { key: "mostImproved", name: "Most improved", description: "Tickets-closed % change vs the previous equal-length period.", unit: "%", direction: "desc" },
+  { key: "customerSatisfaction", name: "Customer satisfaction", description: "Average CSAT score across resolved tickets.", unit: "score", direction: "desc" },
 ];
 
 type LeaderboardCategorySettings = { enabled: boolean; sensitive: boolean };
@@ -8381,6 +8406,7 @@ async function scoreTasksCompleted(userIds: string[], from: Date, to: Date): Pro
     `select assigned_to_id as user_id, count(*)::int as value
        from tasks
       where assigned_to_id = any($1::text[]) and status = 'Completed'
+        and recurring = true
         and updated_at >= $2 and updated_at < $3
       group by 1`,
     [userIds, from, to],
@@ -8438,7 +8464,7 @@ const requireLeaderboardAdmin = (req: AuthedRequest, res: Response, next: NextFu
   next();
 };
 
-router.get("/leaderboards", async (req: AuthedRequest, res) => {
+router.get("/leaderboards", requirePermissionDb("leaderboards", "view"), async (req: AuthedRequest, res) => {
   await seed();
   const viewer = req.portalUser!;
   const settings = await getLeaderboardSettings();
@@ -8496,7 +8522,10 @@ router.get("/leaderboards", async (req: AuthedRequest, res) => {
     else if (cat.key === "bestFirstResponse") scores = await scoreBestFirstResponse(ids, from, to);
     else if (cat.key === "mostTasksCompleted") scores = await scoreTasksCompleted(ids, from, to);
     else if (cat.key === "mostAssetsManaged") scores = await scoreAssetsManaged(ids);
-    else scores = await scoreMostImproved(ids, from, to);
+    else if (cat.key === "mostImproved") scores = await scoreMostImproved(ids, from, to);
+    // customerSatisfaction: wired up but stays empty until a CSAT data source
+    // exists; the frontend renders a "no data" state for empty categories.
+    else scores = [];
 
     const ranked = rankCategory(cat, scores);
     out.push({

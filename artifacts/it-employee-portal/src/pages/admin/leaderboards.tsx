@@ -7,11 +7,15 @@ import {
   useAddLeaderboardExclusion,
   useRemoveLeaderboardExclusion,
   useListUsers,
+  useGetProfileSettings,
+  useUpdateRoleProfilePermissions,
   getGetLeaderboardSettingsQueryKey,
   getListLeaderboardExclusionsQueryKey,
+  getGetProfileSettingsQueryKey,
   type LeaderboardSettings,
   type LeaderboardCategoryMeta,
 } from "@workspace/api-client-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -28,12 +32,35 @@ import { useToast } from "@/hooks/use-toast";
 import { UserLink } from "@/components/user-link";
 import { Lock, Trash2, AlertTriangle } from "lucide-react";
 
+const ROLE_LABELS: Record<string, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  manager: "Manager",
+  technician: "Technician",
+  dispatcher: "Dispatcher",
+  sales: "Sales",
+  billing: "Billing",
+  read_only: "Read Only",
+};
+
 export default function AdminLeaderboards() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const settingsQuery = useGetLeaderboardSettings();
   const exclusionsQuery = useListLeaderboardExclusions();
   const usersQuery = useListUsers();
+  const profileSettingsQuery = useGetProfileSettings();
+  const updateRolePerm = useUpdateRoleProfilePermissions({
+    mutation: {
+      onSuccess: (_data, vars) => {
+        toast({ title: `Updated ${ROLE_LABELS[vars.role] ?? vars.role}` });
+        queryClient.invalidateQueries({ queryKey: getGetProfileSettingsQueryKey() });
+      },
+      onError: (err) => {
+        toast({ title: "Update failed", description: String(err), variant: "destructive" });
+      },
+    },
+  });
 
   const [draft, setDraft] = useState<LeaderboardSettings | null>(null);
   const [picker, setPicker] = useState<string>("");
@@ -213,6 +240,54 @@ export default function AdminLeaderboards() {
             >
               {saveSettings.isPending ? "Saving…" : "Save changes"}
             </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Per-role visibility</CardTitle>
+          <CardDescription>
+            Toggle whether each role's members can appear on leaderboards. This
+            mirrors the "Appear on leaderboard" control from profile settings;
+            changes here apply everywhere.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className="text-left text-muted-foreground border-b">
+                  <th className="py-2 pr-3 font-medium">Role</th>
+                  <th className="py-2 px-3 font-medium whitespace-nowrap">Appear on leaderboard</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(profileSettingsQuery.data?.rolePerms ?? []).map((row) => (
+                  <tr key={row.role} className="border-b last:border-0" data-testid={`leaderboard-role-row-${row.role}`}>
+                    <td className="py-2 pr-3 font-medium">
+                      <Badge variant="outline">{ROLE_LABELS[row.role] ?? row.role}</Badge>
+                    </td>
+                    <td className="py-2 px-3">
+                      <Switch
+                        checked={!!row.canAppearOnLeaderboard}
+                        disabled={row.role === "super_admin" || updateRolePerm.isPending}
+                        onCheckedChange={(checked) =>
+                          updateRolePerm.mutate({
+                            role: row.role,
+                            data: { canAppearOnLeaderboard: checked },
+                          })
+                        }
+                        data-testid={`switch-role-leaderboard-${row.role}`}
+                      />
+                    </td>
+                  </tr>
+                ))}
+                {profileSettingsQuery.isLoading && (
+                  <tr><td colSpan={2} className="py-3 text-muted-foreground">Loading…</td></tr>
+                )}
+              </tbody>
+            </table>
           </div>
         </CardContent>
       </Card>

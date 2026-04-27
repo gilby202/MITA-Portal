@@ -41,6 +41,7 @@ import { queryClient } from "@/lib/queryClient";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import { useLogout } from "@/hooks/use-logout";
 import { useActivityTracker } from "@/hooks/use-activity-tracker";
+import { useCanPermission } from "@/hooks/use-can-permission";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -65,8 +66,15 @@ const navigation = [
   { name: "Checklists", href: "/checklists", icon: ListChecks },
   { name: "Activity", href: "/activity", icon: Activity },
   { name: "Reports", href: "/reports", icon: BarChart3 },
-  { name: "Leaderboards", href: "/leaderboards", icon: Trophy },
 ];
+
+// Permission-gated nav entries. Each item is shown only when the current user
+// has the listed (feature, action) permission via the foundation permission
+// system, so disabling the feature or removing a role's access also hides it
+// from the sidebar.
+const gatedNavigation = [
+  { name: "Leaderboards", href: "/leaderboards", icon: Trophy, feature: "leaderboards", action: "view" },
+] as const;
 
 const ADMIN_LABEL: Record<string, string> = {
   super_admin: "Super Admin",
@@ -103,6 +111,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   useInactivityLogout();
   useActivityTracker();
+  // Permission gates for nav items — keep at the top level so hook order is
+  // stable across renders. Each gated nav entry below maps to one of these.
+  const canViewLeaderboards = useCanPermission("leaderboards", "view");
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -160,9 +171,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
           {(() => {
             const role = session?.user.role ?? "";
             const adminLabel = ADMIN_LABEL[role];
+            const gatedAllowed: Record<string, boolean> = {
+              leaderboards: canViewLeaderboards,
+            };
+            const visibleGated = gatedNavigation
+              .filter((item) => gatedAllowed[item.feature])
+              .map(({ feature: _f, action: _a, ...rest }) => rest);
+            const baseItems = [...navigation, ...visibleGated];
             const allItems = adminLabel
-              ? [...navigation, { name: adminLabel, href: "/admin", icon: ShieldAlert }]
-              : navigation;
+              ? [...baseItems, { name: adminLabel, href: "/admin", icon: ShieldAlert }]
+              : baseItems;
             return allItems.map((item) => {
               const isActive = location === item.href || location.startsWith(item.href + "/");
               const isNotifications = item.href === "/notifications";
