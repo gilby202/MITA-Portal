@@ -80,7 +80,7 @@ export type UserReportInput = {
   managerNotes?: string | null;
 };
 
-// ─── helpers ────────────────────────────────────────────────────────────────
+// Helpers
 
 function sanitize(s: string | null | undefined): string {
   if (!s) return "";
@@ -162,7 +162,7 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   full: "Full Profile Report",
 };
 
-// ─── colour palette ──────────────────────────────────────────────────────────
+// Colour palette
 
 const C_PRIMARY = rgb(0.13, 0.31, 0.65);
 const C_HEADER_BG = rgb(0.2, 0.4, 0.75);
@@ -174,7 +174,7 @@ const C_ROW_ALT = rgb(0.95, 0.96, 0.98);
 const C_TH_BG = rgb(0.88, 0.91, 0.96);
 const C_RULE = rgb(0.83, 0.86, 0.9);
 
-// ─── layout constants ────────────────────────────────────────────────────────
+// Layout constants
 
 const PAGE_W = 612;
 const PAGE_H = 792;
@@ -186,7 +186,7 @@ const ROW_H = 14;
 const SECTION_H = 20;
 const LINE_H = 13;
 
-// ─── multi-page canvas ───────────────────────────────────────────────────────
+// Multi-page canvas class
 
 class PdfCanvas {
   doc: PDFDocument;
@@ -271,7 +271,7 @@ class PdfCanvas {
     if (this.y - h < BODY_MIN_Y) this.newPage(false);
   }
 
-  // ── section header bar ──────────────────────────────────────────────────
+  // Section header bar
 
   drawSectionHeader(title: string) {
     this.ensure(SECTION_H + 6);
@@ -293,7 +293,7 @@ class PdfCanvas {
     this.y -= SECTION_H + 2;
   }
 
-  // ── table helpers ───────────────────────────────────────────────────────
+  // Table helpers
 
   drawTableHeader(cols: { label: string; x: number; w: number; right?: boolean }[]) {
     this.ensure(ROW_H + 2);
@@ -372,7 +372,7 @@ class PdfCanvas {
     this.y -= LINE_H + 4;
   }
 
-  // ── label-value row ────────────────────────────────────────────────────
+  // Label-value row
 
   drawLabel(label: string, value: string, indentLabel = 4, indentValue = 110) {
     this.ensure(LINE_H);
@@ -393,7 +393,7 @@ class PdfCanvas {
     this.y -= LINE_H;
   }
 
-  // ── word-wrapped paragraph ─────────────────────────────────────────────
+  // Word-wrapped paragraph
 
   drawParagraph(text: string, indent = 4, maxW = CONTENT_W - 8, size = 8.5) {
     const words = sanitize(text).split(/\s+/);
@@ -433,7 +433,7 @@ class PdfCanvas {
   }
 }
 
-// ─── first-page header ───────────────────────────────────────────────────────
+// First-page header
 
 async function drawPageOneHeader(
   canvas: PdfCanvas,
@@ -523,7 +523,7 @@ async function drawPageOneHeader(
   canvas.y -= 14;
 }
 
-// ─── section renderers ───────────────────────────────────────────────────────
+// Section renderers
 
 function renderStats(c: PdfCanvas, stats: UserReportStats | null | undefined) {
   if (!stats) return;
@@ -755,7 +755,7 @@ function renderManagerNotes(c: PdfCanvas, notes: string) {
   c.spacer(8);
 }
 
-// ─── public API ──────────────────────────────────────────────────────────────
+// Public API
 
 export async function renderUserReport(input: UserReportInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create();

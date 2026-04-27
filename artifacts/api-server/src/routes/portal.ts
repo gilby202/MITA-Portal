@@ -36,7 +36,15 @@ import {
   type WebPushPayload,
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
-import { renderUserReport, type ReportType } from "../lib/pdfReport";
+import {
+  renderUserReport,
+  type ReportType,
+  type TimeEntryRow,
+  type TicketRow,
+  type TaskRow,
+  type AssetRow,
+  type BadgeRow,
+} from "../lib/pdfReport";
 import {
   defaultLinkFor,
   notificationFromRow,
@@ -3957,7 +3965,6 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
   const user = await loadProfileUser(userId);
   if (!user) { res.status(404).json({ message: "User not found" }); return; }
 
-  // ── permission check ───────────────────────────────────────────────────────
   const isSelf = viewer.id === userId;
   const isAdminish =
     viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
@@ -3975,7 +3982,6 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
     return;
   }
 
-  // ── parse body ─────────────────────────────────────────────────────────────
   const body = (req.body ?? {}) as Record<string, unknown>;
   const VALID_TYPES = ["summary", "time_attendance", "tickets", "tasks", "assets", "badges", "full"];
   const reportType = String(body.reportType ?? "summary") as ReportType;
@@ -3997,13 +4003,11 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
   const wantBadges = isFull ? body.includeBadges !== false : reportType === "badges";
   const wantManagerNotes = isAdminish && body.includeManagerNotes !== false;
 
-  // ── logo ───────────────────────────────────────────────────────────────────
   const logoRow = await pool.query<{ value: string | null }>(
     "SELECT value FROM app_settings WHERE key = 'logo_data_url'",
   );
   const logoDataUrl = logoRow.rows[0]?.value ?? null;
 
-  // ── data assembly (parallel) ───────────────────────────────────────────────
   const [statsRow, timeRows, ticketRows, taskRows, assetRows, badgeRows, notesRow] =
     await Promise.all([
       // stats always fetched (used in summary + full)
@@ -4034,7 +4038,7 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
              ORDER BY clock_in_at DESC LIMIT 500`,
             [userId, dateFrom, dateTo],
           )
-        : Promise.resolve({ rows: [] as any[] }),
+        : Promise.resolve({ rows: [] as TimeEntryRow[] }),
 
       wantTickets
         ? pool.query<{
@@ -4054,7 +4058,7 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
              ORDER BY t.created_at DESC LIMIT 500`,
             [userId, dateFrom, dateTo],
           )
-        : Promise.resolve({ rows: [] as any[] }),
+        : Promise.resolve({ rows: [] as TicketRow[] }),
 
       wantTasks
         ? pool.query<{ title: string; status: string; priority: string; dueDate: Date | null }>(
@@ -4064,7 +4068,7 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
              ORDER BY due_date ASC NULLS LAST LIMIT 500`,
             [userId, dateFrom, dateTo],
           )
-        : Promise.resolve({ rows: [] as any[] }),
+        : Promise.resolve({ rows: [] as TaskRow[] }),
 
       wantAssets
         ? pool.query<{
@@ -4081,7 +4085,7 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
              ORDER BY asset_tag`,
             [userId],
           )
-        : Promise.resolve({ rows: [] as any[] }),
+        : Promise.resolve({ rows: [] as AssetRow[] }),
 
       wantBadges
         ? pool.query<{ name: string; description: string | null; earnedAt: Date; reason: string | null }>(
@@ -4093,7 +4097,7 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
              ORDER BY ub.earned_at DESC`,
             [userId],
           )
-        : Promise.resolve({ rows: [] as any[] }),
+        : Promise.resolve({ rows: [] as BadgeRow[] }),
 
       wantManagerNotes
         ? pool.query<{ adminNotes: string | null }>(
@@ -4101,10 +4105,9 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
              FROM user_profile_overrides WHERE user_id = $1 LIMIT 1`,
             [userId],
           )
-        : Promise.resolve({ rows: [] as any[] }),
+        : Promise.resolve({ rows: [] as Array<{ adminNotes: string | null }> }),
     ]);
 
-  // ── render PDF ─────────────────────────────────────────────────────────────
   const bytes = await renderUserReport({
     name: user.name,
     role: user.role,
@@ -4129,7 +4132,6 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
     managerNotes: notesRow.rows[0]?.adminNotes ?? null,
   });
 
-  // ── audit log ──────────────────────────────────────────────────────────────
   await pool.query(
     `INSERT INTO profile_audit_log (id, actor_id, actor_role, target_user_id, scope, field, summary)
      VALUES ($1, $2, $3, $4, 'report_export', $5, $6)`,
@@ -4143,7 +4145,6 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
     ],
   );
 
-  // ── stream response ────────────────────────────────────────────────────────
   const safeName = user.name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) || "user";
   const stamp = new Date().toISOString().slice(0, 10);
   res.setHeader("Content-Type", "application/pdf");
