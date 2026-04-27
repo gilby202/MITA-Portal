@@ -858,6 +858,7 @@ async function seed() {
   await pool.query("create index if not exists checklist_items_task_idx on checklist_items (task_id)");
   await pool.query("create unique index if not exists checklist_items_checklist_task_uniq on checklist_items (checklist_id, task_id) where task_id is not null");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
+  await pool.query("create index if not exists tasks_source_rule_id_idx on tasks (source_rule_id) where source_rule_id is not null");
   await pool.query(`
     create table if not exists push_subscriptions (
       id text primary key,
