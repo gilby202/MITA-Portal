@@ -1180,6 +1180,25 @@ paths:
       responses:
         "204":
           description: Deleted
+  /recurring-rules/{id}/run:
+    post:
+      operationId: runRecurringRule
+      tags: [portal]
+      summary: Run a recurring rule on demand
+      description: Generate a single task immediately from the given recurring rule, without waiting for the scheduler.
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "201":
+          description: The task that was generated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "403":
+          description: Forbidden
+        "404":
+          description: Recurring rule not found
   /announcements:
     get:
       operationId: listAnnouncements

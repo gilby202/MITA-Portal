@@ -2296,6 +2296,14 @@ export const DeleteRecurringRuleParams = zod.object({
 });
 
 /**
+ * Generate a single task immediately from the given recurring rule, without waiting for the scheduler.
+ * @summary Run a recurring rule on demand
+ */
+export const RunRecurringRuleParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
  * @summary Announcements board
  */
 export const ListAnnouncementsResponseItem = zod.object({

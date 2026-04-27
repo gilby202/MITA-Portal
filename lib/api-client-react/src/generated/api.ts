@@ -5871,6 +5871,91 @@ export const useDeleteRecurringRule = <
 };
 
 /**
+ * Generate a single task immediately from the given recurring rule, without waiting for the scheduler.
+ * @summary Run a recurring rule on demand
+ */
+export const getRunRecurringRuleUrl = (id: string) => {
+  return `/api/recurring-rules/${id}/run`;
+};
+
+export const runRecurringRule = async (
+  id: string,
+  options?: RequestInit,
+): Promise<Task> => {
+  return customFetch<Task>(getRunRecurringRuleUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRunRecurringRuleMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runRecurringRule>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof runRecurringRule>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["runRecurringRule"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof runRecurringRule>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return runRecurringRule(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunRecurringRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof runRecurringRule>>
+>;
+
+export type RunRecurringRuleMutationError = ErrorType<void>;
+
+/**
+ * @summary Run a recurring rule on demand
+ */
+export const useRunRecurringRule = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof runRecurringRule>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof runRecurringRule>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getRunRecurringRuleMutationOptions(options));
+};
+
+/**
  * @summary Announcements board
  */
 export const getListAnnouncementsUrl = () => {

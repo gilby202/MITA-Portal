@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import {
   useListTasks, useCreateTask, useUpdateTask, useListRecurringRules,
   useCreateRecurringRule, useUpdateRecurringRule, useDeleteRecurringRule,
+  useRunRecurringRule,
   useListClients, useListTickets, useGetSession, customFetch,
   getListTasksQueryKey, getListRecurringRulesQueryKey,
   useAddTaskToChecklist,
@@ -25,7 +26,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight } from "lucide-react";
+import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight, Zap } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
@@ -823,8 +824,10 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
   const { data: rules, isLoading } = useListRecurringRules();
   const updateRule = useUpdateRecurringRule();
   const deleteRule = useDeleteRecurringRule();
+  const runRule = useRunRecurringRule();
   const [confirmDelete, setConfirmDelete] = useState<RecurringRule | null>(null);
   const [expandedRuleId, setExpandedRuleId] = useState<string | null>(null);
+  const [runningRuleId, setRunningRuleId] = useState<string | null>(null);
 
   async function togglePause(r: RecurringRule) {
     try {
@@ -834,6 +837,26 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
       toast({ title: "Could not update rule", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function handleRunNow(r: RecurringRule) {
+    setRunningRuleId(r.id);
+    try {
+      const task = await runRule.mutateAsync({ id: r.id });
+      // Refresh the rule list so Last run / generated count update without a
+      // full reload, and refresh task lists in case the new task should appear.
+      await qc.invalidateQueries({ queryKey: getListRecurringRulesQueryKey() });
+      await qc.invalidateQueries({ queryKey: getListTasksQueryKey() });
+      toast({
+        title: "Task generated",
+        description: `Created "${task.title}" from "${r.title}".`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: "Could not run rule", description: msg, variant: "destructive" });
+    } finally {
+      setRunningRuleId(null);
     }
   }
 
@@ -959,6 +982,12 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onClick={() => handleRunNow(r)}
+                          disabled={runningRuleId === r.id}
+                        >
+                          <Zap className="mr-2 h-4 w-4" /> {runningRuleId === r.id ? "Running…" : "Run now"}
+                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => togglePause(r)}>
                           {r.active ? <><Pause className="mr-2 h-4 w-4" /> Pause</> : <><Play className="mr-2 h-4 w-4" /> Resume</>}
                         </DropdownMenuItem>

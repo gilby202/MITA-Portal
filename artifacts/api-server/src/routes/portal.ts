@@ -5275,6 +5275,77 @@ router.delete("/recurring-rules/:id", requireAnyPermission("manage_tasks", "mana
   res.status(204).send();
 });
 
+// Manually run a single recurring rule. Generates one task immediately for
+// the rule (independent of the scheduler), audits the action, and notifies
+// the assignee. Does NOT advance `next_run_at` — the manual run is purely
+// additive, and the scheduler still fires per the rule's existing schedule.
+router.post("/recurring-rules/:id/run", requireAnyPermission("manage_tasks", "manage_team"), async (req: AuthedRequest, res) => {
+  const params = api.RunRecurringRuleParams.parse(req.params);
+  const ruleResult = await pool.query<RecurringGenerationRow>(
+    `select id, title, cadence, assignment_type, assignee, client_id, ticket_id,
+            day_of_week, day_of_month, time_of_day, priority, next_run_at
+       from recurring_rules where id = $1`,
+    [params.id],
+  );
+  const rule = ruleResult.rows[0];
+  if (!rule) { res.status(404).json({ message: "Recurring rule not found" }); return; }
+
+  const assignedToId = rule.assignment_type === "employee" ? rule.assignee : null;
+  const assignedRole = rule.assignment_type === "role" ? rule.assignee : null;
+  const priority = rule.priority ?? "Medium";
+  const dueDate = new Date();
+  const taskId = id("task");
+  const notes = `Manually generated from recurring rule "${rule.title}" by ${req.portalUser!.name}.`;
+  await pool.query(
+    `insert into tasks (id, title, assigned_to_id, assigned_role, client_id, ticket_id, due_date, priority, status, recurring, source_rule_id, notes, created_by_id)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,'Pending', true, $9, $10, $11)`,
+    [taskId, rule.title, assignedToId, assignedRole, rule.client_id, rule.ticket_id, dueDate, priority, rule.id, notes, req.portalUser!.id],
+  );
+
+  await audit(
+    req.portalUser!.id,
+    "recurring_rule_run_now",
+    "recurring_rule",
+    rule.id,
+    `${req.portalUser!.name} ran recurring rule "${rule.title}" on demand`,
+    { taskId },
+  );
+
+  if (assignedToId || assignedRole) {
+    try {
+      if (assignedToId) {
+        await createNotification({
+          recipients: { userId: assignedToId },
+          category: "task.assigned",
+          title: `Recurring task generated: ${rule.title}`,
+          body: `${req.portalUser!.name} ran "${rule.title}" on demand. A new task was generated for you, due ${dueDate.toLocaleString()}.`,
+          type: "task",
+          entityType: "task",
+          entityId: taskId,
+        });
+      } else if (assignedRole) {
+        await createNotification({
+          recipients: { role: assignedRole as Role },
+          category: "task.assigned",
+          title: `Recurring task generated: ${rule.title}`,
+          body: `${req.portalUser!.name} ran "${rule.title}" on demand. A new task was generated for the ${assignedRole} role, due ${dueDate.toLocaleString()}.`,
+          type: "task",
+          entityType: "task",
+          entityId: taskId,
+        });
+      }
+    } catch (notifyErr) {
+      logger.error(
+        { err: notifyErr, ruleId: rule.id, taskId },
+        "Failed to send manual recurring-task notification",
+      );
+    }
+  }
+
+  const [created] = await tasks("where tasks.id = $1", [taskId]);
+  res.status(201).json(api.ListTasksResponseItem.parse(created));
+});
+
 function isAnnouncementAdmin(user: PortalUser) {
   return user.role === "super_admin" || user.role === "admin";
 }
