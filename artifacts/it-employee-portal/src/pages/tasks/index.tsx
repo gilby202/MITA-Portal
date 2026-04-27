@@ -755,6 +755,10 @@ function describeRelative(iso: string): string {
   return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 }
 
+type GeneratedTasksFilter = "all" | "open" | "completed";
+
+const COMPLETED_STATUSES = new Set<string>(["Completed", "Cancelled"]);
+
 interface GeneratedTasksListProps {
   ruleId: string;
   onSelectTask: (task: Task) => void;
@@ -762,6 +766,7 @@ interface GeneratedTasksListProps {
 
 function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
   const { data: tasks, isLoading } = useListTasks({ sourceRuleId: ruleId });
+  const [filter, setFilter] = useState<GeneratedTasksFilter>("all");
   if (isLoading) {
     return (
       <div className="space-y-2 p-4 bg-gray-50 dark:bg-gray-900/30">
@@ -777,10 +782,49 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
     );
   }
   const sorted = [...tasks].sort((a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime());
+  const filtered = sorted.filter(t => {
+    if (filter === "open") return !COMPLETED_STATUSES.has(t.status);
+    if (filter === "completed") return COMPLETED_STATUSES.has(t.status);
+    return true;
+  });
+  const filterOptions: { value: GeneratedTasksFilter; label: string }[] = [
+    { value: "all", label: "All" },
+    { value: "open", label: "Open" },
+    { value: "completed", label: "Completed" },
+  ];
   return (
     <div className="bg-gray-50 dark:bg-gray-900/30 border-t border-gray-100 dark:border-gray-800">
+      <div
+        role="group"
+        aria-label="Filter generated tasks"
+        className="flex items-center gap-1 px-4 py-2 border-b border-gray-100 dark:border-gray-800"
+      >
+        {filterOptions.map(opt => {
+          const isActive = filter === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setFilter(opt.value)}
+              aria-pressed={isActive}
+              className={`text-xs px-2 py-1 rounded-md border transition-colors ${
+                isActive
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+      {filtered.length === 0 ? (
+        <div className="px-4 py-3 text-xs text-gray-500 italic">
+          {filter === "open" ? "No open tasks." : "No completed tasks."}
+        </div>
+      ) : (
       <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-        {sorted.map(t => {
+        {filtered.map(t => {
           const due = new Date(t.dueDate);
           const dueLabel = due.toLocaleDateString([], { month: "short", day: "numeric", year: due.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
           const assigneeLabel = t.assignedToName ?? (t.assignedRole ? (ROLE_LABELS[t.assignedRole] ?? t.assignedRole) : "Unassigned");
@@ -807,6 +851,7 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
           );
         })}
       </ul>
+      )}
     </div>
   );
 }
@@ -905,10 +950,13 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
               : r.assignee;
           const isExpanded = expandedRuleId === r.id;
           const generatedCount = r.generatedCount ?? 0;
+          const openCount = r.openCount ?? 0;
+          const completedCount = r.completedCount ?? 0;
           const lastRunLabel = r.lastRunAt ? `Last run ${describeRelative(r.lastRunAt)}` : "Never run";
           const generatedLabel = generatedCount === 0
             ? "0 tasks generated"
             : `${generatedCount} task${generatedCount === 1 ? "" : "s"} generated`;
+          const breakdownLabel = generatedCount === 0 ? null : `${openCount} open · ${completedCount} completed`;
           const headingId = `rule-${r.id}-heading`;
           const panelId = `rule-${r.id}-tasks`;
           return (
@@ -968,6 +1016,12 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                     <span className="inline-flex items-center gap-1">
                       <Repeat className="h-3 w-3" /> {generatedLabel}
                     </span>
+                    {breakdownLabel && (
+                      <>
+                        <span>·</span>
+                        <span className="text-gray-700 dark:text-gray-300">{breakdownLabel}</span>
+                      </>
+                    )}
                   </div>
                 </div>
                 {canManage && (

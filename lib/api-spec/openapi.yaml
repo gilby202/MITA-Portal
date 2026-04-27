@@ -3674,7 +3674,13 @@ components:
         active: { type: boolean }
         lastRunAt: { type: string, nullable: true }
         generatedCount: { type: integer }
-      required: [id, title, cadence, assignmentType, assignee, priority, nextRunAt, active, lastRunAt, generatedCount]
+        openCount:
+          type: integer
+          description: Generated tasks that are still open (not Completed or Cancelled).
+        completedCount:
+          type: integer
+          description: Generated tasks that are finished (Completed or Cancelled).
+      required: [id, title, cadence, assignmentType, assignee, priority, nextRunAt, active, lastRunAt, generatedCount, openCount, completedCount]
     RecurringRuleInput:
       type: object
       properties:

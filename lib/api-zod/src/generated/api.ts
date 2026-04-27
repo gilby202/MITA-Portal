@@ -2184,6 +2184,14 @@ export const ListRecurringRulesResponseItem = zod.object({
   active: zod.boolean(),
   lastRunAt: zod.string().nullable(),
   generatedCount: zod.number(),
+  openCount: zod
+    .number()
+    .describe(
+      "Generated tasks that are still open (not Completed or Cancelled).",
+    ),
+  completedCount: zod
+    .number()
+    .describe("Generated tasks that are finished (Completed or Cancelled)."),
 });
 export const ListRecurringRulesResponse = zod.array(
   ListRecurringRulesResponseItem,
@@ -2286,6 +2294,14 @@ export const UpdateRecurringRuleResponse = zod.object({
   active: zod.boolean(),
   lastRunAt: zod.string().nullable(),
   generatedCount: zod.number(),
+  openCount: zod
+    .number()
+    .describe(
+      "Generated tasks that are still open (not Completed or Cancelled).",
+    ),
+  completedCount: zod
+    .number()
+    .describe("Generated tasks that are finished (Completed or Cancelled)."),
 });
 
 /**

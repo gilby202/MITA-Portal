@@ -1023,6 +1023,10 @@ export interface RecurringRule {
   active: boolean;
   lastRunAt: string | null;
   generatedCount: number;
+  /** Generated tasks that are still open (not Completed or Cancelled). */
+  openCount: number;
+  /** Generated tasks that are finished (Completed or Cancelled). */
+  completedCount: number;
 }
 
 export type RecurringRuleInputCadence =

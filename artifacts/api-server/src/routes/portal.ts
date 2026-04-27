@@ -4836,6 +4836,8 @@ type RecurringRuleRow = {
   active: boolean;
   last_run_at: Date | string | null;
   generated_count: number | string | null;
+  open_count: number | string | null;
+  completed_count: number | string | null;
 };
 
 function mapRecurringRule(row: RecurringRuleRow) {
@@ -4859,6 +4861,8 @@ function mapRecurringRule(row: RecurringRuleRow) {
     active: Boolean(row.active),
     lastRunAt: iso(row.last_run_at),
     generatedCount: Number(row.generated_count ?? 0),
+    openCount: Number(row.open_count ?? 0),
+    completedCount: Number(row.completed_count ?? 0),
   };
 }
 
@@ -4869,13 +4873,19 @@ const RECURRING_RULE_SELECT = `
     t.ticket_number as ticket_number,
     t.title as ticket_title,
     gen.last_run_at as last_run_at,
-    coalesce(gen.generated_count, 0) as generated_count
+    coalesce(gen.generated_count, 0) as generated_count,
+    coalesce(gen.open_count, 0) as open_count,
+    coalesce(gen.completed_count, 0) as completed_count
   from recurring_rules rr
   left join portal_users u on rr.assignment_type = 'employee' and u.id = rr.assignee
   left join clients c on c.id = rr.client_id
   left join tickets t on t.id = rr.ticket_id
   left join (
-    select source_rule_id, max(created_at) as last_run_at, count(*)::int as generated_count
+    select source_rule_id,
+      max(created_at) as last_run_at,
+      count(*)::int as generated_count,
+      count(*) filter (where status not in ('Completed', 'Cancelled'))::int as open_count,
+      count(*) filter (where status in ('Completed', 'Cancelled'))::int as completed_count
     from tasks
     where source_rule_id is not null
     group by source_rule_id
