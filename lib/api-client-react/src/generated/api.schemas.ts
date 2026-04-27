@@ -223,6 +223,7 @@ export interface SessionResponse {
   user: PortalUser;
   permissions: string[];
   demoAccounts: PortalUser[];
+  impersonatedBy?: string | null;
 }
 
 export interface MetricCard {

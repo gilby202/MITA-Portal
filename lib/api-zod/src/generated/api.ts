@@ -67,6 +67,7 @@ export const GetSessionResponse = zod.object({
       avatarUrl: zod.string().nullish(),
     }),
   ),
+  impersonatedBy: zod.string().nullish(),
 });
 
 /**

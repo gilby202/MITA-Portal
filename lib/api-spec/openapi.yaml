@@ -42,6 +42,27 @@ paths:
       responses:
         "204":
           description: Logout recorded
+  /impersonate/{userId}:
+    post:
+      operationId: startImpersonation
+      tags: [portal]
+      summary: Start impersonating a portal user (super_admin only)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Impersonation started
+  /impersonate:
+    delete:
+      operationId: stopImpersonation
+      tags: [portal]
+      summary: Stop impersonating and return to real session (super_admin only)
+      responses:
+        "204":
+          description: Impersonation stopped
   /dashboard:
     get:
       operationId: getDashboard
@@ -3187,6 +3208,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PortalUser"
+        impersonatedBy:
+          type: string
+          nullable: true
       required: [user, permissions, demoAccounts]
     MetricCard:
       type: object

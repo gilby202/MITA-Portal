@@ -409,6 +409,161 @@ export const useLogoutSession = <
 };
 
 /**
+ * @summary Start impersonating a portal user (super_admin only)
+ */
+export const getStartImpersonationUrl = (userId: string) => {
+  return `/api/impersonate/${userId}`;
+};
+
+export const startImpersonation = async (
+  userId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getStartImpersonationUrl(userId), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getStartImpersonationMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startImpersonation>>,
+    TError,
+    { userId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof startImpersonation>>,
+  TError,
+  { userId: string },
+  TContext
+> => {
+  const mutationKey = ["startImpersonation"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof startImpersonation>>,
+    { userId: string }
+  > = ({ userId }) => {
+    return startImpersonation(userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StartImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof startImpersonation>>
+>;
+export type StartImpersonationMutationError = ErrorType<unknown>;
+
+export const useStartImpersonation = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof startImpersonation>>,
+    TError,
+    { userId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof startImpersonation>>,
+  TError,
+  { userId: string },
+  TContext
+> => {
+  return useMutation(getStartImpersonationMutationOptions(options));
+};
+
+/**
+ * @summary Stop impersonating and return to real session (super_admin only)
+ */
+export const getStopImpersonationUrl = () => {
+  return `/api/impersonate`;
+};
+
+export const stopImpersonation = async (
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getStopImpersonationUrl(), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getStopImpersonationMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopImpersonation>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopImpersonation>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["stopImpersonation"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopImpersonation>>,
+    void
+  > = () => {
+    return stopImpersonation(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopImpersonationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopImpersonation>>
+>;
+export type StopImpersonationMutationError = ErrorType<unknown>;
+
+export const useStopImpersonation = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopImpersonation>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof stopImpersonation>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getStopImpersonationMutationOptions(options));
+};
+
+/**
  * @summary Personalized employee dashboard
  */
 export const getGetDashboardUrl = (params?: GetDashboardParams) => {

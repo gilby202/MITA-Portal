@@ -27,7 +27,12 @@ export type PortalUser = {
   avatarUrl?: string | null;
 };
 
-export type AuthedRequest = Request & { portalUser?: PortalUser; permissions?: string[] };
+export type AuthedRequest = Request & {
+  portalUser?: PortalUser;
+  permissions?: string[];
+  /** Set when the portal user is being impersonated by a super admin. */
+  actualSuperAdmin?: PortalUser;
+};
 
 export const rolePermissions: Record<Role, string[]> = {
   super_admin: ["*"],

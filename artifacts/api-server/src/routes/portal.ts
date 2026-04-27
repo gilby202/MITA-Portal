@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getAuth, createClerkClient } from "@clerk/express";
 import { pool } from "@workspace/db";
@@ -303,10 +304,19 @@ function visibleTo(role: Role, visibility: string) {
   return false;
 }
 
+// When a super admin is impersonating another user, all audit records are
+// written under the real super admin's ID (not the impersonated user's ID).
+// AsyncLocalStorage carries the real actor through the async call chain so
+// all existing audit() call-sites automatically produce the right actor —
+// no changes to individual route handlers required.
+const impersonationAuditCtx = new AsyncLocalStorage<{ realAdminId: string }>();
+
 async function audit(actorId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, unknown> = {}) {
+  const ctx = impersonationAuditCtx.getStore();
+  const effectiveActorId = ctx?.realAdminId ?? actorId;
   await pool.query(
     "insert into activity_logs (id, actor_id, action, entity_type, entity_id, summary, metadata) values ($1,$2,$3,$4,$5,$6,$7)",
-    [id("act"), actorId, action, entityType, entityId, summary, metadata],
+    [id("act"), effectiveActorId, action, entityType, entityId, summary, metadata],
   );
 }
 
@@ -1223,6 +1233,17 @@ async function doSeed() {
       backfillClient.release();
     }
   }
+  // Active impersonation sessions. One row per super admin (PK = super_admin_id).
+  // Expires_at enforces the 1-hour idle limit checked at auth time.
+  await pool.query(`
+    create table if not exists active_impersonations (
+      super_admin_id text primary key,
+      target_user_id text not null,
+      started_at timestamptz not null default now(),
+      expires_at timestamptz not null
+    )
+  `);
+
   const existing = await pool.query("select count(*)::int as count from portal_users");
   if (existing.rows[0]?.count > 0) {
     seeded = true;
@@ -1307,6 +1328,38 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
       res.status(401).json({ message: "Session expired due to inactivity. Please sign in again." });
       return;
+    }
+  }
+
+  // Impersonation: if the real user is a super admin, check for an active
+  // impersonation session. If found, the portal is presented as the target
+  // user. The real super admin is stored on req.actualSuperAdmin so that
+  // the session endpoint can surface the "Acting as..." banner, and the
+  // AsyncLocalStorage context ensures all audit records use the real admin's
+  // ID rather than the impersonated user's.
+  if (user.role === "super_admin") {
+    const imp = await pool.query(
+      "select * from active_impersonations where super_admin_id = $1 and expires_at > now()",
+      [user.id],
+    );
+    if (imp.rows[0]) {
+      const targetResult = await pool.query(
+        "select * from portal_users where id = $1 and status = 'active'",
+        [imp.rows[0].target_user_id],
+      );
+      if (targetResult.rows[0]) {
+        const targetUser = userRow(targetResult.rows[0]);
+        req.actualSuperAdmin = user;
+        req.portalUser = targetUser;
+        req.permissions = rolePermissions[targetUser.role] ?? [];
+        // Update last_seen_at for the REAL admin (not the impersonated user).
+        await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
+        // Wrap next() so audit() throughout the request uses the real admin's ID.
+        impersonationAuditCtx.run({ realAdminId: user.id }, () => { next(); });
+        return;
+      }
+      // Target user gone/disabled — clean up stale impersonation row.
+      await pool.query("delete from active_impersonations where super_admin_id = $1", [user.id]);
     }
   }
 
@@ -1593,16 +1646,80 @@ async function checklistHistory(user: PortalUser, limit: number, cadence: Cadenc
 
 router.use(currentUser);
 
+// --- Impersonation endpoints ---
+// POST /impersonate/:userId — super_admin only. Starts (or replaces) an active
+// impersonation session. The real admin may be req.actualSuperAdmin (if they
+// are already impersonating someone) or req.portalUser (if they are not).
+router.post("/impersonate/:userId", async (req: AuthedRequest, res) => {
+  const realAdmin = req.actualSuperAdmin ?? req.portalUser!;
+  if (realAdmin.role !== "super_admin") {
+    res.status(403).json({ message: "Forbidden: super_admin only" });
+    return;
+  }
+  const targetId = req.params.userId as string;
+  if (targetId === realAdmin.id) {
+    res.status(400).json({ message: "Cannot impersonate yourself" });
+    return;
+  }
+  const targetResult = await pool.query(
+    "select * from portal_users where id = $1 and status = 'active'",
+    [targetId],
+  );
+  if (!targetResult.rows[0]) {
+    res.status(404).json({ message: "User not found or inactive" });
+    return;
+  }
+  const targetUser = userRow(targetResult.rows[0]);
+  await pool.query(
+    `insert into active_impersonations (super_admin_id, target_user_id, started_at, expires_at)
+     values ($1, $2, now(), now() + interval '1 hour')
+     on conflict (super_admin_id) do update
+       set target_user_id = $2, started_at = now(), expires_at = now() + interval '1 hour'`,
+    [realAdmin.id, targetId],
+  );
+  await audit(realAdmin.id, "impersonation_start", "user", targetId, `${realAdmin.name} started impersonating ${targetUser.name}`);
+  res.status(204).end();
+});
+
+// DELETE /impersonate — ends the current impersonation session for the real admin.
+router.delete("/impersonate", async (req: AuthedRequest, res) => {
+  const realAdmin = req.actualSuperAdmin ?? req.portalUser!;
+  if (realAdmin.role !== "super_admin") {
+    res.status(403).json({ message: "Forbidden: super_admin only" });
+    return;
+  }
+  const imp = await pool.query(
+    "delete from active_impersonations where super_admin_id = $1 returning target_user_id",
+    [realAdmin.id],
+  );
+  if (imp.rows[0]) {
+    const targetId = imp.rows[0].target_user_id as string;
+    const targetResult = await pool.query("select name from portal_users where id = $1", [targetId]);
+    const targetName = targetResult.rows[0]?.name ?? targetId;
+    await audit(realAdmin.id, "impersonation_end", "user", targetId, `${realAdmin.name} stopped impersonating ${targetName}`);
+  }
+  res.status(204).end();
+});
+
 router.get("/session", async (req: AuthedRequest, res) => {
-  const prev = await pool.query("select last_login_at from portal_users where id = $1", [req.portalUser!.id]);
+  // When impersonating, track session freshness for the REAL admin (not the
+  // impersonated user). Skip login audit while impersonating.
+  const sessionUserId = req.actualSuperAdmin?.id ?? req.portalUser!.id;
+  const sessionUserName = req.actualSuperAdmin?.name ?? req.portalUser!.name;
+  const prev = await pool.query("select last_login_at from portal_users where id = $1", [sessionUserId]);
   const lastLoginAt = prev.rows[0]?.last_login_at ? new Date(prev.rows[0].last_login_at) : null;
   const SESSION_GAP_MS = 30 * 60 * 1000;
   const isFreshSession = !lastLoginAt || (Date.now() - lastLoginAt.getTime()) > SESSION_GAP_MS;
-  await pool.query("update portal_users set last_login_at = now() where id = $1", [req.portalUser!.id]);
-  if (isFreshSession) {
-    await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${req.portalUser!.name} signed in`);
+  await pool.query("update portal_users set last_login_at = now() where id = $1", [sessionUserId]);
+  if (isFreshSession && !req.actualSuperAdmin) {
+    await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${sessionUserName} signed in`);
   }
-  res.json(api.GetSessionResponse.parse({ user: req.portalUser, permissions: req.permissions ?? [], demoAccounts: [] }));
+  res.json(api.GetSessionResponse.parse({
+    user: req.portalUser,
+    permissions: req.permissions ?? [],
+    demoAccounts: [],
+    impersonatedBy: req.actualSuperAdmin?.name ?? null,
+  }));
 });
 
 router.post("/auth/logout", async (req: AuthedRequest, res) => {

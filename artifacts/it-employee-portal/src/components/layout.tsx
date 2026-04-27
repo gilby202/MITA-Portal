@@ -23,6 +23,8 @@ import {
   Volume2,
   VolumeX,
   Trophy,
+  UserCog,
+  ArrowLeftRight,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
@@ -35,13 +37,23 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
-import { useGetBranding, useGetSession, useGetUnreadNotificationCount, setUnauthorizedHandler } from "@workspace/api-client-react";
+import {
+  useGetBranding,
+  useGetSession,
+  useGetUnreadNotificationCount,
+  setUnauthorizedHandler,
+  useListUsers,
+  useStartImpersonation,
+  useStopImpersonation,
+  getGetSessionQueryKey,
+} from "@workspace/api-client-react";
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import { useLogout } from "@/hooks/use-logout";
 import { useActivityTracker } from "@/hooks/use-activity-tracker";
 import { useCanPermission } from "@/hooks/use-can-permission";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -153,6 +165,37 @@ export function Layout({ children }: { children: React.ReactNode }) {
       document.body.style.overflow = prev;
     };
   }, [sidebarOpen]);
+
+  const queryClient = useQueryClient();
+  const isSuperAdmin = session?.user.role === "super_admin";
+  const isImpersonating = Boolean(session?.impersonatedBy);
+
+  // Only fetch the user list when the real super admin is NOT impersonating
+  // (during impersonation req.portalUser = target user whose role may block /admin/users).
+  const { data: allUsers } = useListUsers({
+    query: { enabled: isSuperAdmin && !isImpersonating, staleTime: 60_000 },
+  });
+
+  const startImpersonation = useStartImpersonation();
+  const stopImpersonation = useStopImpersonation();
+
+  const handleImpersonate = (userId: string) => {
+    startImpersonation.mutate({ userId }, {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getGetSessionQueryKey() });
+        window.location.reload();
+      },
+    });
+  };
+
+  const handleExitImpersonation = () => {
+    stopImpersonation.mutate(undefined, {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getGetSessionQueryKey() });
+        window.location.reload();
+      },
+    });
+  };
 
   const handleSignOut = () => {
     logout(() => setLocation("/"));
@@ -271,12 +314,56 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </div>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuLabel>My Account</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem className="cursor-pointer" onClick={() => setLocation("/portal")}>
                 Dashboard
               </DropdownMenuItem>
+
+              {/* Exit impersonation — shown when actively impersonating someone */}
+              {isImpersonating && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-amber-700 dark:text-amber-400 text-xs font-semibold">
+                    Acting as {session?.user.name}
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    className="cursor-pointer text-amber-700 dark:text-amber-400 focus:text-amber-700 focus:bg-amber-50"
+                    onClick={handleExitImpersonation}
+                  >
+                    <ArrowLeftRight className="mr-2 h-4 w-4" />
+                    Exit — return to {session?.impersonatedBy}
+                  </DropdownMenuItem>
+                </>
+              )}
+
+              {/* Employee accounts switcher — only for real super_admin (not impersonating) */}
+              {isSuperAdmin && !isImpersonating && allUsers && allUsers.length > 1 && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-xs font-semibold text-gray-500 flex items-center gap-1">
+                    <UserCog className="h-3 w-3" />
+                    Employee Accounts
+                  </DropdownMenuLabel>
+                  {allUsers
+                    .filter((u) => u.id !== session?.user.id && u.status === "active")
+                    .map((u) => (
+                      <DropdownMenuItem
+                        key={u.id}
+                        className="cursor-pointer"
+                        onClick={() => handleImpersonate(u.id)}
+                      >
+                        <UserCog className="mr-2 h-4 w-4 text-gray-400" />
+                        <span className="truncate">{u.name}</span>
+                        <span className="ml-auto text-xs text-gray-400 capitalize shrink-0">
+                          {u.role.replace("_", " ")}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                </>
+              )}
+
               <DropdownMenuSeparator />
               <DropdownMenuItem className="cursor-pointer text-red-600 focus:text-red-600" onClick={handleSignOut}>
                 <LogOut className="mr-2 h-4 w-4" />
@@ -337,6 +424,30 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </header>
 
         <ScheduleBanner />
+
+        {/* Impersonation banner — amber sticky bar visible on every page while acting as another user */}
+        {isImpersonating && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2 bg-amber-50 border-b border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 shrink-0">
+            <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 text-sm font-medium min-w-0">
+              <UserCog className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Acting as <strong>{session?.user.name}</strong>
+                {session?.user.role && (
+                  <span className="ml-1 font-normal opacity-75 capitalize">
+                    ({session.user.role.replace("_", " ")})
+                  </span>
+                )}
+                {" · "}<span className="opacity-75">Logged in as {session?.impersonatedBy}</span>
+              </span>
+            </div>
+            <button
+              onClick={handleExitImpersonation}
+              className="shrink-0 text-xs font-semibold px-3 py-1 rounded-md bg-amber-200 hover:bg-amber-300 dark:bg-amber-800 dark:hover:bg-amber-700 text-amber-900 dark:text-amber-100 transition-colors"
+            >
+              Exit
+            </button>
+          </div>
+        )}
 
         <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 sm:p-6 lg:p-8">
           <div className="mx-auto w-full max-w-[1400px]">
