@@ -327,76 +327,109 @@ const impersonationAuditCtx = new AsyncLocalStorage<{ realAdminId: string }>();
 // set, so the RLS policy's empty-string OR branch lets the query see
 // every tenant's rows. This is the correct behavior for system code.
 // ────────────────────────────────────────────────────────────────────────
-// `client` is a pg.PoolClient at runtime. We avoid importing from
-// `@types/pg` (not installed in this workspace; see comment near
-// line 8065) and use `any` like the rest of this file.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type TenantStore = { client: any; companyId: string };
+// Structural shape of the bits of `pg.PoolClient` we use here. We avoid
+// importing from `@types/pg` (this package doesn't depend on it; see the
+// matching comment near `PtoTxClient` further down). Keeping this typed
+// (instead of `any`) lets the rest of the section be strictly typed.
+type PoolClient = {
+  query: typeof pool.query;
+  release(err?: unknown): void;
+};
+type TenantStore = { client: PoolClient; companyId: string };
 const tenantCtx = new AsyncLocalStorage<TenantStore>();
 
-// Capture originals BEFORE monkey-patching so the patches can call them.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const _origPoolQuery = pool.query.bind(pool) as any;
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const _origPoolConnect = pool.connect.bind(pool) as any;
+// Tenant-aware monkey patch for pg's Pool.query / Pool.connect.
+//
+// pg's Pool/PoolClient.query is heavily overloaded — TypeScript's
+// `Parameters<>` only resolves the last overload, so the wrapper itself
+// has to do dynamic dispatch. We isolate the dispatch to one tiny helper
+// and keep callers fully typed.
+//
+// eslint-disable @typescript-eslint/no-explicit-any -- pg.Pool's query/connect
+// are overloaded methods; the wrapper must forward arbitrary argument
+// shapes. Casts are confined to this section.
+type PoolQueryFn = typeof pool.query;
+type PoolConnectFn = typeof pool.connect;
 
-// Route pool.query through the tenant-bound client when one is active.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(pool as any).query = function tenantAwareQuery(...args: any[]) {
-  const store = tenantCtx.getStore();
-  if (store) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (store.client.query as any)(...args);
-  }
-  return _origPoolQuery(...args);
-};
+const _origPoolQuery: PoolQueryFn = pool.query.bind(pool) as PoolQueryFn;
+const _origPoolConnect: PoolConnectFn = pool.connect.bind(pool) as PoolConnectFn;
 
-// Wrap a client so that the first `BEGIN` automatically issues a
-// follow-up `SET LOCAL app.current_company_id = $1` — letting RLS and
-// the BEFORE INSERT trigger pick up the tenant inside the transaction.
-// Used for the explicit `pool.connect()` transaction callers (delete
-// client cascade, profile updates, etc.) so they don't need code edits.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function wrapClientForTenant(client: any, store: TenantStore) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const _origQuery = client.query.bind(client) as any;
-  let beganLocal = false;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  client.query = async function wrappedQuery(...args: any[]) {
-    const sqlText = typeof args[0] === "string" ? args[0] : args[0]?.text;
-    const result = await _origQuery(...args);
-    if (!beganLocal && typeof sqlText === "string" && /^\s*begin\b/i.test(sqlText)) {
-      beganLocal = true;
-      await _origQuery("select set_config('app.current_company_id', $1, true)", [store.companyId]);
-    }
-    return result;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } as any;
+type DynamicFn = (...args: unknown[]) => unknown;
+
+function dispatchQuery(target: PoolQueryFn, args: unknown[]): unknown {
+  return (target as unknown as DynamicFn)(...args);
 }
 
-// Route pool.connect() — must support BOTH calling conventions:
-//   - Callback: `pool.connect((err, client, release) => …)` — used
-//     INTERNALLY by pg's pool.query to acquire a client. If we don't
-//     forward the callback, pool.query hangs forever waiting for it.
-//   - Promise: `await pool.connect()` — used by explicit transaction
-//     blocks in our route handlers (12 call sites).
-// In both cases we wrap the client only when a tenant store is active.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-(pool as any).connect = function tenantAwareConnect(cb?: any) {
+// Route pool.query through the tenant-bound client when one is active.
+const tenantAwareQuery = function tenantAwareQuery(...args: unknown[]): unknown {
   const store = tenantCtx.getStore();
-  if (typeof cb === "function") {
-    return _origPoolConnect((err: Error | undefined, client: any, release: any) => {
-      if (!err && client && store) wrapClientForTenant(client, store);
-      cb(err, client, release);
-    });
+  if (store) {
+    const clientQuery = store.client.query.bind(store.client) as PoolQueryFn;
+    return dispatchQuery(clientQuery, args);
   }
-  const result = _origPoolConnect();
+  return dispatchQuery(_origPoolQuery, args);
+} as unknown as PoolQueryFn;
+(pool as unknown as { query: PoolQueryFn }).query = tenantAwareQuery;
+
+// Wrap a client so the first `BEGIN` it sees automatically follows with
+// `select set_config('app.current_company_id', $1, true)` — letting RLS
+// and the BEFORE INSERT trigger pick up the tenant inside the
+// transaction. Used by the explicit `pool.connect()` transaction
+// callers (delete-client cascade, profile updates, etc.) so they need
+// no per-call edits.
+function wrapClientForTenant(client: PoolClient, store: TenantStore): void {
+  const clientQuery = client.query.bind(client) as PoolQueryFn;
+  let beganLocal = false;
+  const wrappedQuery = async function wrappedQuery(...args: unknown[]): Promise<unknown> {
+    const first = args[0];
+    const sqlText: string | undefined =
+      typeof first === "string"
+        ? first
+        : typeof (first as { text?: unknown })?.text === "string"
+          ? ((first as { text: string }).text)
+          : undefined;
+    const result = await dispatchQuery(clientQuery, args);
+    if (!beganLocal && sqlText && /^\s*begin\b/i.test(sqlText)) {
+      beganLocal = true;
+      await clientQuery(
+        "select set_config('app.current_company_id', $1, true)",
+        [store.companyId],
+      );
+    }
+    return result;
+  };
+  (client as unknown as { query: PoolQueryFn }).query = wrappedQuery as unknown as PoolQueryFn;
+}
+
+// Route pool.connect() — supports BOTH calling conventions:
+//   - Callback: `pool.connect((err, client, release) => …)` — pg uses
+//     this INTERNALLY to acquire a client for pool.query. Dropping the
+//     callback would hang every query indefinitely.
+//   - Promise: `await pool.connect()` — used by explicit transaction
+//     blocks in route handlers (12 call sites).
+// We wrap the client only when a tenant store is active.
+const tenantAwareConnect = function tenantAwareConnect(...args: unknown[]): unknown {
+  const store = tenantCtx.getStore();
+  const cb = args[0];
+  if (typeof cb === "function") {
+    type ConnectCb = (err: Error | undefined, client: PoolClient, release: () => void) => void;
+    const callback = cb as ConnectCb;
+    return (_origPoolConnect as unknown as (cb: ConnectCb) => void)(
+      (err, client, release) => {
+        if (!err && client && store) wrapClientForTenant(client, store);
+        callback(err, client, release);
+      },
+    );
+  }
+  const result = (_origPoolConnect as unknown as () => Promise<PoolClient>)();
   if (!store) return result;
-  return result.then((client: any) => {
+  return result.then((client) => {
     wrapClientForTenant(client, store);
     return client;
   });
-};
+} as unknown as PoolConnectFn;
+(pool as unknown as { connect: PoolConnectFn }).connect = tenantAwareConnect;
+// eslint-enable @typescript-eslint/no-explicit-any
 
 // Per-request middleware: opens a pooled client, BEGINs a tx, sets the
 // company GUC, runs the handler inside the tenantCtx async store, and
@@ -1579,12 +1612,12 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   let user: PortalUser | null = null;
   let freshClerkAuth = false;
 
-  // Multi-tenant: optional X-Company-Code header narrows the lookup to a
-  // single tenant. When present we resolve it to a company_id and validate
-  // that the authenticated Clerk user belongs to that company; mismatch
-  // returns 403 (the typical case is a user sharing a wrong-tenant URL).
-  // When absent we fall back to a global lookup by clerk_id (Clerk userIds
-  // are globally unique, so this is unambiguous for legacy/direct sign-in).
+  // Multi-tenant: optional X-Company-Code header. We resolve it to a
+  // company_id up front but DO NOT use it to narrow the clerk_id lookup —
+  // doing so would surface a generic 401 for the very common case of
+  // "valid Clerk account, wrong company code." Instead we look the user
+  // up globally first, then explicitly reject mismatches with 403 + a
+  // user-meaningful message below.
   const rawCode = req.header("x-company-code");
   let requestedCompanyId: string | null = null;
   if (rawCode) {
@@ -1600,22 +1633,22 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   }
 
   if (auth?.userId) {
-    // 1. Look up by clerk_id (returning user). Note: pool.query here uses
-    //    the raw pool (no tenantCtx yet), so RLS allows seeing any tenant's
-    //    rows — we either narrow by requestedCompanyId or trust clerk_id
-    //    being globally unique.
-    const sql = requestedCompanyId
-      ? "select * from portal_users where clerk_id = $1 and company_id = $2 and status = 'active'"
-      : "select * from portal_users where clerk_id = $1 and status = 'active'";
-    const params = requestedCompanyId ? [auth.userId, requestedCompanyId] : [auth.userId];
-    const result = await pool.query(sql, params);
+    // 1. Look up by clerk_id GLOBALLY (no company narrowing). Clerk userIds
+    //    are globally unique so a hit is unambiguous regardless of tenant.
+    //    The explicit company-match check below converts mismatches into a
+    //    403 with a clear message (instead of a generic 401).
+    const result = await pool.query(
+      "select * from portal_users where clerk_id = $1 and status = 'active'",
+      [auth.userId],
+    );
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
 
     // 2. Email auto-link (first sign-in). The user just signed up via Clerk;
     //    we link their Clerk userId onto a pre-seeded portal_users row with
-    //    matching email. With multi-tenant, narrow by company when a code
-    //    was provided — otherwise pick the only matching unlinked row
-    //    (rejects ambiguous matches across tenants).
+    //    matching email. Narrow by company when a code was provided so we
+    //    don't accidentally bind to a different tenant's pre-seeded row
+    //    (the same email could exist in multiple tenants). When no code is
+    //    provided we require an unambiguous single match.
     if (!user) {
       try {
         const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
@@ -1644,14 +1677,16 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   }
 
   if (!user) {
-    res.status(401).json({ message: "Unauthorized" });
+    res.status(401).json({ message: "Not authenticated for portal" });
     return;
   }
 
-  // If a code was supplied AND we found the user via the no-code fallback
-  // (clerk_id alone), enforce that the code matches the user's company.
+  // Explicit company-code mismatch: user is authenticated and exists in
+  // the portal, but signed in under the wrong tenant's code. This is a
+  // 403 (not a 401) with a user-meaningful message so the frontend can
+  // tell them to go back to the landing page and re-pick their company.
   if (requestedCompanyId && user.companyId !== requestedCompanyId) {
-    res.status(403).json({ message: "Company code does not match your account." });
+    res.status(403).json({ message: "This code does not match your company." });
     return;
   }
 
@@ -2093,20 +2128,32 @@ router.post("/companies", async (req, res) => {
   const userId = id("u");
   const ownerName = `${firstName} ${lastName}`.trim();
 
-  // RLS allows these inserts because the request has no tenant context
-  // (no GUC set) — the policy's empty-string OR branch passes. We pass
-  // company_id explicitly so the BEFORE INSERT trigger keeps our value
-  // instead of falling back to 'co-demo'.
-  await pool.query(
-    "insert into companies (id, name, code, owner_user_id) values ($1, $2, $3, $4)",
-    [companyId, name, code, userId],
-  );
-  await pool.query(
-    `insert into portal_users
-       (id, name, email, role, department, status, pto_balance_hours, company_id)
-     values ($1, $2, $3, 'super_admin', $4, 'active', 0, $5)`,
-    [userId, ownerName, email, position, companyId],
-  );
+  // Atomic: the company row + its owner portal_users row must be
+  // created together. A partial failure between them would leave an
+  // orphan tenant that nobody can ever sign into. RLS allows these
+  // inserts because the request has no tenant context (no GUC set);
+  // we pass company_id explicitly so the BEFORE INSERT trigger keeps
+  // our value instead of falling back to 'co-demo'.
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      "insert into companies (id, name, code, owner_user_id) values ($1, $2, $3, $4)",
+      [companyId, name, code, userId],
+    );
+    await client.query(
+      `insert into portal_users
+         (id, name, email, role, department, status, pto_balance_hours, company_id)
+       values ($1, $2, $3, 'super_admin', $4, 'active', 0, $5)`,
+      [userId, ownerName, email, position, companyId],
+    );
+    await client.query("commit");
+  } catch (err) {
+    try { await client.query("rollback"); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    client.release();
+  }
 
   // Do NOT log the code — it's a private credential. The owner sees it
   // exactly once on the success page; we keep it out of server logs.
@@ -2139,47 +2186,79 @@ router.post("/companies/claim", async (req, res) => {
     return;
   }
 
-  const co = await pool.query<{ id: string; name: string }>(
-    "select id, name from companies where code = $1",
-    [code],
-  );
-  if (!co.rows[0]) {
-    res.status(404).json({ message: "No company matches that code" });
-    return;
-  }
-  const companyId = co.rows[0].id;
-  const companyName = co.rows[0].name;
-
-  const existing = await pool.query<{ id: string }>(
-    "select id from portal_users where company_id = $1 and role = 'super_admin' limit 1",
-    [companyId],
-  );
-  if (existing.rows[0]) {
-    res.status(409).json({
-      message: "This company already has an owner. Sign in with your account instead.",
-    });
-    return;
-  }
-
-  const dup = await pool.query<{ id: string }>(
-    "select id from portal_users where lower(email) = $1",
-    [email],
-  );
-  if (dup.rows[0]) {
-    res.status(409).json({
-      message: "An account with that email already exists. Sign in instead.",
-    });
-    return;
-  }
-
+  // Atomic claim: SELECT FOR UPDATE on the companies row serializes
+  // concurrent claims for the same code, and the `owner_user_id is null`
+  // check + UPDATE inside the same tx make double-claim impossible —
+  // the second concurrent request sees the now-set owner and gets 409.
   const userId = id("u");
   const ownerName = `${firstName} ${lastName}`.trim();
-  await pool.query(
-    `insert into portal_users
-       (id, name, email, role, department, status, pto_balance_hours, company_id)
-     values ($1, $2, $3, 'super_admin', $4, 'active', 0, $5)`,
-    [userId, ownerName, email, position, companyId],
-  );
+  const client = await pool.connect();
+  let companyId: string;
+  let companyName: string;
+  try {
+    await client.query("begin");
+    const co = await client.query<{ id: string; name: string; owner_user_id: string | null }>(
+      "select id, name, owner_user_id from companies where code = $1 for update",
+      [code],
+    );
+    if (!co.rows[0]) {
+      await client.query("rollback");
+      res.status(404).json({ message: "No company matches that code" });
+      return;
+    }
+    companyId = co.rows[0].id;
+    companyName = co.rows[0].name;
+    if (co.rows[0].owner_user_id) {
+      await client.query("rollback");
+      res.status(409).json({
+        message: "This company already has an owner. Sign in with your account instead.",
+      });
+      return;
+    }
+    // Defense-in-depth: also reject if any super_admin already exists
+    // for this company (covers manually-seeded super_admins not yet
+    // reflected in companies.owner_user_id).
+    const existingAdmin = await client.query<{ id: string }>(
+      "select id from portal_users where company_id = $1 and role = 'super_admin' limit 1",
+      [companyId],
+    );
+    if (existingAdmin.rows[0]) {
+      await client.query("rollback");
+      res.status(409).json({
+        message: "This company already has an owner. Sign in with your account instead.",
+      });
+      return;
+    }
+    const dup = await client.query<{ id: string }>(
+      "select id from portal_users where lower(email) = $1",
+      [email],
+    );
+    if (dup.rows[0]) {
+      await client.query("rollback");
+      res.status(409).json({
+        message: "An account with that email already exists. Sign in instead.",
+      });
+      return;
+    }
+    await client.query(
+      `insert into portal_users
+         (id, name, email, role, department, status, pto_balance_hours, company_id)
+       values ($1, $2, $3, 'super_admin', $4, 'active', 0, $5)`,
+      [userId, ownerName, email, position, companyId],
+    );
+    // Stamp the owner so the SELECT FOR UPDATE check is the source of
+    // truth for "is this Clean Slate already claimed?".
+    await client.query(
+      "update companies set owner_user_id = $1 where id = $2",
+      [userId, companyId],
+    );
+    await client.query("commit");
+  } catch (err) {
+    try { await client.query("rollback"); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    client.release();
+  }
 
   logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
   res.status(201).json({ id: companyId, name: companyName, code });
