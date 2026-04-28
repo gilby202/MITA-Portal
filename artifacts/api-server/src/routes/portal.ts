@@ -3913,8 +3913,12 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
   if (!user) { res.status(404).json({ message: "User not found" }); return; }
 
   const isSelf = viewer.id === userId;
-  const isAdminish =
-    viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+  const isElevated = viewer.role === "super_admin" || viewer.role === "admin";
+  const isManagerOfTarget =
+    viewer.role === "manager" && user.manager_id === viewer.id;
+  // Adminish == privileged-to-see-internal-fields. Managers ONLY count as
+  // adminish when they actually manage the target user.
+  const isAdminish = isElevated || isManagerOfTarget;
 
   let canExport = isAdminish;
   if (!canExport && isSelf) {
