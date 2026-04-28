@@ -1244,18 +1244,16 @@ async function doSeed() {
     )
   `);
 
-  const existing = await pool.query("select count(*)::int as count from portal_users");
-  if (existing.rows[0]?.count > 0) {
-    seeded = true;
-    return;
-  }
-
-  // Seed Kyle Gilbert's super admin account. No sample data — the database
-  // starts clean for real use. Kyle's clerk_id will be auto-linked on first login.
+  // Always upsert Kyle's super admin account with the correct real email.
+  // Safe and idempotent — runs once per server start. Using u-super as the
+  // canonical ID so existing databases (seeded before Task #141) are kept in
+  // sync. ON CONFLICT DO UPDATE ensures email stays correct even if it drifted.
   await pool.query(`
     insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
-    ('u-kyle','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now())
-    on conflict (id) do nothing
+    ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now())
+    on conflict (id) do update set
+      name  = excluded.name,
+      email = excluded.email
   `);
 
   seeded = true;
