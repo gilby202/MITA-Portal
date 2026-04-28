@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ClerkProvider, SignIn, useUser } from "@clerk/react";
+import { ClerkProvider, SignIn, useUser, useAuth } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -28,7 +28,7 @@ import Team from "@/pages/team";
 import Leaderboards from "@/pages/leaderboards";
 import Admin from "@/pages/admin";
 import PublicProfilePage from "@/pages/users/profile";
-import { useGetSession } from "@workspace/api-client-react";
+import { useGetSession, setAuthTokenGetter } from "@workspace/api-client-react";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 
@@ -93,6 +93,23 @@ const clerkAppearance = {
     main: "p-6",
   },
 };
+
+/**
+ * Wires the Clerk session JWT into every API call made via customFetch.
+ * In development, Clerk sets its __session cookie on its own domain (not
+ * the app's domain), so the cookie is never sent to the API server.
+ * Attaching the short-lived JWT as an Authorization: Bearer header is the
+ * correct cross-origin solution — the backend clerkMiddleware validates it
+ * using CLERK_SECRET_KEY regardless of environment.
+ */
+function ClerkTokenSetup() {
+  const { getToken } = useAuth();
+  useEffect(() => {
+    setAuthTokenGetter(getToken);
+    return () => { setAuthTokenGetter(null); };
+  }, [getToken]);
+  return null;
+}
 
 function SignInPage() {
   return (
@@ -175,6 +192,7 @@ function ClerkProviderWithRoutes() {
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
+      <ClerkTokenSetup />
       <QueryClientProvider client={queryClient}>
         <NotificationsRealtimeProvider />
         <Switch>
