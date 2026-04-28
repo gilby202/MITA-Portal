@@ -157,6 +157,11 @@ export default function CreateCompany() {
                 Keep this code somewhere safe. Anyone with the code can request
                 access to your workspace.
               </p>
+              <p className="text-sm text-muted-foreground">
+                Next, create your sign-in: choose <strong>Sign up</strong> on the
+                next screen and use the email <strong>{email}</strong>. Your
+                workspace is already linked to that address.
+              </p>
               <Button
                 className="w-full"
                 onClick={() =>
@@ -164,7 +169,7 @@ export default function CreateCompany() {
                 }
                 data-testid="button-continue-signin"
               >
-                Continue to sign in
+                Continue to create your sign-in
               </Button>
             </CardContent>
           </Card>

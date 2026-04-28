@@ -3303,7 +3303,10 @@ components:
         id: { type: string }
         name: { type: string }
         code: { type: string }
-      required: [id, name, code]
+        claimed:
+          type: boolean
+          description: True if the company already has a super_admin. Used by the landing page to route the Clean Slate card to /sign-in once it's been claimed.
+      required: [id, name, code, claimed]
     PublicCompaniesResponse:
       type: object
       properties:

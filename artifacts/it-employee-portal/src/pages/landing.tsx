@@ -36,6 +36,14 @@ export default function Landing() {
   }
 
   function pickCleanSlate(company: PublicCompany) {
+    // Once Clean Slate has a super_admin, it behaves like any normal
+    // tenant — clicking it should sign the user in (with the prefilled
+    // code) instead of trying to claim it again.
+    if (company.claimed) {
+      persistCompanyCode(company.code);
+      setLocation(`/sign-in?code=${encodeURIComponent(company.code)}`);
+      return;
+    }
     // Don't persist yet — the user has to claim it (create the first
     // super_admin) before any session header makes sense.
     setLocation(`/create-company?code=${encodeURIComponent(company.code)}`);

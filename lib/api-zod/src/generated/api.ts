@@ -79,6 +79,11 @@ export const ListPublicCompaniesResponse = zod.object({
       id: zod.string(),
       name: zod.string(),
       code: zod.string(),
+      claimed: zod
+        .boolean()
+        .describe(
+          "True if the company already has a super_admin. Used by the landing page to route the Clean Slate card to \/sign-in once it's been claimed.",
+        ),
     }),
   ),
 });

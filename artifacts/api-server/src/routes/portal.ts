@@ -1529,14 +1529,20 @@ async function doSeed() {
     await pool.query(`alter table ${t} enable row level security`);
     await pool.query(`alter table ${t} force row level security`);
     await pool.query(`drop policy if exists tenant_isolation on ${t}`);
+    // NOTE on NULL handling: `current_setting('x', true)` returns NULL
+    // when the GUC has never been set on this connection. We must
+    // coalesce to '' so the "no tenant context" branch is reached for
+    // unscoped paths (signup, lookup, seed, sweep bootstrapping).
+    // Without coalesce, both branches would evaluate to NULL and RLS
+    // would silently block every row.
     await pool.query(`
       create policy tenant_isolation on ${t}
       using (
-        current_setting('app.current_company_id', true) = ''
+        coalesce(current_setting('app.current_company_id', true), '') = ''
         or company_id = current_setting('app.current_company_id', true)
       )
       with check (
-        current_setting('app.current_company_id', true) = ''
+        coalesce(current_setting('app.current_company_id', true), '') = ''
         or company_id = current_setting('app.current_company_id', true)
       )
     `);
@@ -1995,14 +2001,29 @@ async function generateUniqueCompanyCode(): Promise<string> {
   throw new Error("Could not allocate a unique company code");
 }
 
-// Public list of discoverable companies for the landing page.
+// Public list of discoverable companies for the landing page. Includes a
+// `claimed` flag (true if the company already has a super_admin) so the
+// landing page can route Clean Slate to /sign-in once it's been claimed
+// instead of always sending users to the (then-409) claim form.
 router.get("/companies/public", async (_req, res) => {
   await seed();
-  const r = await pool.query<{ id: string; name: string; code: string }>(
-    "select id, name, code from companies where id in ('co-demo','co-clean') order by case id when 'co-demo' then 0 else 1 end",
+  const r = await pool.query<{ id: string; name: string; code: string; claimed: boolean }>(
+    `select c.id, c.name, c.code,
+            exists(
+              select 1 from portal_users u
+              where u.company_id = c.id and u.role = 'super_admin'
+            ) as claimed
+       from companies c
+      where c.id in ('co-demo','co-clean')
+      order by case c.id when 'co-demo' then 0 else 1 end`,
   );
   res.json({
-    companies: r.rows.map((row) => ({ id: row.id, name: row.name, code: row.code })),
+    companies: r.rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      code: row.code,
+      claimed: row.claimed,
+    })),
   });
 });
 
@@ -2087,7 +2108,9 @@ router.post("/companies", async (req, res) => {
     [userId, ownerName, email, position, companyId],
   );
 
-  logger.info({ companyId, code, ownerEmail: email }, "Created new tenant company");
+  // Do NOT log the code — it's a private credential. The owner sees it
+  // exactly once on the success page; we keep it out of server logs.
+  logger.info({ companyId, ownerEmail: email }, "Created new tenant company");
   res.status(201).json({ id: companyId, name, code });
 });
 

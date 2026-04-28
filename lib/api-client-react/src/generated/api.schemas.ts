@@ -230,6 +230,8 @@ export interface PublicCompany {
   id: string;
   name: string;
   code: string;
+  /** True if the company already has a super_admin. Used by the landing page to route the Clean Slate card to /sign-in once it's been claimed. */
+  claimed: boolean;
 }
 
 export interface PublicCompaniesResponse {
