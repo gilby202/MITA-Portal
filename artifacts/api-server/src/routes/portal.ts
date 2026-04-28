@@ -7837,8 +7837,22 @@ router.post("/pto-requests", async (req: AuthedRequest, res) => {
     overlapClient.release();
   }
   if (overlapViolation) {
+    const overlapMsg = overlapErrorMessage(me.department, policy.maxOverlapPerDay, overlapViolation.worstDay);
+    try {
+      await createNotification({
+        recipients: { userId: me.id },
+        category: "pto.updated",
+        title: "PTO request could not be submitted",
+        body: `${overlapMsg}. Please choose a different date.`,
+        type: "pto.rejected",
+        entityType: "pto",
+        link: "/pto",
+      });
+    } catch (notifyErr) {
+      logger.warn({ err: notifyErr, userId: me.id }, "pto.overlap.notify_requester_failed");
+    }
     res.status(400).json({
-      message: overlapErrorMessage(me.department, policy.maxOverlapPerDay, overlapViolation.worstDay),
+      message: overlapMsg,
       field: "startDate",
       code: "overlap",
     });
@@ -7883,6 +7897,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
   let updateRow: PtoRow | null = null;
   let notFound = false;
   let overlapViolation: { worstDay: string; department: string | null } | null = null;
+  let requesterId: string | null = null;
   try {
     await updateClient.query("begin");
     const existing = await updateClient.query<ExistingPtoRow>(
@@ -7897,6 +7912,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
       notFound = true;
     } else {
       const existingRow = existing.rows[0];
+      requesterId = existingRow.user_id;
       if (body.status === "Approved") {
         const department: string | null = existingRow.department ?? null;
         const startStr = toDateString(iso(existingRow.start_date) ?? "");
@@ -7934,8 +7950,24 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
   }
   if (notFound) { res.status(404).json({ message: "PTO request not found" }); return; }
   if (overlapViolation) {
+    const overlapMsg = overlapErrorMessage(overlapViolation.department, policy.maxOverlapPerDay, overlapViolation.worstDay);
+    if (requesterId) {
+      try {
+        await createNotification({
+          recipients: { userId: requesterId },
+          category: "pto.updated",
+          title: "PTO request could not be approved",
+          body: `${overlapMsg}. Please contact your manager to choose a different date.`,
+          type: "pto.rejected",
+          entityType: "pto",
+          link: "/pto",
+        });
+      } catch (notifyErr) {
+        logger.warn({ err: notifyErr, requesterId }, "pto.overlap.approve.notify_requester_failed");
+      }
+    }
     res.status(400).json({
-      message: overlapErrorMessage(overlapViolation.department, policy.maxOverlapPerDay, overlapViolation.worstDay),
+      message: overlapMsg,
       field: "status",
       code: "overlap",
     });
