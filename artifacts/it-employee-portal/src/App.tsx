@@ -85,7 +85,7 @@ const clerkAppearance = {
     socialButtonsBlockButton: "border border-gray-200 hover:bg-gray-50",
     formButtonPrimary: "bg-primary hover:bg-primary/90 text-white",
     formFieldInput: "border-gray-200 bg-white",
-    footerAction: "hidden",
+    footerAction: { display: "none" },
     dividerLine: "bg-gray-200",
     alert: "bg-red-50 border-red-200",
     otpCodeFieldInput: "border-gray-200 bg-white",
