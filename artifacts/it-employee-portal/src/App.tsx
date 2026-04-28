@@ -84,7 +84,7 @@ const clerkAppearance = {
     logoImage: "h-12 w-auto",
     socialButtonsBlockButton: "border border-gray-200 hover:bg-gray-50",
     formButtonPrimary: "bg-primary hover:bg-primary/90 text-white",
-    formFieldInput: "border-gray-200 bg-white",
+    formFieldInput: "border border-black bg-white text-black placeholder:text-gray-500",
     footerAction: { display: "none" },
     dividerLine: "bg-gray-200",
     alert: "bg-red-50 border-red-200",
