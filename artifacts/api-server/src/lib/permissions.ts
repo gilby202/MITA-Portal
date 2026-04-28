@@ -25,6 +25,7 @@ export type PortalUser = {
   isOnline: boolean;
   ptoBalanceHours: number;
   avatarUrl?: string | null;
+  companyId: string;
 };
 
 export type AuthedRequest = Request & {

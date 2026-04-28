@@ -1,5 +1,6 @@
 import { useGetSession } from "@workspace/api-client-react";
 import { BrandingUpload } from "@/components/branding-upload";
+import { CompanyCodeCard } from "@/components/company-code-card";
 import { TimeClockSettingsCard } from "./time-clock-settings";
 import { SchedulesCard } from "./schedules";
 import { AdminTimesheetsCard } from "./timesheets";
@@ -208,6 +209,13 @@ export default function Admin() {
           </TabsContent>
 
           <TabsContent value="system" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
+                title="Company code"
+                description="Share this private code with new team members so they can sign in to your workspace."
+              />
+              <CompanyCodeCard />
+            </div>
             <div>
               <SectionHeader
                 title="Branding"

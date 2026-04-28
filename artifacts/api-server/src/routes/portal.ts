@@ -110,6 +110,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     isOnline,
     ptoBalanceHours: Number(row.pto_balance_hours ?? 0),
     avatarUrl: row.avatar_url ?? null,
+    companyId: row.company_id ?? "co-demo",
   };
 }
 
@@ -310,6 +311,168 @@ function visibleTo(role: Role, visibility: string) {
 // all existing audit() call-sites automatically produce the right actor —
 // no changes to individual route handlers required.
 const impersonationAuditCtx = new AsyncLocalStorage<{ realAdminId: string }>();
+
+// ────────────────────────────────────────────────────────────────────────
+// MULTI-TENANT INFRASTRUCTURE (Task #146)
+//
+// `tenantCtx` carries the per-request DB client (which has begun a tx and
+// `set local app.current_company_id = $1`) through the async call chain.
+// Every `pool.query(...)` call inside an authed route handler routes
+// through this client thanks to the monkey-patches below — so existing
+// queries automatically pick up RLS isolation and the BEFORE INSERT
+// trigger that auto-stamps company_id.
+//
+// When `tenantCtx` has no active store (seed code, background sweeps,
+// pre-auth lookups) queries fall back to the raw pool, which has no GUC
+// set, so the RLS policy's empty-string OR branch lets the query see
+// every tenant's rows. This is the correct behavior for system code.
+// ────────────────────────────────────────────────────────────────────────
+// `client` is a pg.PoolClient at runtime. We avoid importing from
+// `@types/pg` (not installed in this workspace; see comment near
+// line 8065) and use `any` like the rest of this file.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type TenantStore = { client: any; companyId: string };
+const tenantCtx = new AsyncLocalStorage<TenantStore>();
+
+// Capture originals BEFORE monkey-patching so the patches can call them.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _origPoolQuery = pool.query.bind(pool) as any;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _origPoolConnect = pool.connect.bind(pool) as any;
+
+// Route pool.query through the tenant-bound client when one is active.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(pool as any).query = function tenantAwareQuery(...args: any[]) {
+  const store = tenantCtx.getStore();
+  if (store) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (store.client.query as any)(...args);
+  }
+  return _origPoolQuery(...args);
+};
+
+// Wrap a client so that the first `BEGIN` automatically issues a
+// follow-up `SET LOCAL app.current_company_id = $1` — letting RLS and
+// the BEFORE INSERT trigger pick up the tenant inside the transaction.
+// Used for the explicit `pool.connect()` transaction callers (delete
+// client cascade, profile updates, etc.) so they don't need code edits.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function wrapClientForTenant(client: any, store: TenantStore) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const _origQuery = client.query.bind(client) as any;
+  let beganLocal = false;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  client.query = async function wrappedQuery(...args: any[]) {
+    const sqlText = typeof args[0] === "string" ? args[0] : args[0]?.text;
+    const result = await _origQuery(...args);
+    if (!beganLocal && typeof sqlText === "string" && /^\s*begin\b/i.test(sqlText)) {
+      beganLocal = true;
+      await _origQuery("select set_config('app.current_company_id', $1, true)", [store.companyId]);
+    }
+    return result;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  } as any;
+}
+
+// Route pool.connect() — must support BOTH calling conventions:
+//   - Callback: `pool.connect((err, client, release) => …)` — used
+//     INTERNALLY by pg's pool.query to acquire a client. If we don't
+//     forward the callback, pool.query hangs forever waiting for it.
+//   - Promise: `await pool.connect()` — used by explicit transaction
+//     blocks in our route handlers (12 call sites).
+// In both cases we wrap the client only when a tenant store is active.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+(pool as any).connect = function tenantAwareConnect(cb?: any) {
+  const store = tenantCtx.getStore();
+  if (typeof cb === "function") {
+    return _origPoolConnect((err: Error | undefined, client: any, release: any) => {
+      if (!err && client && store) wrapClientForTenant(client, store);
+      cb(err, client, release);
+    });
+  }
+  const result = _origPoolConnect();
+  if (!store) return result;
+  return result.then((client: any) => {
+    wrapClientForTenant(client, store);
+    return client;
+  });
+};
+
+// Per-request middleware: opens a pooled client, BEGINs a tx, sets the
+// company GUC, runs the handler inside the tenantCtx async store, and
+// commits/rollbacks + releases on response end. Mounted AFTER currentUser
+// so we know which company the request belongs to.
+/**
+ * Run a background-job callback inside a per-tenant transaction so the
+ * BEFORE INSERT trigger and RLS policies see the right
+ * `app.current_company_id` GUC. Without this wrapper, any INSERT issued
+ * from a sweep / recurring rule / cron would fall through the trigger's
+ * legacy `'co-demo'` fallback and silently mis-stamp the row.
+ *
+ * Use it any time non-request code (sweeps, recurring rules, cron, CLI)
+ * needs to write tenant-scoped data:
+ *
+ *   await withTenantContext(rule.company_id, async () => {
+ *     await pool.query("insert into tasks ..."); // scoped by GUC
+ *   });
+ *
+ * Reads inside the callback are also scoped — pass the system tenant
+ * context (e.g. iterate companies in the outer loop, do the per-rule
+ * select+insert inside) when you need that.
+ */
+export async function withTenantContext<T>(companyId: string, fn: () => Promise<T>): Promise<T> {
+  if (!companyId) throw new Error("withTenantContext: companyId required");
+  const client = await _origPoolConnect();
+  let committed = false;
+  try {
+    await client.query("begin");
+    // `SET LOCAL` does not accept bind parameters in Postgres, so use the
+    // `set_config(name, value, is_local)` function instead. is_local=true
+    // makes it transaction-scoped (resets on commit/rollback).
+    await client.query("select set_config('app.current_company_id', $1, true)", [companyId]);
+    const result = await tenantCtx.run({ client, companyId }, fn);
+    await client.query("commit");
+    committed = true;
+    return result;
+  } finally {
+    if (!committed) {
+      try { await client.query("rollback"); } catch { /* ignore */ }
+    }
+    try { client.release(); } catch { /* ignore */ }
+  }
+}
+
+async function tenantClient(req: AuthedRequest, res: Response, next: NextFunction) {
+  const companyId = req.portalUser?.companyId;
+  if (!companyId) {
+    res.status(401).json({ message: "Tenant context unavailable" });
+    return;
+  }
+  const client = await _origPoolConnect();
+  try {
+    await client.query("begin");
+    await client.query("select set_config('app.current_company_id', $1, true)", [companyId]);
+  } catch (err) {
+    client.release();
+    next(err);
+    return;
+  }
+  let finished = false;
+  const finish = async (commit: boolean) => {
+    if (finished) return;
+    finished = true;
+    try {
+      await client.query(commit ? "commit" : "rollback");
+    } catch {
+      // Connection may be gone; nothing more we can do.
+    } finally {
+      try { client.release(); } catch { /* already released */ }
+    }
+  };
+  res.on("finish", () => { void finish(true); });
+  res.on("close", () => { if (!res.writableEnded) void finish(false); });
+  tenantCtx.run({ client, companyId }, () => next());
+}
 
 async function audit(actorId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, unknown> = {}) {
   const ctx = impersonationAuditCtx.getStore();
@@ -1244,17 +1407,152 @@ async function doSeed() {
     )
   `);
 
-  // Always upsert Kyle's super admin account with the correct real email.
-  // Safe and idempotent — runs once per server start. Using u-super as the
-  // canonical ID so existing databases (seeded before Task #141) are kept in
-  // sync. ON CONFLICT DO UPDATE ensures email stays correct even if it drifted.
+  // ──────────────────────────────────────────────────────────────────────
+  // Multi-tenant infrastructure (Task #146).
+  //
+  // Architecture:
+  //   1. `companies` table holds tenant metadata (id, name, code).
+  //   2. Every tenant-scoped table gets a `company_id text not null` column.
+  //   3. A BEFORE INSERT trigger reads the per-request session GUC
+  //      `app.current_company_id` and overrides NEW.company_id with it
+  //      (when set). This means existing INSERTs across the codebase
+  //      automatically stamp the right tenant without code changes.
+  //   4. Postgres RLS (FORCE) enforces SELECT/UPDATE/DELETE isolation:
+  //        USING (current_setting(...) = '' OR company_id = current_setting(...))
+  //      Empty GUC → unrestricted (system code: seeds, sweeps).
+  //      Set GUC  → only that tenant's rows visible.
+  //   5. A request middleware (tenantClient, defined below) acquires a
+  //      pool client, BEGINs a tx, sets `app.current_company_id`, and
+  //      runs the handler in an AsyncLocalStorage context. Pool.query is
+  //      monkey-patched to route through this client when present.
+  //
+  // Demo data lives in 'co-demo'. New signups create their own company.
+  // ──────────────────────────────────────────────────────────────────────
   await pool.query(`
-    insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at) values
-    ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now())
+    create table if not exists companies (
+      id text primary key,
+      name text not null,
+      code text not null unique,
+      owner_user_id text,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(`
+    insert into companies (id, name, code, owner_user_id) values
+      ('co-demo','Demo','MIA-DEMO',null),
+      ('co-clean','Clean Slate','MIA-FRESH',null)
+    on conflict (id) do nothing
+  `);
+
+  const TENANT_TABLES = [
+    "portal_users",
+    "clients",
+    "client_contacts",
+    "client_notes",
+    "tickets",
+    "ticket_comments",
+    "ticket_work_sessions",
+    "sla_levels",
+    "tasks",
+    "recurring_rules",
+    "sops",
+    "sop_revisions",
+    "assets",
+    "asset_assignment_history",
+    "asset_import_batches",
+    "vault_items",
+    "document_access_logs",
+    "announcements",
+    "announcement_edits",
+    "announcement_reads",
+    "time_entries",
+    "time_entry_edits",
+    "daily_checklists",
+    "checklist_items",
+    "checklist_templates",
+    "checklist_template_settings",
+    "checklist_default_templates",
+    "checklist_default_settings",
+    "pto_requests",
+    "pto_policies",
+    "user_schedules",
+    "badge_definitions",
+    "user_badges",
+    "badge_audit_log",
+    "leaderboard_excluded_users",
+    "notifications",
+    "notification_preferences",
+    "push_subscriptions",
+    "profile_audit_log",
+    "user_profile_overrides",
+    "user_permission_overrides",
+    "activity_logs",
+    "role_profile_permissions",
+    "system_settings",
+    "app_settings",
+    "active_impersonations",
+  ];
+
+  // Define the trigger function that auto-fills company_id.
+  // Override-when-GUC-set; fallback to 'co-demo' when GUC empty AND value
+  // unset (covers seed/sweep contexts which legitimately operate without
+  // a tenant context — they explicitly set company_id when needed).
+  await pool.query(`
+    create or replace function _set_company_id() returns trigger as $$
+    declare gid text := current_setting('app.current_company_id', true);
+    begin
+      if gid is not null and gid != '' then
+        new.company_id := gid;
+      end if;
+      if new.company_id is null then
+        new.company_id := 'co-demo';
+      end if;
+      return new;
+    end;
+    $$ language plpgsql
+  `);
+
+  // For each tenant table:
+  //   1. Add nullable company_id (idempotent)
+  //   2. Backfill NULLs to 'co-demo' (existing data is the demo tenant)
+  //   3. Set NOT NULL
+  //   4. Add index for fast tenant filtering
+  //   5. Attach the BEFORE INSERT trigger
+  //   6. Enable + FORCE RLS, attach the tenant_isolation policy
+  for (const t of TENANT_TABLES) {
+    await pool.query(`alter table ${t} add column if not exists company_id text`);
+    await pool.query(`update ${t} set company_id = 'co-demo' where company_id is null`);
+    await pool.query(`alter table ${t} alter column company_id set not null`);
+    await pool.query(`create index if not exists ${t}_company_id_idx on ${t} (company_id)`);
+    await pool.query(`drop trigger if exists ${t}_set_company_id on ${t}`);
+    await pool.query(`create trigger ${t}_set_company_id before insert on ${t} for each row execute function _set_company_id()`);
+    await pool.query(`alter table ${t} enable row level security`);
+    await pool.query(`alter table ${t} force row level security`);
+    await pool.query(`drop policy if exists tenant_isolation on ${t}`);
+    await pool.query(`
+      create policy tenant_isolation on ${t}
+      using (
+        current_setting('app.current_company_id', true) = ''
+        or company_id = current_setting('app.current_company_id', true)
+      )
+      with check (
+        current_setting('app.current_company_id', true) = ''
+        or company_id = current_setting('app.current_company_id', true)
+      )
+    `);
+  }
+
+  // Seed Kyle's super admin into the Demo tenant.
+  await pool.query(`
+    insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
+    ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
     on conflict (id) do update set
       name  = excluded.name,
       email = excluded.email
   `);
+
+  // Mark the Demo company's owner.
+  await pool.query(`update companies set owner_user_id = 'u-super' where id = 'co-demo' and owner_user_id is null`);
 
   seeded = true;
 }
@@ -1275,17 +1573,43 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   let user: PortalUser | null = null;
   let freshClerkAuth = false;
 
+  // Multi-tenant: optional X-Company-Code header narrows the lookup to a
+  // single tenant. When present we resolve it to a company_id and validate
+  // that the authenticated Clerk user belongs to that company; mismatch
+  // returns 403 (the typical case is a user sharing a wrong-tenant URL).
+  // When absent we fall back to a global lookup by clerk_id (Clerk userIds
+  // are globally unique, so this is unambiguous for legacy/direct sign-in).
+  const rawCode = req.header("x-company-code");
+  let requestedCompanyId: string | null = null;
+  if (rawCode) {
+    const code = rawCode.trim().toUpperCase();
+    if (code) {
+      const r = await pool.query<{ id: string }>("select id from companies where code = $1", [code]);
+      if (!r.rows[0]) {
+        res.status(401).json({ message: "Unknown company code" });
+        return;
+      }
+      requestedCompanyId = r.rows[0].id;
+    }
+  }
+
   if (auth?.userId) {
-    // 1. Look up by clerk_id (returning user).
-    const result = await pool.query(
-      "select * from portal_users where clerk_id = $1 and status = 'active'",
-      [auth.userId],
-    );
+    // 1. Look up by clerk_id (returning user). Note: pool.query here uses
+    //    the raw pool (no tenantCtx yet), so RLS allows seeing any tenant's
+    //    rows — we either narrow by requestedCompanyId or trust clerk_id
+    //    being globally unique.
+    const sql = requestedCompanyId
+      ? "select * from portal_users where clerk_id = $1 and company_id = $2 and status = 'active'"
+      : "select * from portal_users where clerk_id = $1 and status = 'active'";
+    const params = requestedCompanyId ? [auth.userId, requestedCompanyId] : [auth.userId];
+    const result = await pool.query(sql, params);
     if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
 
-    // 2. Email auto-link (first sign-in). Kyle's account is pre-seeded with his
-    //    email but no clerk_id. On first login we fetch his primary email from
-    //    Clerk and link it automatically — no manual DB step required.
+    // 2. Email auto-link (first sign-in). The user just signed up via Clerk;
+    //    we link their Clerk userId onto a pre-seeded portal_users row with
+    //    matching email. With multi-tenant, narrow by company when a code
+    //    was provided — otherwise pick the only matching unlinked row
+    //    (rejects ambiguous matches across tenants).
     if (!user) {
       try {
         const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
@@ -1293,11 +1617,12 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
           (e) => e.id === clerkUser.primaryEmailAddressId,
         )?.emailAddress;
         if (primaryEmail) {
-          const emailResult = await pool.query(
-            "select * from portal_users where email = $1 and clerk_id is null and status = 'active'",
-            [primaryEmail],
-          );
-          if (emailResult.rows[0]) {
+          const linkSql = requestedCompanyId
+            ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
+            : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
+          const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
+          const emailResult = await pool.query(linkSql, linkParams);
+          if (emailResult.rows.length === 1) {
             await pool.query("update portal_users set clerk_id = $1 where id = $2", [
               auth.userId,
               emailResult.rows[0].id,
@@ -1314,6 +1639,13 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
 
   if (!user) {
     res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+
+  // If a code was supplied AND we found the user via the no-code fallback
+  // (clerk_id alone), enforce that the code matches the user's company.
+  if (requestedCompanyId && user.companyId !== requestedCompanyId) {
+    res.status(403).json({ message: "Company code does not match your account." });
     return;
   }
 
@@ -1642,7 +1974,216 @@ async function checklistHistory(user: PortalUser, limit: number, cadence: Cadenc
   return Promise.all(result.rows.map(checklistFromRow));
 }
 
+// ────────────────────────────────────────────────────────────────────────
+// MULTI-TENANT — pre-auth company endpoints
+// These run BEFORE currentUser so unauthenticated visitors can hit the
+// landing page, look up a company by code, and sign up to create a brand
+// new tenant. Authed company endpoints (e.g. /companies/me) live AFTER
+// the currentUser + tenantClient mount further below.
+// ────────────────────────────────────────────────────────────────────────
+
+const COMPANY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // omit I,O,0,1
+async function generateUniqueCompanyCode(): Promise<string> {
+  for (let attempt = 0; attempt < 25; attempt++) {
+    let code = "";
+    for (let i = 0; i < 8; i++) {
+      code += COMPANY_CODE_ALPHABET[Math.floor(Math.random() * COMPANY_CODE_ALPHABET.length)];
+    }
+    const r = await pool.query("select 1 from companies where code = $1", [code]);
+    if (r.rows.length === 0) return code;
+  }
+  throw new Error("Could not allocate a unique company code");
+}
+
+// Public list of discoverable companies for the landing page.
+router.get("/companies/public", async (_req, res) => {
+  await seed();
+  const r = await pool.query<{ id: string; name: string; code: string }>(
+    "select id, name, code from companies where id in ('co-demo','co-clean') order by case id when 'co-demo' then 0 else 1 end",
+  );
+  res.json({
+    companies: r.rows.map((row) => ({ id: row.id, name: row.name, code: row.code })),
+  });
+});
+
+// Lookup a company by code. Used by the /sign-in page to display the
+// company name once the user has typed their code, and to validate the
+// code before sending the user through Clerk.
+router.post("/companies/lookup", async (req, res) => {
+  await seed();
+  const code = String((req.body ?? {}).code ?? "").trim().toUpperCase();
+  // Accept anything 4-32 chars long made of A-Z, 0-9, hyphens. Demo
+  // codes use the form "MIA-DEMO"/"MIA-FRESH"; auto-generated codes
+  // are 8 alphanumeric chars (no hyphen). The DB lookup is the source
+  // of truth — this regex just rejects obvious garbage.
+  if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
+    res.status(400).json({ message: "Invalid code format" });
+    return;
+  }
+  const r = await pool.query<{ id: string; name: string }>(
+    "select id, name from companies where code = $1",
+    [code],
+  );
+  if (!r.rows[0]) {
+    res.status(404).json({ message: "No company matches that code" });
+    return;
+  }
+  res.json({ id: r.rows[0].id, name: r.rows[0].name });
+});
+
+// Create a brand-new tenant. Pre-seeds a super_admin portal_users row
+// (without clerk_id) for the owner; the owner then signs up via Clerk
+// and the auto-link in currentUser binds the Clerk userId on first
+// sign-in. Returns the company code (sensitive — show once on success).
+router.post("/companies", async (req, res) => {
+  await seed();
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const name = String(body.name ?? "").trim();
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const firstName = String(body.firstName ?? "").trim();
+  const lastName = String(body.lastName ?? "").trim();
+  const position = String(body.position ?? "Owner").trim() || "Owner";
+
+  if (!name) { res.status(400).json({ message: "Company name is required" }); return; }
+  if (name.length > 120) { res.status(400).json({ message: "Company name is too long" }); return; }
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    res.status(400).json({ message: "A valid email is required" });
+    return;
+  }
+  if (!firstName || !lastName) {
+    res.status(400).json({ message: "First and last name are required" });
+    return;
+  }
+
+  // Reject duplicate emails globally (one Clerk user → one portal user).
+  const dup = await pool.query<{ id: string }>(
+    "select id from portal_users where lower(email) = $1",
+    [email],
+  );
+  if (dup.rows[0]) {
+    res.status(409).json({
+      message: "An account with that email already exists. Sign in instead.",
+    });
+    return;
+  }
+
+  const companyId = id("co");
+  const code = await generateUniqueCompanyCode();
+  const userId = id("u");
+  const ownerName = `${firstName} ${lastName}`.trim();
+
+  // RLS allows these inserts because the request has no tenant context
+  // (no GUC set) — the policy's empty-string OR branch passes. We pass
+  // company_id explicitly so the BEFORE INSERT trigger keeps our value
+  // instead of falling back to 'co-demo'.
+  await pool.query(
+    "insert into companies (id, name, code, owner_user_id) values ($1, $2, $3, $4)",
+    [companyId, name, code, userId],
+  );
+  await pool.query(
+    `insert into portal_users
+       (id, name, email, role, department, status, pto_balance_hours, company_id)
+     values ($1, $2, $3, 'super_admin', $4, 'active', 0, $5)`,
+    [userId, ownerName, email, position, companyId],
+  );
+
+  logger.info({ companyId, code, ownerEmail: email }, "Created new tenant company");
+  res.status(201).json({ id: companyId, name, code });
+});
+
+// Claim an EXISTING company that has no super_admin yet (Clean Slate).
+// Mirrors POST /companies but reuses the company row. Idempotent:
+// returns 409 if a super_admin already exists for that company.
+router.post("/companies/claim", async (req, res) => {
+  await seed();
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const code = String(body.code ?? "").trim().toUpperCase();
+  const email = String(body.email ?? "").trim().toLowerCase();
+  const firstName = String(body.firstName ?? "").trim();
+  const lastName = String(body.lastName ?? "").trim();
+  const position = String(body.position ?? "Owner").trim() || "Owner";
+
+  if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
+    res.status(400).json({ message: "Invalid code format" });
+    return;
+  }
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    res.status(400).json({ message: "A valid email is required" });
+    return;
+  }
+  if (!firstName || !lastName) {
+    res.status(400).json({ message: "First and last name are required" });
+    return;
+  }
+
+  const co = await pool.query<{ id: string; name: string }>(
+    "select id, name from companies where code = $1",
+    [code],
+  );
+  if (!co.rows[0]) {
+    res.status(404).json({ message: "No company matches that code" });
+    return;
+  }
+  const companyId = co.rows[0].id;
+  const companyName = co.rows[0].name;
+
+  const existing = await pool.query<{ id: string }>(
+    "select id from portal_users where company_id = $1 and role = 'super_admin' limit 1",
+    [companyId],
+  );
+  if (existing.rows[0]) {
+    res.status(409).json({
+      message: "This company already has an owner. Sign in with your account instead.",
+    });
+    return;
+  }
+
+  const dup = await pool.query<{ id: string }>(
+    "select id from portal_users where lower(email) = $1",
+    [email],
+  );
+  if (dup.rows[0]) {
+    res.status(409).json({
+      message: "An account with that email already exists. Sign in instead.",
+    });
+    return;
+  }
+
+  const userId = id("u");
+  const ownerName = `${firstName} ${lastName}`.trim();
+  await pool.query(
+    `insert into portal_users
+       (id, name, email, role, department, status, pto_balance_hours, company_id)
+     values ($1, $2, $3, 'super_admin', $4, 'active', 0, $5)`,
+    [userId, ownerName, email, position, companyId],
+  );
+
+  logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
+  res.status(201).json({ id: companyId, name: companyName, code });
+});
+
 router.use(currentUser);
+router.use(tenantClient);
+
+// Authed: who am I, what's my company. Super-admins see the company code
+// (so they can share it with team members); other roles see only the name.
+router.get("/companies/me", async (req: AuthedRequest, res) => {
+  const companyId = req.portalUser!.companyId;
+  const r = await pool.query<{ id: string; name: string; code: string }>(
+    "select id, name, code from companies where id = $1",
+    [companyId],
+  );
+  if (!r.rows[0]) {
+    res.status(404).json({ message: "Company not found" });
+    return;
+  }
+  const isSuperAdmin = req.portalUser!.role === "super_admin";
+  res.json({
+    id: r.rows[0].id,
+    name: r.rows[0].name,
+    code: isSuperAdmin ? r.rows[0].code : null,
+  });
+});
 
 // --- Impersonation endpoints ---
 // POST /impersonate/:userId — super_admin only. Starts (or replaces) an active
@@ -5145,6 +5686,7 @@ type RecurringGenerationRow = {
   time_of_day: string | null;
   priority: string | null;
   next_run_at: Date;
+  company_id: string;
 };
 
 let runRecurringRulesPromise: Promise<{ generated: number }> | null = null;
@@ -5154,9 +5696,12 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
   runRecurringRulesPromise = (async () => {
     let generated = 0;
     try {
+      // No tenant context here, so RLS lets us see rules across every
+      // company. We then re-enter a per-tenant transaction for each rule
+      // below so the BEFORE INSERT trigger stamps the right company_id.
       const due = await pool.query<RecurringGenerationRow>(
         `select id, title, cadence, assignment_type, assignee, client_id, ticket_id,
-                day_of_week, day_of_month, time_of_day, priority, next_run_at
+                day_of_week, day_of_month, time_of_day, priority, next_run_at, company_id
            from recurring_rules
           where active = true and next_run_at <= now()
           order by next_run_at asc
@@ -5164,6 +5709,13 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
       );
       const now = new Date();
       for (const rule of due.rows) {
+        // Process this rule entirely inside the rule's own tenant context
+        // so the trigger stamps tasks/notifications with the right
+        // company_id (and RLS keeps reads scoped to the same tenant).
+        // Per-rule try/catch: a single rule's failure must not abort the
+        // rest of the sweep (or other tenants' rules).
+        try {
+        await withTenantContext(rule.company_id, async () => {
         const assignedToId = rule.assignment_type === "employee" ? rule.assignee : null;
         const assignedRole = rule.assignment_type === "role" ? rule.assignee : null;
         const priority = rule.priority ?? "Medium";
@@ -5287,6 +5839,10 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
         // forward. If nothing was missed (rule wasn't actually due), `cursor`
         // still points at the original `next_run_at`, which is fine.
         await pool.query(`update recurring_rules set next_run_at = $1 where id = $2`, [cursor, rule.id]);
+        }); // end withTenantContext for this rule
+        } catch (ruleErr) {
+          logger.error({ err: ruleErr, ruleId: rule.id, companyId: rule.company_id }, "recurring_rule_processing_failed");
+        }
       }
     } catch (err) {
       logger.error({ err }, "Failed to generate recurring tasks");
@@ -5327,9 +5883,16 @@ export async function runNotificationSweeps(): Promise<void> {
       // the sweep runs before any HTTP request triggers `seed()`, so call it
       // here too — it's idempotent and short-circuits after the first run.
       await seed();
+      // The SELECTs below run without tenant context so RLS lets us see
+      // every company's rows in one shot. Each downstream `notifyOnce`
+      // (which inserts into `notifications`) is then wrapped in the
+      // source row's own tenant context so the trigger stamps the right
+      // company_id — without this, all sweep notifications would silently
+      // be misrouted into co-demo via the trigger's legacy fallback.
+
       // Tasks due within the next 24 hours
-      const dueSoon = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date }>(
-        `select id, title, assigned_to_id, due_date
+      const dueSoon = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
+        `select id, title, assigned_to_id, due_date, company_id
            from tasks
           where assigned_to_id is not null
             and status not in ('Completed','Cancelled')
@@ -5337,21 +5900,27 @@ export async function runNotificationSweeps(): Promise<void> {
             and due_date <= now() + interval '24 hours'`,
       );
       for (const t of dueSoon.rows) {
-        const sent = await notifyOnce({
-          userId: t.assigned_to_id,
-          category: "task.due_soon",
-          title: `Task due soon: ${t.title}`,
-          body: `Due ${new Date(t.due_date).toLocaleString()}.`,
-          type: "task",
-          entityType: "task",
-          entityId: t.id,
-        });
-        if (sent) dueSoonCount++;
+        try {
+          const sent = await withTenantContext(t.company_id, () =>
+            notifyOnce({
+              userId: t.assigned_to_id,
+              category: "task.due_soon",
+              title: `Task due soon: ${t.title}`,
+              body: `Due ${new Date(t.due_date).toLocaleString()}.`,
+              type: "task",
+              entityType: "task",
+              entityId: t.id,
+            }),
+          );
+          if (sent) dueSoonCount++;
+        } catch (err) {
+          logger.warn({ err, taskId: t.id, companyId: t.company_id }, "task_due_soon_notify_failed");
+        }
       }
 
       // Overdue tasks — daily reminder per (user, task, day)
-      const overdue = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date }>(
-        `select id, title, assigned_to_id, due_date
+      const overdue = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
+        `select id, title, assigned_to_id, due_date, company_id
            from tasks
           where assigned_to_id is not null
             and status not in ('Completed','Cancelled')
@@ -5359,38 +5928,50 @@ export async function runNotificationSweeps(): Promise<void> {
       );
       const dayKey = new Date().toISOString().slice(0, 10);
       for (const t of overdue.rows) {
-        const sent = await notifyOnce({
-          userId: t.assigned_to_id,
-          category: "task.overdue",
-          title: `Task overdue: ${t.title}`,
-          body: `Was due ${new Date(t.due_date).toLocaleString()}.`,
-          type: "task",
-          entityType: "task",
-          entityId: `${t.id}:${dayKey}`,
-          link: "/tasks",
-        });
-        if (sent) overdueCount++;
+        try {
+          const sent = await withTenantContext(t.company_id, () =>
+            notifyOnce({
+              userId: t.assigned_to_id,
+              category: "task.overdue",
+              title: `Task overdue: ${t.title}`,
+              body: `Was due ${new Date(t.due_date).toLocaleString()}.`,
+              type: "task",
+              entityType: "task",
+              entityId: `${t.id}:${dayKey}`,
+              link: "/tasks",
+            }),
+          );
+          if (sent) overdueCount++;
+        } catch (err) {
+          logger.warn({ err, taskId: t.id, companyId: t.company_id }, "task_overdue_notify_failed");
+        }
       }
 
       // Forgot to clock out — clocked in for over 12 hours
-      const stale = await pool.query<{ id: string; user_id: string; clock_in_at: Date }>(
-        `select id, user_id, clock_in_at
+      const stale = await pool.query<{ id: string; user_id: string; clock_in_at: Date; company_id: string }>(
+        `select id, user_id, clock_in_at, company_id
            from time_entries
           where clock_out_at is null
             and clock_in_at < now() - interval '12 hours'`,
       );
       for (const e of stale.rows) {
-        const sent = await notifyOnce({
-          userId: e.user_id,
-          category: "system",
-          title: "Did you forget to clock out?",
-          body: `You've been clocked in since ${new Date(e.clock_in_at).toLocaleString()}.`,
-          type: "time_clock",
-          entityType: "time_entry",
-          entityId: `${e.id}:${dayKey}`,
-          link: "/time-clock",
-        });
-        if (sent) forgotClockOutCount++;
+        try {
+          const sent = await withTenantContext(e.company_id, () =>
+            notifyOnce({
+              userId: e.user_id,
+              category: "system",
+              title: "Did you forget to clock out?",
+              body: `You've been clocked in since ${new Date(e.clock_in_at).toLocaleString()}.`,
+              type: "time_clock",
+              entityType: "time_entry",
+              entityId: `${e.id}:${dayKey}`,
+              link: "/time-clock",
+            }),
+          );
+          if (sent) forgotClockOutCount++;
+        } catch (err) {
+          logger.warn({ err, entryId: e.id, companyId: e.company_id }, "forgot_clock_out_notify_failed");
+        }
       }
 
       // Re-evaluate window-based badges on every sweep tick so they fire even
@@ -9271,8 +9852,12 @@ async function grantBadge(opts: {
 export async function runBadgeSweeps(): Promise<void> {
   try {
     await seed();
-    const recent = await pool.query<{ id: string }>(
-      `select distinct u.id from portal_users u
+    // Pull each candidate user with their company_id so we can re-enter the
+    // owning tenant's context per-user. Without the wrapper, badge inserts
+    // (`user_badges`, `badge_audit_log`, `notifications`) would fall back to
+    // the trigger's legacy `'co-demo'` and silently mis-stamp.
+    const recent = await pool.query<{ id: string; company_id: string }>(
+      `select distinct u.id, u.company_id from portal_users u
         where u.status = 'active'
           and (
             exists (select 1 from time_entries te where te.user_id = u.id and te.clock_in_at >= now() - interval '30 days')
@@ -9281,7 +9866,15 @@ export async function runBadgeSweeps(): Promise<void> {
     );
     const triggers = Array.from(SWEEP_RULE_TYPES);
     for (const r of recent.rows) {
-      await evaluateBadgesForUser(r.id, { triggers });
+      // Per-user try/catch: a single user's evaluation failure must not
+      // abort the rest of the sweep.
+      try {
+        await withTenantContext(r.company_id, () =>
+          evaluateBadgesForUser(r.id, { triggers }),
+        );
+      } catch (err) {
+        logger.warn({ err, userId: r.id, companyId: r.company_id }, "badge_sweep_user_failed");
+      }
     }
   } catch (err) {
     logger.warn({ err }, "badge_sweep_failed");

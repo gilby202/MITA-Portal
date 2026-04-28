@@ -71,6 +71,69 @@ export const GetSessionResponse = zod.object({
 });
 
 /**
+ * @summary List the publicly discoverable companies (Demo, Clean Slate)
+ */
+export const ListPublicCompaniesResponse = zod.object({
+  companies: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      code: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Look up a company by its code (used on the sign-in page)
+ */
+export const LookupCompanyByCodeBody = zod.object({
+  code: zod.string(),
+});
+
+export const LookupCompanyByCodeResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+});
+
+/**
+ * @summary Create a new tenant company and seed its first super_admin
+ */
+export const CreateCompanyBody = zod.object({
+  name: zod.string(),
+  email: zod.string().email(),
+  firstName: zod.string(),
+  lastName: zod.string(),
+  position: zod.string().optional(),
+});
+
+/**
+ * @summary Claim an existing empty company (e.g. Clean Slate) as its first super_admin
+ */
+export const ClaimCompanyBody = zod.object({
+  code: zod.string(),
+  email: zod.string().email(),
+  firstName: zod.string(),
+  lastName: zod.string(),
+  position: zod.string().optional(),
+});
+
+/**
+ * @summary Current tenant — name and (super_admin only) the join code
+ */
+export const GetMyCompanyResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  code: zod.string().nullish(),
+});
+
+/**
+ * @summary Start impersonating a portal user (super_admin only)
+ */
+export const StartImpersonationParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+/**
  * @summary Personalized employee dashboard
  */
 export const GetDashboardQueryParams = zod.object({

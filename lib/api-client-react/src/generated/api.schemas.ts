@@ -226,6 +226,53 @@ export interface SessionResponse {
   impersonatedBy?: string | null;
 }
 
+export interface PublicCompany {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface PublicCompaniesResponse {
+  companies: PublicCompany[];
+}
+
+export interface CompanyLookupInput {
+  code: string;
+}
+
+export interface CompanyLookupResult {
+  id: string;
+  name: string;
+}
+
+export interface CreateCompanyInput {
+  name: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  position?: string;
+}
+
+export interface ClaimCompanyInput {
+  code: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  position?: string;
+}
+
+export interface CreatedCompany {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface MyCompany {
+  id: string;
+  name: string;
+  code?: string | null;
+}
+
 export interface MetricCard {
   label: string;
   value: number;

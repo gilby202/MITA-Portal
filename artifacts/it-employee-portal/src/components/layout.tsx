@@ -39,6 +39,7 @@ import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
 import {
   useGetBranding,
+  useGetMyCompany,
   useGetSession,
   useGetUnreadNotificationCount,
   setUnauthorizedHandler,
@@ -103,6 +104,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const logout = useLogout();
   const { data: session } = useGetSession();
   const { data: branding } = useGetBranding();
+  const { data: myCompany } = useGetMyCompany();
+  const companyName = myCompany?.name ?? null;
   const { data: unreadData } = useGetUnreadNotificationCount({
     query: {
       refetchOnWindowFocus: true,
@@ -218,15 +221,26 @@ export function Layout({ children }: { children: React.ReactNode }) {
         }`}
       >
         <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 dark:border-gray-800">
-          <Link href="/portal" className="flex items-center gap-2 font-bold text-lg text-primary">
+          <Link href="/portal" className="flex items-center gap-2 font-bold text-lg text-primary min-w-0">
             {branding?.logoDataUrl ? (
-              <img src={branding.logoDataUrl} alt="Logo" className="h-8 w-8 rounded object-contain bg-white" />
+              <img src={branding.logoDataUrl} alt="Logo" className="h-8 w-8 rounded object-contain bg-white shrink-0" />
             ) : (
-              <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground">
+              <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground shrink-0">
                 IT
               </div>
             )}
-            IT Portal
+            <div className="flex flex-col min-w-0">
+              <span className="leading-tight">IT Portal</span>
+              {companyName && (
+                <span
+                  className="text-[11px] font-normal text-muted-foreground truncate"
+                  data-testid="text-company-name-sidebar"
+                  title={companyName}
+                >
+                  {companyName}
+                </span>
+              )}
+            </div>
           </Link>
           <button 
             className="lg:hidden text-gray-500 hover:text-gray-700"
@@ -388,7 +402,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
             {branding?.logoDataUrl && (
               <img src={branding.logoDataUrl} alt="Logo" className="h-7 w-7 rounded object-contain shrink-0" />
             )}
-            <span className="font-bold text-base sm:text-lg text-primary truncate">IT Portal</span>
+            <div className="flex flex-col min-w-0">
+              <span className="font-bold text-base sm:text-lg text-primary leading-tight truncate">IT Portal</span>
+              {companyName && (
+                <span
+                  className="text-[10px] text-muted-foreground truncate"
+                  data-testid="text-company-name-mobile"
+                  title={companyName}
+                >
+                  {companyName}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex-1 lg:flex-none flex items-center justify-end lg:justify-center min-w-0">

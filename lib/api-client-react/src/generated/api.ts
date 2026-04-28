@@ -44,6 +44,7 @@ import type {
   ChecklistItemUpdateInput,
   ChecklistTemplate,
   ChecklistTemplateUpdateInput,
+  ClaimCompanyInput,
   Client,
   ClientContact,
   ClientContactInput,
@@ -53,6 +54,10 @@ import type {
   ClientNoteInput,
   ClientUpdateInput,
   CommentInput,
+  CompanyLookupInput,
+  CompanyLookupResult,
+  CreateCompanyInput,
+  CreatedCompany,
   DailyChecklist,
   DashboardResponse,
   ExportAssetsCsvParams,
@@ -86,6 +91,7 @@ import type {
   ListTasksParams,
   ListTicketsParams,
   ListUserBadgeHistoryParams,
+  MyCompany,
   MyProfileInput,
   MyProfileVisibilityInput,
   MyProfileVisibilityResponse,
@@ -107,6 +113,7 @@ import type {
   PtoRequest,
   PtoRequestInput,
   PtoUpdateInput,
+  PublicCompaniesResponse,
   PublicProfile,
   PushSubscription,
   PushSubscriptionInput,
@@ -330,6 +337,414 @@ export function useGetSession<
 }
 
 /**
+ * @summary List the publicly discoverable companies (Demo, Clean Slate)
+ */
+export const getListPublicCompaniesUrl = () => {
+  return `/api/companies/public`;
+};
+
+export const listPublicCompanies = async (
+  options?: RequestInit,
+): Promise<PublicCompaniesResponse> => {
+  return customFetch<PublicCompaniesResponse>(getListPublicCompaniesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListPublicCompaniesQueryKey = () => {
+  return [`/api/companies/public`] as const;
+};
+
+export const getListPublicCompaniesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listPublicCompanies>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listPublicCompanies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListPublicCompaniesQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listPublicCompanies>>
+  > = ({ signal }) => listPublicCompanies({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listPublicCompanies>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListPublicCompaniesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listPublicCompanies>>
+>;
+export type ListPublicCompaniesQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List the publicly discoverable companies (Demo, Clean Slate)
+ */
+
+export function useListPublicCompanies<
+  TData = Awaited<ReturnType<typeof listPublicCompanies>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listPublicCompanies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListPublicCompaniesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Look up a company by its code (used on the sign-in page)
+ */
+export const getLookupCompanyByCodeUrl = () => {
+  return `/api/companies/lookup`;
+};
+
+export const lookupCompanyByCode = async (
+  companyLookupInput: CompanyLookupInput,
+  options?: RequestInit,
+): Promise<CompanyLookupResult> => {
+  return customFetch<CompanyLookupResult>(getLookupCompanyByCodeUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(companyLookupInput),
+  });
+};
+
+export const getLookupCompanyByCodeMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof lookupCompanyByCode>>,
+    TError,
+    { data: BodyType<CompanyLookupInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof lookupCompanyByCode>>,
+  TError,
+  { data: BodyType<CompanyLookupInput> },
+  TContext
+> => {
+  const mutationKey = ["lookupCompanyByCode"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof lookupCompanyByCode>>,
+    { data: BodyType<CompanyLookupInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return lookupCompanyByCode(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LookupCompanyByCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof lookupCompanyByCode>>
+>;
+export type LookupCompanyByCodeMutationBody = BodyType<CompanyLookupInput>;
+export type LookupCompanyByCodeMutationError = ErrorType<void>;
+
+/**
+ * @summary Look up a company by its code (used on the sign-in page)
+ */
+export const useLookupCompanyByCode = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof lookupCompanyByCode>>,
+    TError,
+    { data: BodyType<CompanyLookupInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof lookupCompanyByCode>>,
+  TError,
+  { data: BodyType<CompanyLookupInput> },
+  TContext
+> => {
+  return useMutation(getLookupCompanyByCodeMutationOptions(options));
+};
+
+/**
+ * @summary Create a new tenant company and seed its first super_admin
+ */
+export const getCreateCompanyUrl = () => {
+  return `/api/companies`;
+};
+
+export const createCompany = async (
+  createCompanyInput: CreateCompanyInput,
+  options?: RequestInit,
+): Promise<CreatedCompany> => {
+  return customFetch<CreatedCompany>(getCreateCompanyUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createCompanyInput),
+  });
+};
+
+export const getCreateCompanyMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCompany>>,
+    TError,
+    { data: BodyType<CreateCompanyInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createCompany>>,
+  TError,
+  { data: BodyType<CreateCompanyInput> },
+  TContext
+> => {
+  const mutationKey = ["createCompany"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createCompany>>,
+    { data: BodyType<CreateCompanyInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createCompany(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateCompanyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createCompany>>
+>;
+export type CreateCompanyMutationBody = BodyType<CreateCompanyInput>;
+export type CreateCompanyMutationError = ErrorType<void>;
+
+/**
+ * @summary Create a new tenant company and seed its first super_admin
+ */
+export const useCreateCompany = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createCompany>>,
+    TError,
+    { data: BodyType<CreateCompanyInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createCompany>>,
+  TError,
+  { data: BodyType<CreateCompanyInput> },
+  TContext
+> => {
+  return useMutation(getCreateCompanyMutationOptions(options));
+};
+
+/**
+ * @summary Claim an existing empty company (e.g. Clean Slate) as its first super_admin
+ */
+export const getClaimCompanyUrl = () => {
+  return `/api/companies/claim`;
+};
+
+export const claimCompany = async (
+  claimCompanyInput: ClaimCompanyInput,
+  options?: RequestInit,
+): Promise<CreatedCompany> => {
+  return customFetch<CreatedCompany>(getClaimCompanyUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(claimCompanyInput),
+  });
+};
+
+export const getClaimCompanyMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof claimCompany>>,
+    TError,
+    { data: BodyType<ClaimCompanyInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof claimCompany>>,
+  TError,
+  { data: BodyType<ClaimCompanyInput> },
+  TContext
+> => {
+  const mutationKey = ["claimCompany"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof claimCompany>>,
+    { data: BodyType<ClaimCompanyInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return claimCompany(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ClaimCompanyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof claimCompany>>
+>;
+export type ClaimCompanyMutationBody = BodyType<ClaimCompanyInput>;
+export type ClaimCompanyMutationError = ErrorType<void>;
+
+/**
+ * @summary Claim an existing empty company (e.g. Clean Slate) as its first super_admin
+ */
+export const useClaimCompany = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof claimCompany>>,
+    TError,
+    { data: BodyType<ClaimCompanyInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof claimCompany>>,
+  TError,
+  { data: BodyType<ClaimCompanyInput> },
+  TContext
+> => {
+  return useMutation(getClaimCompanyMutationOptions(options));
+};
+
+/**
+ * @summary Current tenant — name and (super_admin only) the join code
+ */
+export const getGetMyCompanyUrl = () => {
+  return `/api/companies/me`;
+};
+
+export const getMyCompany = async (
+  options?: RequestInit,
+): Promise<MyCompany> => {
+  return customFetch<MyCompany>(getGetMyCompanyUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetMyCompanyQueryKey = () => {
+  return [`/api/companies/me`] as const;
+};
+
+export const getGetMyCompanyQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMyCompany>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMyCompany>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetMyCompanyQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyCompany>>> = ({
+    signal,
+  }) => getMyCompany({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMyCompany>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMyCompanyQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMyCompany>>
+>;
+export type GetMyCompanyQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Current tenant — name and (super_admin only) the join code
+ */
+
+export function useGetMyCompany<
+  TData = Awaited<ReturnType<typeof getMyCompany>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMyCompany>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMyCompanyQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary Record portal sign-out for audit purposes
  */
 export const getLogoutSessionUrl = () => {
@@ -454,7 +869,9 @@ export const getStartImpersonationMutationOptions = <
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof startImpersonation>>,
     { userId: string }
-  > = ({ userId }) => {
+  > = (props) => {
+    const { userId } = props ?? {};
+
     return startImpersonation(userId, requestOptions);
   };
 
@@ -464,8 +881,12 @@ export const getStartImpersonationMutationOptions = <
 export type StartImpersonationMutationResult = NonNullable<
   Awaited<ReturnType<typeof startImpersonation>>
 >;
+
 export type StartImpersonationMutationError = ErrorType<unknown>;
 
+/**
+ * @summary Start impersonating a portal user (super_admin only)
+ */
 export const useStartImpersonation = <
   TError = ErrorType<unknown>,
   TContext = unknown,
@@ -541,8 +962,12 @@ export const getStopImpersonationMutationOptions = <
 export type StopImpersonationMutationResult = NonNullable<
   Awaited<ReturnType<typeof stopImpersonation>>
 >;
+
 export type StopImpersonationMutationError = ErrorType<unknown>;
 
+/**
+ * @summary Stop impersonating and return to real session (super_admin only)
+ */
 export const useStopImpersonation = <
   TError = ErrorType<unknown>,
   TContext = unknown,

@@ -50,6 +50,10 @@ export function useLogout() {
       try {
         wasDemoUser = !!window.localStorage.getItem("portalDemoUserId");
         window.localStorage.removeItem("portalDemoUserId");
+        // Also clear the selected company so the user is sent back to the
+        // landing/company-picker on next visit instead of being silently
+        // re-bound to the previous tenant.
+        window.localStorage.removeItem("portalCompanyCode");
       } catch { /* ignore */ }
       qc.clear();
 

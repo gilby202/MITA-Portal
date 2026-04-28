@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { ClerkProvider, SignIn, useUser, useAuth } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -28,9 +28,15 @@ import Team from "@/pages/team";
 import Leaderboards from "@/pages/leaderboards";
 import Admin from "@/pages/admin";
 import PublicProfilePage from "@/pages/users/profile";
-import { useGetSession, setAuthTokenGetter } from "@workspace/api-client-react";
+import {
+  useGetSession,
+  setAuthTokenGetter,
+  lookupCompanyByCode,
+} from "@workspace/api-client-react";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
+import Landing from "@/pages/landing";
+import CreateCompany from "@/pages/create-company";
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
@@ -112,8 +118,54 @@ function ClerkTokenSetup() {
 }
 
 function SignInPage() {
+  const [, setLocation] = useLocation();
+  const [companyName, setCompanyName] = useState<string | null>(null);
+  const [companyChecked, setCompanyChecked] = useState(false);
+
+  // The pre-login flow always lands here with `?code=XXX`. Validate the
+  // code (so we don't let the user sign in toward a tenant that doesn't
+  // exist) and persist it to localStorage so customFetch attaches the
+  // `X-Company-Code` header to every authed request.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlCode = params.get("code")?.trim().toUpperCase() ?? "";
+    const storedCode = (() => {
+      try { return window.localStorage.getItem("portalCompanyCode"); } catch { return null; }
+    })();
+    const code = urlCode || storedCode;
+
+    if (!code) {
+      setLocation("/", { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+    lookupCompanyByCode({ code })
+      .then((r) => {
+        if (cancelled) return;
+        try { window.localStorage.setItem("portalCompanyCode", code); } catch { /* ignore */ }
+        setCompanyName(r.name);
+        setCompanyChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        try { window.localStorage.removeItem("portalCompanyCode"); } catch { /* ignore */ }
+        setLocation("/", { replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setLocation]);
+
+  if (!companyChecked) return null;
+
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-gray-50 px-4">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-gray-50 px-4 py-8">
+      {companyName && (
+        <div className="text-sm text-muted-foreground" data-testid="text-signing-into">
+          Signing in to <span className="font-medium text-foreground">{companyName}</span>
+        </div>
+      )}
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
@@ -137,7 +189,7 @@ function HomeRedirect() {
   if (!isLoaded) return null;
   if (isSignedIn) return null;
 
-  return <Redirect to="/sign-in" />;
+  return <Landing />;
 }
 
 function MyProfileRedirect() {
@@ -197,6 +249,7 @@ function ClerkProviderWithRoutes() {
         <NotificationsRealtimeProvider />
         <Switch>
           <Route path="/" component={HomeRedirect} />
+          <Route path="/create-company" component={CreateCompany} />
           <Route path="/sign-in/*?" component={SignInPage} />
 
           {/* Protected Routes */}

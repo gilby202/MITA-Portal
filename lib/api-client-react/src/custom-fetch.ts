@@ -358,6 +358,16 @@ export async function customFetch<T = unknown>(
     if (demoUserId) headers.set("x-demo-user-id", demoUserId);
   }
 
+  // Pre-login the user picks a company by code on the landing page; we
+  // persist that selection here so every authed call carries it. The
+  // backend's currentUser middleware uses the header to enforce that
+  // the signed-in user actually belongs to that tenant (returns 403
+  // when the codes mismatch). Cleared on logout.
+  if (typeof window !== "undefined" && !headers.has("x-company-code")) {
+    const companyCode = window.localStorage.getItem("portalCompanyCode");
+    if (companyCode) headers.set("x-company-code", companyCode);
+  }
+
   if (
     typeof init.body === "string" &&
     !headers.has("content-type") &&

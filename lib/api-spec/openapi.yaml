@@ -34,6 +34,91 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionResponse"
+  /companies/public:
+    get:
+      operationId: listPublicCompanies
+      tags: [portal]
+      summary: List the publicly discoverable companies (Demo, Clean Slate)
+      responses:
+        "200":
+          description: Companies
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicCompaniesResponse"
+  /companies/lookup:
+    post:
+      operationId: lookupCompanyByCode
+      tags: [portal]
+      summary: Look up a company by its code (used on the sign-in page)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyLookupInput"
+      responses:
+        "200":
+          description: Company found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyLookupResult"
+        "400": { description: Invalid code format }
+        "404": { description: No company matches that code }
+  /companies:
+    post:
+      operationId: createCompany
+      tags: [portal]
+      summary: Create a new tenant company and seed its first super_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCompanyInput"
+      responses:
+        "201":
+          description: Company created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedCompany"
+        "400": { description: Invalid input }
+        "409": { description: Email already in use }
+  /companies/claim:
+    post:
+      operationId: claimCompany
+      tags: [portal]
+      summary: Claim an existing empty company (e.g. Clean Slate) as its first super_admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimCompanyInput"
+      responses:
+        "201":
+          description: Company claimed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedCompany"
+        "400": { description: Invalid input }
+        "404": { description: No company matches that code }
+        "409": { description: Company already claimed or email already in use }
+  /companies/me:
+    get:
+      operationId: getMyCompany
+      tags: [portal]
+      summary: Current tenant — name and (super_admin only) the join code
+      responses:
+        "200":
+          description: Company
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyCompany"
   /auth/logout:
     post:
       operationId: logoutSession
@@ -3212,6 +3297,66 @@ components:
           type: string
           nullable: true
       required: [user, permissions, demoAccounts]
+    PublicCompany:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+      required: [id, name, code]
+    PublicCompaniesResponse:
+      type: object
+      properties:
+        companies:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicCompany"
+      required: [companies]
+    CompanyLookupInput:
+      type: object
+      properties:
+        code: { type: string }
+      required: [code]
+    CompanyLookupResult:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+      required: [id, name]
+    CreateCompanyInput:
+      type: object
+      properties:
+        name: { type: string }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+        position: { type: string }
+      required: [name, email, firstName, lastName]
+    ClaimCompanyInput:
+      type: object
+      properties:
+        code: { type: string }
+        email: { type: string, format: email }
+        firstName: { type: string }
+        lastName: { type: string }
+        position: { type: string }
+      required: [code, email, firstName, lastName]
+    CreatedCompany:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+      required: [id, name, code]
+    MyCompany:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code:
+          type: string
+          nullable: true
+      required: [id, name]
     MetricCard:
       type: object
       properties:
