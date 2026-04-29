@@ -1,0 +1,142 @@
+Objective:
+Upgrade the system to support a Global Super Admin role that sits above existing per-company Super Admins. Maintain current company-level roles while introducing global oversight, removing demo mode, and implementing a new company code system.
+
+1. Remove Demo Mode Completely
+Remove:
+Demo login option
+Demo database
+Any demo-related logic (including resets)
+System should operate only with real users and real companies
+2. Preserve Existing Account
+
+For:
+
+kyle.gilbert@myitassistance.com
+
+Ensure:
+
+Account remains intact with:
+All data
+All history
+All permissions
+No resets or data loss
+3. Introduce Global Super Admin Role
+
+Create a new role:
+
+Global Super Admin
+
+This role exists above all companies and is separate from company-level Super Admins.
+
+Assign:
+
+kyle.gilbert@myitassistance.com
+ → Global Super Admin
+4. Role Hierarchy
+
+Define role structure clearly:
+
+Global Super Admin (system-wide control)
+Company Super Admin (control within one company)
+Admin
+Manager
+Technician
+Other roles
+
+Important:
+
+Existing Company Super Admins remain unchanged
+Global Super Admin overrides all company boundaries
+5. Company Code System
+
+Replace company identifiers with:
+
+Unique 6-character alphanumeric code
+Format: uppercase letters + numbers (example: A7K9Q2)
+
+Requirements:
+
+Auto-generated on company creation
+Must be unique
+Used as primary company identifier
+Linked to all company data
+6. Data Migration
+Assign a new 6-character code to all existing companies
+Map all existing data:
+Users
+Tickets
+Assets
+Logs
+This must be a migration, not a reset
+7. Global “All Companies” Dashboard
+
+Create a system-level dashboard visible only to Global Super Admin:
+
+All Companies View
+
+Display:
+
+Company name
+Company code
+Address
+Tax ID
+User count
+Date created
+Status (active/inactive)
+8. Global Super Admin Capabilities
+
+Global Super Admin can:
+
+View all companies
+View all company codes
+Search/filter companies
+Access any company
+
+Within any company:
+
+View users
+View tickets
+View assets
+View activity logs
+9. Advanced Global Controls
+
+Allow Global Super Admin to:
+
+Disable or deactivate companies
+Regenerate company codes (with confirmation)
+Impersonate any company user (secure session)
+View system-wide analytics:
+Total companies
+Total users
+Total tickets
+Total assets
+10. Security & Logging
+Maintain strict tenant isolation for all non-global users
+Only Global Super Admin can cross company boundaries
+Log all global actions:
+Company access
+Code changes
+Impersonation
+Status changes
+11. System Behavior Summary
+Each company operates independently
+Each company has its own Super Admin
+A new Global Super Admin layer exists above all companies
+kyle.gilbert@myitassistance.com
+ has full system-wide visibility and control
+12. Output Requirement
+
+After implementation:
+
+Return the assigned 6-character company code for the company linked to:
+kyle.gilbert@myitassistance.com
+Final Deliverable
+
+A production-ready multi-tenant system with:
+
+No demo mode
+Unique company codes
+Preserved data
+Company-level Super Admins
+Global Super Admin (system-wide control)
+Secure architecture ready for scaling and integrations
