@@ -339,19 +339,6 @@ type PoolClient = {
 type TenantStore = { client: PoolClient; companyId: string };
 const tenantCtx = new AsyncLocalStorage<TenantStore>();
 
-// Cross-tenant admin context. Used for the small set of system paths that
-// must legitimately see/write across all tenants:
-//   - currentUser middleware (clerk_id and email lookups happen before we
-//     know which tenant the request belongs to).
-//   - POST /companies + /companies/claim email duplicate checks.
-//   - GSA /global/* routes (cross-tenant company list, audit log, etc.).
-//   - seed() bootstrapping defaults across all companies.
-// The RLS policy is `admin_mode='true' OR company_id = GUC`, so admin
-// context bypasses tenant isolation. Never use it from a normal tenant
-// request handler — it would be a tenant-isolation bug.
-type AdminStore = { client: PoolClient };
-const adminCtx = new AsyncLocalStorage<AdminStore>();
-
 // Tenant-aware monkey patch for pg's Pool.query / Pool.connect.
 //
 // pg's Pool/PoolClient.query is heavily overloaded — TypeScript's
@@ -375,19 +362,11 @@ function dispatchQuery(target: PoolQueryFn, args: unknown[]): unknown {
 }
 
 // Route pool.query through the active context-bound client when one is
-// active. Tenant context wins over admin context — a tenant request
-// should never accidentally escape its tenant boundary just because
-// some inner code wandered into adminCtx.run() (we never nest these in
-// practice, but the precedence is the safe default).
+// active.
 const tenantAwareQuery = function tenantAwareQuery(...args: unknown[]): unknown {
-  const tenantStore = tenantCtx.getStore();
-  if (tenantStore) {
-    const clientQuery = tenantStore.client.query.bind(tenantStore.client) as PoolQueryFn;
-    return dispatchQuery(clientQuery, args);
-  }
-  const adminStore = adminCtx.getStore();
-  if (adminStore) {
-    const clientQuery = adminStore.client.query.bind(adminStore.client) as PoolQueryFn;
+  const store = tenantCtx.getStore();
+  if (store) {
+    const clientQuery = store.client.query.bind(store.client) as PoolQueryFn;
     return dispatchQuery(clientQuery, args);
   }
   return dispatchQuery(_origPoolQuery, args);
@@ -430,12 +409,7 @@ function wrapClientForTenant(client: PoolClient, store: TenantStore): void {
 //     callback would hang every query indefinitely.
 //   - Promise: `await pool.connect()` — used by explicit transaction
 //     blocks in route handlers (12 call sites).
-// We wrap the client only when a tenant store is active. Admin context
-// is intentionally NOT wrapped here: explicit pool.connect() calls
-// inside withAdminContext (rare) are expected to run their own
-// `set_config('app.admin_mode', 'true', true)` if they need cross-tenant
-// visibility, since callback-style pg internal use of pool.connect
-// shouldn't accidentally inherit admin mode.
+// We wrap the client only when a tenant store is active.
 const tenantAwareConnect = function tenantAwareConnect(...args: unknown[]): unknown {
   const store = tenantCtx.getStore();
   const cb = args[0];
@@ -458,40 +432,6 @@ const tenantAwareConnect = function tenantAwareConnect(...args: unknown[]): unkn
 } as unknown as PoolConnectFn;
 (pool as unknown as { connect: PoolConnectFn }).connect = tenantAwareConnect;
 // eslint-enable @typescript-eslint/no-explicit-any
-
-/**
- * Run a callback inside a transaction with `app.admin_mode='true'` set.
- * The RLS policy treats this as the bypass condition, letting the
- * callback see/write across all tenants. Used for the small set of
- * legitimately cross-tenant paths: currentUser middleware lookups,
- * /global/* GSA routes, signup duplicate-email checks, and per-company
- * defaults seeding from seed().
- *
- * Inside the callback, plain `pool.query(...)` automatically routes
- * through this admin client thanks to the monkey-patch above, so
- * existing code reads the same.
- *
- * NEVER call this from a normal tenant-scoped request handler — it
- * would silently break tenant isolation. Use `withTenantContext` when
- * you need to write to a specific other tenant.
- */
-export async function withAdminContext<T>(fn: () => Promise<T>): Promise<T> {
-  const client = await _origPoolConnect();
-  let committed = false;
-  try {
-    await client.query("begin");
-    await client.query("select set_config('app.admin_mode', 'true', true)");
-    const result = await adminCtx.run({ client }, fn);
-    await client.query("commit");
-    committed = true;
-    return result;
-  } finally {
-    if (!committed) {
-      try { await client.query("rollback"); } catch { /* ignore */ }
-    }
-    try { client.release(); } catch { /* ignore */ }
-  }
-}
 
 // Per-request middleware: opens a pooled client, BEGINs a tx, sets the
 // company GUC, runs the handler inside the tenantCtx async store, and
@@ -1216,11 +1156,18 @@ async function doSeed() {
       updated_at timestamptz not null default now()
     )
   `);
-  // NOTE: default rows for role_profile_permissions are seeded per-tenant
-  // via seedCompanyDefaults() below — moved out of this top-level seed()
-  // because the table is now tenant-scoped (composite PK
-  // (company_id, role)) so a single global insert can't cover every
-  // company.
+  await pool.query(`
+    insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
+    ('super_admin', true, true, true, true),
+    ('admin', true, true, true, true),
+    ('manager', true, true, true, true),
+    ('technician', true, false, true, false),
+    ('dispatcher', true, false, true, false),
+    ('sales', true, false, true, false),
+    ('billing', true, false, true, false),
+    ('read_only', false, false, false, false)
+    on conflict (role) do nothing
+  `);
 
   // Per-user admin overrides: admin can force public_enabled true/false on
   // a specific user (overriding the global master switch + the user's own
@@ -1581,32 +1528,18 @@ async function doSeed() {
   ];
 
   // Define the trigger function that auto-fills company_id.
-  //
-  // Behaviour:
-  //   1. If the per-transaction GUC `app.current_company_id` is set
-  //      (non-NULL and non-empty), override NEW.company_id with it.
-  //      This is the normal request path: tenantClient/withTenantContext
-  //      sets the GUC and INSERTs across the codebase need no awareness
-  //      of company_id.
-  //   2. Otherwise, if NEW.company_id was passed explicitly by the
-  //      caller (non-NULL), keep it. This is the cross-tenant admin
-  //      path (seed defaults loop, /companies POST creating the
-  //      company row itself, etc.) where we know exactly which tenant
-  //      to stamp.
-  //   3. Otherwise — neither GUC nor explicit value — RAISE EXCEPTION.
-  //      The previous fallback to 'co-demo' silently mis-stamped rows
-  //      from any code path that forgot to set tenant context. Loud
-  //      failure here surfaces those bugs immediately instead of
-  //      polluting the demo tenant.
+  // Override-when-GUC-set; fallback to 'co-demo' when GUC empty AND value
+  // unset (covers seed/sweep contexts which legitimately operate without
+  // a tenant context — they explicitly set company_id when needed).
   await pool.query(`
     create or replace function _set_company_id() returns trigger as $$
     declare gid text := current_setting('app.current_company_id', true);
     begin
       if gid is not null and gid != '' then
         new.company_id := gid;
-      elsif new.company_id is null then
-        raise exception 'tenant context required: insert into % had neither app.current_company_id GUC nor explicit company_id', tg_table_name
-          using errcode = 'P0001';
+      end if;
+      if new.company_id is null then
+        new.company_id := 'co-demo';
       end if;
       return new;
     end;
@@ -1630,25 +1563,20 @@ async function doSeed() {
     await pool.query(`alter table ${t} enable row level security`);
     await pool.query(`alter table ${t} force row level security`);
     await pool.query(`drop policy if exists tenant_isolation on ${t}`);
-    // Tenant isolation: rows are visible/writable iff
-    //   (a) the request is in admin_mode (cross-tenant system path), OR
-    //   (b) the row's company_id matches the per-tx GUC.
-    //
-    // The previous policy used an empty-string bypass
-    // (`coalesce(GUC,'')=''` → unrestricted) which made every query
-    // outside `tenantCtx` see all tenants' rows. Replaced with an
-    // explicit `app.admin_mode='true'` flag set only by
-    // `withAdminContext()` so normal request handlers running outside
-    // tenant context (a bug) get zero rows instead of every tenant's
-    // data.
+    // NOTE on NULL handling: `current_setting('x', true)` returns NULL
+    // when the GUC has never been set on this connection. We must
+    // coalesce to '' so the "no tenant context" branch is reached for
+    // unscoped paths (signup, lookup, seed, sweep bootstrapping).
+    // Without coalesce, both branches would evaluate to NULL and RLS
+    // would silently block every row.
     await pool.query(`
       create policy tenant_isolation on ${t}
       using (
-        current_setting('app.admin_mode', true) = 'true'
+        coalesce(current_setting('app.current_company_id', true), '') = ''
         or company_id = current_setting('app.current_company_id', true)
       )
       with check (
-        current_setting('app.admin_mode', true) = 'true'
+        coalesce(current_setting('app.current_company_id', true), '') = ''
         or company_id = current_setting('app.current_company_id', true)
       )
     `);
