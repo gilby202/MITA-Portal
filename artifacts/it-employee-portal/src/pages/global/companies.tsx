@@ -36,6 +36,13 @@ function copyToClipboard(text: string) {
   navigator.clipboard.writeText(text).catch(() => undefined);
 }
 
+function formatCompanyDate(value: string | null | undefined) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return format(date, "MMM d, yyyy");
+}
+
 export default function GlobalCompaniesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -159,7 +166,7 @@ export default function GlobalCompaniesPage() {
                     {company.userCount}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {format(new Date(company.createdAt), "MMM d, yyyy")}
+                    {formatCompanyDate(company.createdAt)}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1.5">
