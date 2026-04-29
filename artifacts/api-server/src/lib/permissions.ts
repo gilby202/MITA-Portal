@@ -26,6 +26,7 @@ export type PortalUser = {
   ptoBalanceHours: number;
   avatarUrl?: string | null;
   companyId: string;
+  globalSuperAdmin?: boolean;
 };
 
 export type AuthedRequest = Request & {
@@ -33,6 +34,8 @@ export type AuthedRequest = Request & {
   permissions?: string[];
   /** Set when the portal user is being impersonated by a super admin. */
   actualSuperAdmin?: PortalUser;
+  /** Set when a Global Super Admin is viewing a different company via company code. */
+  gsaTargetCompanyId?: string;
 };
 
 export const rolePermissions: Record<Role, string[]> = {

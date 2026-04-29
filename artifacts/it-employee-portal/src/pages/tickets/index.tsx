@@ -3,6 +3,7 @@ import {
   useListTickets, useListClients, useListSlaLevels, useCreateTicket, useCreateClient,
   getListClientsQueryKey,
   useGetSession, customFetch,
+  type UserRole,
 } from "@workspace/api-client-react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -90,7 +91,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
     dueDate: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     internalNotes: "",
   });
-  const [allowedRoles, setAllowedRoles] = useState<string[]>([]);
+  const [allowedRoles, setAllowedRoles] = useState<UserRole[]>([]);
 
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState("");
@@ -353,14 +354,14 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
               </p>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5">
-              {[
+              {([
                 { value: "technician", label: "Technician" },
                 { value: "dispatcher", label: "Dispatcher" },
                 { value: "manager", label: "Manager" },
                 { value: "sales", label: "Sales" },
                 { value: "billing", label: "Billing" },
                 { value: "admin", label: "Admin" },
-              ].map(r => (
+              ] as { value: UserRole; label: string }[]).map(r => (
                 <label key={r.value} className="flex items-center gap-2 cursor-pointer text-sm text-gray-700 dark:text-gray-300">
                   <input
                     type="checkbox"

@@ -37,6 +37,8 @@ import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
 import CreateCompany from "@/pages/create-company";
+import GlobalCompaniesPage from "@/pages/global/companies";
+import GlobalAuditPage from "@/pages/global/audit";
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
@@ -275,6 +277,8 @@ function ClerkProviderWithRoutes() {
           <Route path="/profile" component={() => <ProtectedRoute component={MyProfileRedirect} />} />
           <Route path="/users/:userId" component={() => <ProtectedRoute component={PublicProfilePage} />} />
           <Route path="/search" component={() => <ProtectedRoute component={Search} />} />
+          <Route path="/global/companies" component={() => <ProtectedRoute component={GlobalCompaniesPage} />} />
+          <Route path="/global/audit" component={() => <ProtectedRoute component={GlobalAuditPage} />} />
 
           <Route component={NotFound} />
         </Switch>

@@ -40,6 +40,12 @@ export const GetSessionResponse = zod.object({
     isOnline: zod.boolean(),
     ptoBalanceHours: zod.number(),
     avatarUrl: zod.string().nullish(),
+    globalSuperAdmin: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True if this user has Global Super Admin access (above all per-company roles).",
+      ),
   }),
   permissions: zod.array(zod.string()),
   demoAccounts: zod.array(
@@ -65,9 +71,24 @@ export const GetSessionResponse = zod.object({
       isOnline: zod.boolean(),
       ptoBalanceHours: zod.number(),
       avatarUrl: zod.string().nullish(),
+      globalSuperAdmin: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True if this user has Global Super Admin access (above all per-company roles).",
+        ),
     }),
   ),
   impersonatedBy: zod.string().nullish(),
+  gsaViewingCompany: zod
+    .object({
+      id: zod.string(),
+      name: zod.string(),
+    })
+    .nullish()
+    .describe(
+      "Set when a Global Super Admin is viewing a different company via its code.",
+    ),
 });
 
 /**
@@ -136,6 +157,72 @@ export const GetMyCompanyResponse = zod.object({
  */
 export const StartImpersonationParams = zod.object({
   userId: zod.coerce.string(),
+});
+
+/**
+ * @summary List all tenant companies (Global Super Admin only)
+ */
+export const ListGlobalCompaniesResponse = zod.object({
+  companies: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      code: zod.string(),
+      isActive: zod.boolean(),
+      ownerName: zod.string().nullish(),
+      userCount: zod.number(),
+      createdAt: zod.string(),
+    }),
+  ),
+});
+
+/**
+ * @summary Regenerate the join code for a company (Global Super Admin only)
+ */
+export const RegenerateCompanyCodeParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const RegenerateCompanyCodeResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  code: zod.string(),
+});
+
+/**
+ * @summary Activate or deactivate a company (Global Super Admin only)
+ */
+export const UpdateCompanyStatusParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateCompanyStatusBody = zod.object({
+  isActive: zod.boolean(),
+});
+
+export const UpdateCompanyStatusResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  isActive: zod.boolean(),
+});
+
+/**
+ * @summary Global admin audit log (Global Super Admin only)
+ */
+export const ListGlobalAuditResponse = zod.object({
+  entries: zod.array(
+    zod.object({
+      id: zod.string(),
+      actorId: zod.string(),
+      actorName: zod.string(),
+      action: zod.string(),
+      targetType: zod.string(),
+      targetId: zod.string().nullish(),
+      summary: zod.string(),
+      metadata: zod.object({}).passthrough().optional(),
+      createdAt: zod.string(),
+    }),
+  ),
 });
 
 /**
@@ -209,6 +296,19 @@ export const GetDashboardResponse = zod.object({
       updatedAt: zod.string(),
       totalWorkedMinutes: zod.number(),
       hasActiveWork: zod.boolean(),
+      allowedRoles: zod.array(
+        zod.enum([
+          "super_admin",
+          "admin",
+          "manager",
+          "technician",
+          "dispatcher",
+          "sales",
+          "billing",
+          "read_only",
+        ]),
+      ),
+      activeWorkerNames: zod.array(zod.string()),
     }),
   ),
   myTasks: zod.array(
@@ -474,6 +574,19 @@ export const ListTicketsResponseItem = zod.object({
   updatedAt: zod.string(),
   totalWorkedMinutes: zod.number(),
   hasActiveWork: zod.boolean(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+  activeWorkerNames: zod.array(zod.string()),
 });
 export const ListTicketsResponse = zod.array(ListTicketsResponseItem);
 
@@ -503,6 +616,20 @@ export const CreateTicketBody = zod.object({
     .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
     .optional(),
   internalNotes: zod.string().optional(),
+  allowedRoles: zod
+    .array(
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+    )
+    .optional(),
 });
 
 /**
@@ -550,6 +677,19 @@ export const GetTicketResponse = zod
     updatedAt: zod.string(),
     totalWorkedMinutes: zod.number(),
     hasActiveWork: zod.boolean(),
+    allowedRoles: zod.array(
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+    ),
+    activeWorkerNames: zod.array(zod.string()),
   })
   .and(
     zod.object({
@@ -643,6 +783,20 @@ export const UpdateTicketBody = zod.object({
     .enum(["Non-billable", "Billable", "Contract-covered", "Invoiced"])
     .optional(),
   internalNotes: zod.string().optional(),
+  allowedRoles: zod
+    .array(
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+    )
+    .optional(),
 });
 
 export const UpdateTicketResponse = zod.object({
@@ -682,6 +836,19 @@ export const UpdateTicketResponse = zod.object({
   updatedAt: zod.string(),
   totalWorkedMinutes: zod.number(),
   hasActiveWork: zod.boolean(),
+  allowedRoles: zod.array(
+    zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+  ),
+  activeWorkerNames: zod.array(zod.string()),
 });
 
 /**
@@ -1023,6 +1190,19 @@ export const GetClientResponse = zod
           updatedAt: zod.string(),
           totalWorkedMinutes: zod.number(),
           hasActiveWork: zod.boolean(),
+          allowedRoles: zod.array(
+            zod.enum([
+              "super_admin",
+              "admin",
+              "manager",
+              "technician",
+              "dispatcher",
+              "sales",
+              "billing",
+              "read_only",
+            ]),
+          ),
+          activeWorkerNames: zod.array(zod.string()),
         }),
       ),
     }),
@@ -1154,6 +1334,19 @@ export const UpdateClientResponse = zod
           updatedAt: zod.string(),
           totalWorkedMinutes: zod.number(),
           hasActiveWork: zod.boolean(),
+          allowedRoles: zod.array(
+            zod.enum([
+              "super_admin",
+              "admin",
+              "manager",
+              "technician",
+              "dispatcher",
+              "sales",
+              "billing",
+              "read_only",
+            ]),
+          ),
+          activeWorkerNames: zod.array(zod.string()),
         }),
       ),
     }),
@@ -4485,6 +4678,12 @@ export const ListUsersResponseItem = zod.object({
   isOnline: zod.boolean(),
   ptoBalanceHours: zod.number(),
   avatarUrl: zod.string().nullish(),
+  globalSuperAdmin: zod
+    .boolean()
+    .optional()
+    .describe(
+      "True if this user has Global Super Admin access (above all per-company roles).",
+    ),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
 
@@ -4557,6 +4756,12 @@ export const UpdateUserResponse = zod.object({
   isOnline: zod.boolean(),
   ptoBalanceHours: zod.number(),
   avatarUrl: zod.string().nullish(),
+  globalSuperAdmin: zod
+    .boolean()
+    .optional()
+    .describe(
+      "True if this user has Global Super Admin access (above all per-company roles).",
+    ),
 });
 
 /**

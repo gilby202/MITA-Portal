@@ -217,13 +217,73 @@ export interface PortalUser {
   isOnline: boolean;
   ptoBalanceHours: number;
   avatarUrl?: string | null;
+  /** True if this user has Global Super Admin access (above all per-company roles). */
+  globalSuperAdmin?: boolean;
 }
+
+/**
+ * Set when a Global Super Admin is viewing a different company via its code.
+ */
+export type SessionResponseGsaViewingCompany = {
+  id: string;
+  name: string;
+} | null;
 
 export interface SessionResponse {
   user: PortalUser;
   permissions: string[];
   demoAccounts: PortalUser[];
   impersonatedBy?: string | null;
+  /** Set when a Global Super Admin is viewing a different company via its code. */
+  gsaViewingCompany?: SessionResponseGsaViewingCompany;
+}
+
+export interface GlobalCompany {
+  id: string;
+  name: string;
+  code: string;
+  isActive: boolean;
+  ownerName?: string | null;
+  userCount: number;
+  createdAt: string;
+}
+
+export interface GlobalCompaniesResponse {
+  companies: GlobalCompany[];
+}
+
+export type GlobalAuditEntryMetadata = { [key: string]: unknown };
+
+export interface GlobalAuditEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId?: string | null;
+  summary: string;
+  metadata?: GlobalAuditEntryMetadata;
+  createdAt: string;
+}
+
+export interface GlobalAuditResponse {
+  entries: GlobalAuditEntry[];
+}
+
+export interface RegenerateCodeResult {
+  id: string;
+  name: string;
+  code: string;
+}
+
+export interface CompanyStatusInput {
+  isActive: boolean;
+}
+
+export interface CompanyStatusResult {
+  id: string;
+  name: string;
+  isActive: boolean;
 }
 
 export interface PublicCompany {
@@ -332,6 +392,8 @@ export interface Ticket {
   updatedAt: string;
   totalWorkedMinutes: number;
   hasActiveWork: boolean;
+  allowedRoles: UserRole[];
+  activeWorkerNames: string[];
 }
 
 export interface Task {
@@ -518,6 +580,7 @@ export interface TicketInput {
   dueDate: string;
   billingStatus?: BillingStatus;
   internalNotes?: string;
+  allowedRoles?: UserRole[];
 }
 
 export interface TicketUpdateInput {
@@ -532,6 +595,7 @@ export interface TicketUpdateInput {
   dueDate?: string;
   billingStatus?: BillingStatus;
   internalNotes?: string;
+  allowedRoles?: UserRole[];
 }
 
 export interface CommentInput {

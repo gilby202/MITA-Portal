@@ -111,6 +111,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     ptoBalanceHours: Number(row.pto_balance_hours ?? 0),
     avatarUrl: row.avatar_url ?? null,
     companyId: row.company_id ?? "co-demo",
+    globalSuperAdmin: Boolean(row.global_super_admin),
   };
 }
 
@@ -476,7 +477,7 @@ export async function withTenantContext<T>(companyId: string, fn: () => Promise<
 }
 
 async function tenantClient(req: AuthedRequest, res: Response, next: NextFunction) {
-  const companyId = req.portalUser?.companyId;
+  const companyId = req.gsaTargetCompanyId ?? req.portalUser?.companyId;
   if (!companyId) {
     res.status(401).json({ message: "Tenant context unavailable" });
     return;
@@ -1472,8 +1473,7 @@ async function doSeed() {
   `);
   await pool.query(`
     insert into companies (id, name, code, owner_user_id) values
-      ('co-demo','Demo','MIA-DEMO',null),
-      ('co-clean','Clean Slate','MIA-FRESH',null)
+      ('co-demo','My IT Assistance','MYTA3K',null)
     on conflict (id) do nothing
   `);
 
@@ -1581,7 +1581,7 @@ async function doSeed() {
     `);
   }
 
-  // Seed Kyle's super admin into the Demo tenant.
+  // Seed Kyle's super admin into the My IT Assistance tenant.
   await pool.query(`
     insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
     ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
@@ -1590,8 +1590,81 @@ async function doSeed() {
       email = excluded.email
   `);
 
-  // Mark the Demo company's owner.
+  // Mark the My IT Assistance company's owner.
   await pool.query(`update companies set owner_user_id = 'u-super' where id = 'co-demo' and owner_user_id is null`);
+
+  // ─────────────────────────────────────────────────────────────────────
+  // Task #149 migrations: Global Super Admin + 6-char codes + remove demo
+  // ─────────────────────────────────────────────────────────────────────
+
+  // 1. Add global_super_admin flag to portal_users.
+  await pool.query("alter table portal_users add column if not exists global_super_admin boolean not null default false");
+
+  // 2. Add is_active flag to companies (soft-disable without deleting).
+  await pool.query("alter table companies add column if not exists is_active boolean not null default true");
+
+  // 3. Global actions audit log (cross-tenant, outside RLS scope).
+  await pool.query(`
+    create table if not exists global_actions_log (
+      id text primary key,
+      actor_id text not null,
+      action text not null,
+      target_type text not null,
+      target_id text,
+      summary text not null,
+      metadata jsonb not null default '{}'::jsonb,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists global_actions_log_actor_idx on global_actions_log (actor_id, created_at desc)");
+  await pool.query("create index if not exists global_actions_log_created_idx on global_actions_log (created_at desc)");
+
+  // 4. Rename co-demo → "My IT Assistance" (idempotent; only runs when old name/code still present).
+  await pool.query("update companies set name = 'My IT Assistance' where id = 'co-demo' and name = 'Demo'");
+  await pool.query("update companies set code = 'MYTA3K' where id = 'co-demo' and code = 'MIA-DEMO'");
+
+  // 5. Remove co-clean company and any unclaimed users attached to it.
+  await pool.query("delete from portal_users where company_id = 'co-clean' and clerk_id is null");
+  await pool.query("delete from companies where id = 'co-clean'");
+
+  // 6. Remove demo fixture accounts (@demo.local and e2e-*@test.local).
+  //    Only delete rows that have never been claimed by a real Clerk user.
+  await pool.query("delete from portal_users where email like '%@demo.local' and clerk_id is null");
+  await pool.query("delete from portal_users where email like 'e2e-%@test.local' and clerk_id is null");
+
+  // 7. Promote Kyle to Global Super Admin.
+  await pool.query("update portal_users set global_super_admin = true where id = 'u-super'");
+
+  // 8. Backfill 6-char codes for any company still on the old format
+  //    (8-char generated codes or old hyphenated codes).
+  //    The alphabet is ABCDEFGHJKMNPQRSTUVWXYZ23456789 (30 unambiguous chars).
+  await pool.query(`
+    do $$
+    declare
+      r record;
+      alphabet text := 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+      new_code text;
+    begin
+      for r in
+        select id from companies
+        where length(code) != 6
+           or code !~ '^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$'
+      loop
+        loop
+          new_code := '';
+          for i in 1..6 loop
+            new_code := new_code || substr(alphabet, (floor(random() * length(alphabet))::int) + 1, 1);
+          end loop;
+          begin
+            update companies set code = new_code where id = r.id;
+            exit;
+          exception when unique_violation then
+            null;
+          end;
+        end loop;
+      end loop;
+    end $$;
+  `);
 
   seeded = true;
 }
@@ -1685,9 +1758,15 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   // the portal, but signed in under the wrong tenant's code. This is a
   // 403 (not a 401) with a user-meaningful message so the frontend can
   // tell them to go back to the landing page and re-pick their company.
+  // Exception: Global Super Admins can access any company by providing
+  // its code — this is the cross-company viewing feature.
   if (requestedCompanyId && user.companyId !== requestedCompanyId) {
-    res.status(403).json({ message: "This code does not match your company." });
-    return;
+    if (user.globalSuperAdmin) {
+      req.gsaTargetCompanyId = requestedCompanyId;
+    } else {
+      res.status(403).json({ message: "This code does not match your company." });
+      return;
+    }
   }
 
   // Inactivity timeout: skip for users who just authenticated via Clerk (freshClerkAuth).
@@ -2023,11 +2102,11 @@ async function checklistHistory(user: PortalUser, limit: number, cadence: Cadenc
 // the currentUser + tenantClient mount further below.
 // ────────────────────────────────────────────────────────────────────────
 
-const COMPANY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // omit I,O,0,1
+const COMPANY_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // omit I,L,O,0,1 (ambiguous chars)
 async function generateUniqueCompanyCode(): Promise<string> {
   for (let attempt = 0; attempt < 25; attempt++) {
     let code = "";
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 6; i++) {
       code += COMPANY_CODE_ALPHABET[Math.floor(Math.random() * COMPANY_CODE_ALPHABET.length)];
     }
     const r = await pool.query("select 1 from companies where code = $1", [code]);
@@ -2036,30 +2115,12 @@ async function generateUniqueCompanyCode(): Promise<string> {
   throw new Error("Could not allocate a unique company code");
 }
 
-// Public list of discoverable companies for the landing page. Includes a
-// `claimed` flag (true if the company already has a super_admin) so the
-// landing page can route Clean Slate to /sign-in once it's been claimed
-// instead of always sending users to the (then-409) claim form.
+// Public list of discoverable companies. Demo and Clean Slate concepts
+// have been removed — this now returns an empty list. Kept for API
+// backward compatibility with older frontend builds.
 router.get("/companies/public", async (_req, res) => {
   await seed();
-  const r = await pool.query<{ id: string; name: string; code: string; claimed: boolean }>(
-    `select c.id, c.name, c.code,
-            exists(
-              select 1 from portal_users u
-              where u.company_id = c.id and u.role = 'super_admin'
-            ) as claimed
-       from companies c
-      where c.id in ('co-demo','co-clean')
-      order by case c.id when 'co-demo' then 0 else 1 end`,
-  );
-  res.json({
-    companies: r.rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      code: row.code,
-      claimed: row.claimed,
-    })),
-  });
+  res.json({ companies: [] });
 });
 
 // Lookup a company by code. Used by the /sign-in page to display the
@@ -2068,12 +2129,11 @@ router.get("/companies/public", async (_req, res) => {
 router.post("/companies/lookup", async (req, res) => {
   await seed();
   const code = String((req.body ?? {}).code ?? "").trim().toUpperCase();
-  // Accept anything 4-32 chars long made of A-Z, 0-9, hyphens. Demo
-  // codes use the form "MIA-DEMO"/"MIA-FRESH"; auto-generated codes
-  // are 8 alphanumeric chars (no hyphen). The DB lookup is the source
-  // of truth — this regex just rejects obvious garbage.
-  if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
-    res.status(400).json({ message: "Invalid code format" });
+  // All company codes are exactly 6 chars from the unambiguous alphabet
+  // ABCDEFGHJKMNPQRSTUVWXYZ23456789 (no I,L,O,0,1). The DB lookup is
+  // the source of truth — this regex just rejects obvious garbage.
+  if (!/^[A-HJ-KM-NP-Z2-9]{6}$/.test(code)) {
+    res.status(400).json({ message: "Invalid code format — company codes are 6 characters" });
     return;
   }
   const r = await pool.query<{ id: string; name: string }>(
@@ -2173,8 +2233,8 @@ router.post("/companies/claim", async (req, res) => {
   const lastName = String(body.lastName ?? "").trim();
   const position = String(body.position ?? "Owner").trim() || "Owner";
 
-  if (!/^[A-Z0-9-]{4,32}$/.test(code)) {
-    res.status(400).json({ message: "Invalid code format" });
+  if (!/^[A-HJ-KM-NP-Z2-9]{6}$/.test(code)) {
+    res.status(400).json({ message: "Invalid code format — company codes are 6 characters" });
     return;
   }
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
@@ -2265,6 +2325,101 @@ router.post("/companies/claim", async (req, res) => {
 });
 
 router.use(currentUser);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Global Super Admin routes — authenticated via currentUser but deliberately
+// NOT wrapped in tenantClient, so pool.query runs against the real pool with
+// no GUC set → RLS allows all rows → full cross-tenant visibility.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function requireGSA(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!req.portalUser?.globalSuperAdmin) {
+    res.status(403).json({ message: "Global Super Admin access required" });
+    return;
+  }
+  next();
+}
+
+async function logGlobalAction(
+  actorId: string,
+  action: string,
+  targetType: string,
+  targetId: string | null,
+  summary: string,
+  metadata: Record<string, unknown> = {},
+) {
+  await pool.query(
+    "insert into global_actions_log (id,actor_id,action,target_type,target_id,summary,metadata) values ($1,$2,$3,$4,$5,$6,$7)",
+    [id("gal"), actorId, action, targetType, targetId, summary, metadata],
+  );
+}
+
+// List all companies (cross-tenant).
+router.get("/global/companies", requireGSA, async (req: AuthedRequest, res) => {
+  const rows = await pool.query<{
+    id: string; name: string; code: string; is_active: boolean;
+    owner_name: string | null; user_count: string; created_at: string;
+  }>(`
+    select c.id, c.name, c.code, c.is_active, c.created_at,
+           u.name as owner_name,
+           (select count(*)::text from portal_users pu where pu.company_id = c.id) as user_count
+      from companies c
+      left join portal_users u on u.id = c.owner_user_id
+     order by c.created_at asc
+  `);
+  res.json({ companies: rows.rows.map((r) => ({ ...r, userCount: Number(r.user_count) })) });
+});
+
+// Regenerate the join code for a company.
+router.post("/global/companies/:id/regenerate-code", requireGSA, async (req: AuthedRequest, res) => {
+  const companyId = req.params.id as string;
+  const co = await pool.query<{ id: string; name: string }>("select id, name from companies where id = $1", [companyId]);
+  if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
+  const newCode = await generateUniqueCompanyCode();
+  await pool.query("update companies set code = $1 where id = $2", [newCode, companyId]);
+  await logGlobalAction(req.portalUser!.id, "regenerate_code", "company", companyId,
+    `Regenerated join code for ${co.rows[0].name}`, { newCode });
+  res.json({ id: companyId, name: co.rows[0].name, code: newCode });
+});
+
+// Toggle is_active on a company.
+router.patch("/global/companies/:id/status", requireGSA, async (req: AuthedRequest, res) => {
+  const companyId = req.params.id as string;
+  if (companyId === "co-demo") {
+    res.status(400).json({ message: "Cannot deactivate the primary company" });
+    return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const isActive = Boolean(body.isActive ?? true);
+  const co = await pool.query<{ id: string; name: string }>("select id, name from companies where id = $1", [companyId]);
+  if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
+  await pool.query("update companies set is_active = $1 where id = $2", [isActive, companyId]);
+  await logGlobalAction(req.portalUser!.id, isActive ? "activate_company" : "deactivate_company",
+    "company", companyId, `${isActive ? "Activated" : "Deactivated"} company ${co.rows[0].name}`);
+  res.json({ id: companyId, name: co.rows[0].name, isActive });
+});
+
+// Global audit log.
+router.get("/global/audit", requireGSA, async (_req, res) => {
+  const rows = await pool.query<{
+    id: string; actor_id: string; actor_name: string | null; action: string;
+    target_type: string; target_id: string | null; summary: string;
+    metadata: Record<string, unknown>; created_at: string;
+  }>(`
+    select g.*, u.name as actor_name
+      from global_actions_log g
+      left join portal_users u on u.id = g.actor_id
+     order by g.created_at desc
+     limit 200
+  `);
+  res.json({ entries: rows.rows.map((r) => ({
+    id: r.id, actorId: r.actor_id, actorName: r.actor_name ?? r.actor_id,
+    action: r.action, targetType: r.target_type, targetId: r.target_id ?? null,
+    summary: r.summary, metadata: r.metadata,
+    createdAt: new Date(r.created_at).toISOString(),
+  })) });
+});
+
 router.use(tenantClient);
 
 // Authed: who am I, what's my company. Super-admins see the company code
@@ -2355,11 +2510,21 @@ router.get("/session", async (req: AuthedRequest, res) => {
   if (isFreshSession && !req.actualSuperAdmin) {
     await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${sessionUserName} signed in`);
   }
+  // If GSA is viewing a different company, look up that company's name for the banner.
+  let gsaViewingCompany: { id: string; name: string } | null = null;
+  if (req.gsaTargetCompanyId && req.portalUser!.globalSuperAdmin) {
+    const coRow = await pool.query<{ id: string; name: string }>(
+      "select id, name from companies where id = $1",
+      [req.gsaTargetCompanyId],
+    );
+    if (coRow.rows[0]) gsaViewingCompany = coRow.rows[0];
+  }
   res.json(api.GetSessionResponse.parse({
     user: req.portalUser,
     permissions: req.permissions ?? [],
     demoAccounts: [],
     impersonatedBy: req.actualSuperAdmin?.name ?? null,
+    gsaViewingCompany,
   }));
 });
 
@@ -2903,7 +3068,7 @@ router.delete("/tickets/:id", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   const canDelete = await canDbWithOverride(user.id, user.role, "tickets", "delete");
   if (!canDelete) { res.status(403).json({ message: "You do not have permission to delete tickets." }); return; }
-  const { id: ticketId } = req.params;
+  const ticketId = req.params.id as string;
   const existing = await pool.query("select id, title from tickets where id = $1", [ticketId]);
   if (!existing.rows[0]) { res.status(404).json({ message: "Ticket not found" }); return; }
   const ticketTitle = existing.rows[0].title;
@@ -3784,7 +3949,7 @@ router.get("/permissions/roles/:role", requirePermission("manage_users"), async 
 });
 
 router.put("/permissions/roles/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const { role } = req.params;
+  const role = req.params.role as string;
   const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
   if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
   for (const entry of entries) {
@@ -3812,7 +3977,7 @@ router.get("/permissions/users/:userId", requirePermission("manage_users"), asyn
 });
 
 router.put("/permissions/users/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const { userId } = req.params;
+  const userId = req.params.userId as string;
   const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
   if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
   await pool.query("delete from user_permission_overrides where user_id = $1", [userId]);

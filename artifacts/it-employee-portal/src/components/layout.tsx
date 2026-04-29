@@ -25,6 +25,9 @@ import {
   Trophy,
   UserCog,
   ArrowLeftRight,
+  Globe,
+  ClipboardList,
+  Building2,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
@@ -172,6 +175,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const isSuperAdmin = session?.user.role === "super_admin";
   const isImpersonating = Boolean(session?.impersonatedBy);
+  const isGSA = Boolean(session?.user.globalSuperAdmin);
+  const gsaViewingCompany = session?.gsaViewingCompany ?? null;
 
   // Only fetch the user list when the real super admin is NOT impersonating
   // (during impersonation req.portalUser = target user whose role may block /admin/users).
@@ -307,6 +312,37 @@ export function Layout({ children }: { children: React.ReactNode }) {
               );
             });
           })()}
+
+          {/* Global Admin section — only visible to Global Super Admin */}
+          {isGSA && (
+            <div className="pt-3">
+              <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-violet-500 dark:text-violet-400 flex items-center gap-1">
+                <Globe className="h-3 w-3" />
+                Global Admin
+              </p>
+              {[
+                { name: "Companies", href: "/global/companies", icon: Building2 },
+                { name: "Audit Log", href: "/global/audit", icon: ClipboardList },
+              ].map((item) => {
+                const isActive = location === item.href || location.startsWith(item.href + "/");
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                      isActive
+                        ? "bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300"
+                        : "text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/30"
+                    }`}
+                    onClick={() => setSidebarOpen(false)}
+                  >
+                    <item.icon size={18} />
+                    <span>{item.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="p-4 border-t border-gray-200 dark:border-gray-800">
@@ -449,6 +485,28 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </header>
 
         <ScheduleBanner />
+
+        {/* GSA cross-company viewing banner — violet bar shown when GSA views a different company */}
+        {isGSA && gsaViewingCompany && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2 bg-violet-50 border-b border-violet-200 dark:bg-violet-950/30 dark:border-violet-800 shrink-0">
+            <div className="flex items-center gap-2 text-violet-800 dark:text-violet-300 text-sm font-medium min-w-0">
+              <Globe className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                Viewing <strong>{gsaViewingCompany.name}</strong>
+                {" · "}<span className="opacity-75">Global Admin cross-company view</span>
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                try { window.localStorage.removeItem("portalCompanyCode"); } catch { /* */ }
+                window.location.href = "/";
+              }}
+              className="shrink-0 text-xs font-semibold px-3 py-1 rounded-md bg-violet-200 hover:bg-violet-300 dark:bg-violet-800 dark:hover:bg-violet-700 text-violet-900 dark:text-violet-100 transition-colors"
+            >
+              Exit to home
+            </button>
+          </div>
+        )}
 
         {/* Impersonation banner — amber sticky bar visible on every page while acting as another user */}
         {isImpersonating && (

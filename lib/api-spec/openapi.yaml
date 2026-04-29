@@ -148,6 +148,76 @@ paths:
       responses:
         "204":
           description: Impersonation stopped
+  /global/companies:
+    get:
+      operationId: listGlobalCompanies
+      tags: [portal]
+      summary: List all tenant companies (Global Super Admin only)
+      responses:
+        "200":
+          description: Companies
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalCompaniesResponse"
+        "403": { description: Forbidden }
+  /global/companies/{id}/regenerate-code:
+    post:
+      operationId: regenerateCompanyCode
+      tags: [portal]
+      summary: Regenerate the join code for a company (Global Super Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: New code
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegenerateCodeResult"
+        "403": { description: Forbidden }
+        "404": { description: Company not found }
+  /global/companies/{id}/status:
+    patch:
+      operationId: updateCompanyStatus
+      tags: [portal]
+      summary: Activate or deactivate a company (Global Super Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompanyStatusInput"
+      responses:
+        "200":
+          description: Updated status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompanyStatusResult"
+        "403": { description: Forbidden }
+        "404": { description: Company not found }
+  /global/audit:
+    get:
+      operationId: listGlobalAudit
+      tags: [portal]
+      summary: Global admin audit log (Global Super Admin only)
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalAuditResponse"
+        "403": { description: Forbidden }
   /dashboard:
     get:
       operationId: getDashboard
@@ -3280,6 +3350,9 @@ components:
         isOnline: { type: boolean }
         ptoBalanceHours: { type: number }
         avatarUrl: { type: string, nullable: true }
+        globalSuperAdmin:
+          type: boolean
+          description: True if this user has Global Super Admin access (above all per-company roles).
       required: [id, name, email, role, department, status, ptoBalanceHours, isOnline]
     SessionResponse:
       type: object
@@ -3296,7 +3369,74 @@ components:
         impersonatedBy:
           type: string
           nullable: true
+        gsaViewingCompany:
+          nullable: true
+          description: Set when a Global Super Admin is viewing a different company via its code.
+          type: object
+          properties:
+            id: { type: string }
+            name: { type: string }
+          required: [id, name]
       required: [user, permissions, demoAccounts]
+    GlobalCompany:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+        isActive: { type: boolean }
+        ownerName: { type: string, nullable: true }
+        userCount: { type: number }
+        createdAt: { type: string }
+      required: [id, name, code, isActive, userCount, createdAt]
+    GlobalCompaniesResponse:
+      type: object
+      properties:
+        companies:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobalCompany"
+      required: [companies]
+    GlobalAuditEntry:
+      type: object
+      properties:
+        id: { type: string }
+        actorId: { type: string }
+        actorName: { type: string }
+        action: { type: string }
+        targetType: { type: string }
+        targetId: { type: string, nullable: true }
+        summary: { type: string }
+        metadata: { type: object }
+        createdAt: { type: string }
+      required: [id, actorId, actorName, action, targetType, summary, createdAt]
+    GlobalAuditResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/GlobalAuditEntry"
+      required: [entries]
+    RegenerateCodeResult:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        code: { type: string }
+      required: [id, name, code]
+    CompanyStatusInput:
+      type: object
+      properties:
+        isActive: { type: boolean }
+      required: [isActive]
+    CompanyStatusResult:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        isActive: { type: boolean }
+      required: [id, name, isActive]
     PublicCompany:
       type: object
       properties:
@@ -3494,7 +3634,14 @@ components:
         updatedAt: { type: string }
         totalWorkedMinutes: { type: number }
         hasActiveWork: { type: boolean }
-      required: [id, ticketNumber, title, description, clientId, clientName, category, source, priority, status, createdByName, billingStatus, dueDate, updatedAt, totalWorkedMinutes, hasActiveWork]
+        allowedRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
+        activeWorkerNames:
+          type: array
+          items: { type: string }
+      required: [id, ticketNumber, title, description, clientId, clientName, category, source, priority, status, createdByName, billingStatus, dueDate, updatedAt, totalWorkedMinutes, hasActiveWork, allowedRoles, activeWorkerNames]
     TicketDetail:
       allOf:
         - $ref: "#/components/schemas/Ticket"
@@ -3531,6 +3678,10 @@ components:
         billingStatus:
           $ref: "#/components/schemas/BillingStatus"
         internalNotes: { type: string }
+        allowedRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
       required: [title, clientId, category, priority, status, dueDate]
     TicketUpdateInput:
       type: object
@@ -3550,6 +3701,10 @@ components:
         billingStatus:
           $ref: "#/components/schemas/BillingStatus"
         internalNotes: { type: string }
+        allowedRoles:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserRole"
     CommentInput:
       type: object
       properties:

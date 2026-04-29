@@ -9,6 +9,7 @@ import type { BillingStatus } from "./billingStatus";
 import type { TicketPriority } from "./ticketPriority";
 import type { TicketSource } from "./ticketSource";
 import type { TicketStatus } from "./ticketStatus";
+import type { UserRole } from "./userRole";
 
 export interface TicketInput {
   title: string;
@@ -23,4 +24,5 @@ export interface TicketInput {
   dueDate: string;
   billingStatus?: BillingStatus;
   internalNotes?: string;
+  allowedRoles?: UserRole[];
 }

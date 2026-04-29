@@ -2068,6 +2068,7 @@ type UserBadgeDto = {
   earnedAt: string;
   source: "auto" | "manual";
   awardedById: string | null;
+  awardedByName: string | null;
   reason: string;
   hidden: boolean;
 };

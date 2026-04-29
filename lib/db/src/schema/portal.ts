@@ -42,6 +42,7 @@ export const portalUsersTable = pgTable("portal_users", {
   profileVisibility: jsonb("profile_visibility").$type<Record<string, "hidden" | "visible">>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  globalSuperAdmin: boolean("global_super_admin").notNull().default(false),
 });
 
 export const roleProfilePermissionsTable = pgTable("role_profile_permissions", {
@@ -487,6 +488,26 @@ export const leaderboardExcludedUsersTable = pgTable("leaderboard_excluded_users
   userId: text("user_id").primaryKey(),
   excludedById: text("excluded_by_id"),
   reason: text("reason").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const companiesTable = pgTable("companies", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  code: text("code").notNull().unique(),
+  ownerUserId: text("owner_user_id"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const globalActionsLogTable = pgTable("global_actions_log", {
+  id: text("id").primaryKey(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").notNull(),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id"),
+  summary: text("summary").notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

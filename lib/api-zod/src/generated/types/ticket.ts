@@ -9,6 +9,7 @@ import type { BillingStatus } from "./billingStatus";
 import type { TicketPriority } from "./ticketPriority";
 import type { TicketSource } from "./ticketSource";
 import type { TicketStatus } from "./ticketStatus";
+import type { UserRole } from "./userRole";
 
 export interface Ticket {
   id: string;
@@ -34,4 +35,6 @@ export interface Ticket {
   updatedAt: string;
   totalWorkedMinutes: number;
   hasActiveWork: boolean;
+  allowedRoles: UserRole[];
+  activeWorkerNames: string[];
 }

@@ -6,10 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { PortalUser } from "./portalUser";
+import type { SessionResponseGsaViewingCompany } from "./sessionResponseGsaViewingCompany";
 
 export interface SessionResponse {
   user: PortalUser;
   permissions: string[];
   demoAccounts: PortalUser[];
   impersonatedBy?: string | null;
+  /** Set when a Global Super Admin is viewing a different company via its code. */
+  gsaViewingCompany?: SessionResponseGsaViewingCompany;
 }

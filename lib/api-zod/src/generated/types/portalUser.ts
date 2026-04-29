@@ -21,4 +21,6 @@ export interface PortalUser {
   isOnline: boolean;
   ptoBalanceHours: number;
   avatarUrl?: string | null;
+  /** True if this user has Global Super Admin access (above all per-company roles). */
+  globalSuperAdmin?: boolean;
 }

@@ -56,6 +56,8 @@ import type {
   CommentInput,
   CompanyLookupInput,
   CompanyLookupResult,
+  CompanyStatusInput,
+  CompanyStatusResult,
   CreateCompanyInput,
   CreatedCompany,
   DailyChecklist,
@@ -74,6 +76,8 @@ import type {
   GetReportTasksParams,
   GetReportTicketsParams,
   GetReportTimeParams,
+  GlobalAuditResponse,
+  GlobalCompaniesResponse,
   GlobalSearchParams,
   HealthStatus,
   LeaderboardExclusion,
@@ -123,6 +127,7 @@ import type {
   RecurringRuleInput,
   RecurringRuleRun,
   RecurringRuleUpdateInput,
+  RegenerateCodeResult,
   ReportAudit,
   ReportClients,
   ReportFilters,
@@ -987,6 +992,327 @@ export const useStopImpersonation = <
 > => {
   return useMutation(getStopImpersonationMutationOptions(options));
 };
+
+/**
+ * @summary List all tenant companies (Global Super Admin only)
+ */
+export const getListGlobalCompaniesUrl = () => {
+  return `/api/global/companies`;
+};
+
+export const listGlobalCompanies = async (
+  options?: RequestInit,
+): Promise<GlobalCompaniesResponse> => {
+  return customFetch<GlobalCompaniesResponse>(getListGlobalCompaniesUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListGlobalCompaniesQueryKey = () => {
+  return [`/api/global/companies`] as const;
+};
+
+export const getListGlobalCompaniesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listGlobalCompanies>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listGlobalCompanies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListGlobalCompaniesQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listGlobalCompanies>>
+  > = ({ signal }) => listGlobalCompanies({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listGlobalCompanies>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListGlobalCompaniesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listGlobalCompanies>>
+>;
+export type ListGlobalCompaniesQueryError = ErrorType<void>;
+
+/**
+ * @summary List all tenant companies (Global Super Admin only)
+ */
+
+export function useListGlobalCompanies<
+  TData = Awaited<ReturnType<typeof listGlobalCompanies>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listGlobalCompanies>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListGlobalCompaniesQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Regenerate the join code for a company (Global Super Admin only)
+ */
+export const getRegenerateCompanyCodeUrl = (id: string) => {
+  return `/api/global/companies/${id}/regenerate-code`;
+};
+
+export const regenerateCompanyCode = async (
+  id: string,
+  options?: RequestInit,
+): Promise<RegenerateCodeResult> => {
+  return customFetch<RegenerateCodeResult>(getRegenerateCompanyCodeUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRegenerateCompanyCodeMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof regenerateCompanyCode>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof regenerateCompanyCode>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["regenerateCompanyCode"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof regenerateCompanyCode>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return regenerateCompanyCode(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RegenerateCompanyCodeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof regenerateCompanyCode>>
+>;
+
+export type RegenerateCompanyCodeMutationError = ErrorType<void>;
+
+/**
+ * @summary Regenerate the join code for a company (Global Super Admin only)
+ */
+export const useRegenerateCompanyCode = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof regenerateCompanyCode>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof regenerateCompanyCode>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getRegenerateCompanyCodeMutationOptions(options));
+};
+
+/**
+ * @summary Activate or deactivate a company (Global Super Admin only)
+ */
+export const getUpdateCompanyStatusUrl = (id: string) => {
+  return `/api/global/companies/${id}/status`;
+};
+
+export const updateCompanyStatus = async (
+  id: string,
+  companyStatusInput: CompanyStatusInput,
+  options?: RequestInit,
+): Promise<CompanyStatusResult> => {
+  return customFetch<CompanyStatusResult>(getUpdateCompanyStatusUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(companyStatusInput),
+  });
+};
+
+export const getUpdateCompanyStatusMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCompanyStatus>>,
+    TError,
+    { id: string; data: BodyType<CompanyStatusInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateCompanyStatus>>,
+  TError,
+  { id: string; data: BodyType<CompanyStatusInput> },
+  TContext
+> => {
+  const mutationKey = ["updateCompanyStatus"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateCompanyStatus>>,
+    { id: string; data: BodyType<CompanyStatusInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateCompanyStatus(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateCompanyStatusMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateCompanyStatus>>
+>;
+export type UpdateCompanyStatusMutationBody = BodyType<CompanyStatusInput>;
+export type UpdateCompanyStatusMutationError = ErrorType<void>;
+
+/**
+ * @summary Activate or deactivate a company (Global Super Admin only)
+ */
+export const useUpdateCompanyStatus = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateCompanyStatus>>,
+    TError,
+    { id: string; data: BodyType<CompanyStatusInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateCompanyStatus>>,
+  TError,
+  { id: string; data: BodyType<CompanyStatusInput> },
+  TContext
+> => {
+  return useMutation(getUpdateCompanyStatusMutationOptions(options));
+};
+
+/**
+ * @summary Global admin audit log (Global Super Admin only)
+ */
+export const getListGlobalAuditUrl = () => {
+  return `/api/global/audit`;
+};
+
+export const listGlobalAudit = async (
+  options?: RequestInit,
+): Promise<GlobalAuditResponse> => {
+  return customFetch<GlobalAuditResponse>(getListGlobalAuditUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListGlobalAuditQueryKey = () => {
+  return [`/api/global/audit`] as const;
+};
+
+export const getListGlobalAuditQueryOptions = <
+  TData = Awaited<ReturnType<typeof listGlobalAudit>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listGlobalAudit>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListGlobalAuditQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listGlobalAudit>>> = ({
+    signal,
+  }) => listGlobalAudit({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listGlobalAudit>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListGlobalAuditQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listGlobalAudit>>
+>;
+export type ListGlobalAuditQueryError = ErrorType<void>;
+
+/**
+ * @summary Global admin audit log (Global Super Admin only)
+ */
+
+export function useListGlobalAudit<
+  TData = Awaited<ReturnType<typeof listGlobalAudit>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listGlobalAudit>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListGlobalAuditQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Personalized employee dashboard
