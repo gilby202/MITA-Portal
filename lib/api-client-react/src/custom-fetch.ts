@@ -398,6 +398,21 @@ export async function customFetch<T = unknown>(
       _unauthorizedHandler();
     }
     const errorData = await parseErrorBody(response, method);
+    // Self-heal company-code mismatch: the user signed in with a Clerk
+    // identity that belongs to one tenant, but `portalCompanyCode` in
+    // localStorage points at a different tenant — so every authed call
+    // 403s. Clear the stored code and bounce to the landing page so the
+    // user can re-pick the right company. We match on the exact message
+    // produced by the backend's `currentUser` middleware to avoid
+    // stomping on unrelated 403s (RBAC, etc).
+    if (
+      response.status === 403 &&
+      typeof window !== "undefined" &&
+      getStringField(errorData, "message") === "This code does not match your company."
+    ) {
+      try { window.localStorage.removeItem("portalCompanyCode"); } catch { /* ignore */ }
+      try { window.location.assign(`${window.location.origin}/`); } catch { /* ignore */ }
+    }
     throw new ApiError(response, errorData, requestInfo);
   }
 
