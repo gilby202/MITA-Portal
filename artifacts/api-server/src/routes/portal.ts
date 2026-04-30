@@ -537,17 +537,17 @@ export async function withAdminContext<T>(fn: () => Promise<T>): Promise<T> {
 export async function seedCompanyDefaults(companyId: string): Promise<void> {
   await withTenantContext(companyId, async () => {
     // ── Platform admin (Kyle) ────────────────────────────────────────────
-    // Every tenant gets a Kyle row so he's visible in the team list and can
-    // be assigned tickets. co-demo reuses the canonical u-super id; all other
-    // companies get a deterministic per-company id to avoid PK conflicts.
-    const kyleId = companyId === "co-demo" ? "u-super" : `u-super-${companyId}`;
-    await pool.query(
-      `insert into portal_users
-         (id, name, email, role, department, status, global_super_admin, company_id)
-       values ($1, 'Kyle Gilbert', 'kyle.gilbert@myitassistance.com', 'super_admin', 'Executive', 'active', true, $2)
-       on conflict (id) do nothing`,
-      [kyleId, companyId],
-    );
+    // Kyle only lives in co-demo. He accesses other companies via Global Super
+    // Admin (GSA) without being a team member there — he appears as
+    // "My IT Assistance Support" rather than as a regular employee.
+    if (companyId === "co-demo") {
+      await pool.query(
+        `insert into portal_users
+           (id, name, email, role, department, status, global_super_admin, company_id)
+         values ('u-super', 'Kyle Gilbert', 'kyle.gilbert@myitassistance.com', 'super_admin', 'Executive', 'active', true, 'co-demo')
+         on conflict (id) do nothing`,
+      );
+    }
 
     // ── Default SLA levels ───────────────────────────────────────────────
     await pool.query(`
@@ -1927,6 +1927,11 @@ async function doSeed() {
     await pool.query("delete from portal_users where email like '%@demo.local' and clerk_id is null");
     await pool.query("delete from portal_users where email like 'e2e-%@test.local' and clerk_id is null");
     await pool.query("update portal_users set global_super_admin = true where id = 'u-super'");
+    // Remove ghost Kyle rows from non-home companies — Kyle accesses other
+    // tenants as "My IT Assistance Support" via GSA, not as a team member.
+    await pool.query(
+      "delete from portal_users where global_super_admin = true and company_id != 'co-demo'",
+    );
   });
   await pool.query("delete from companies where id = 'co-clean'");
 
@@ -9952,7 +9957,10 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
 });
 
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
-  const result = await pool.query("select * from portal_users order by department, name");
+  // Exclude GSA platform-support users — they are not team members of this company.
+  const result = await pool.query(
+    "select * from portal_users where (global_super_admin is null or global_super_admin = false) order by department, name",
+  );
   const settings = await getCachedSettings();
   const timeoutMinutes = settings.sessionTimeoutMinutes ?? 30;
   res.json(api.ListUsersResponse.parse(result.rows.map((row) => userRow(row, timeoutMinutes))));

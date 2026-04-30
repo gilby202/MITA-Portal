@@ -358,8 +358,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
                     {session?.user.name || user?.fullName || "User"}
                   </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 truncate capitalize">
-                    {session?.user.role.replace("_", " ") || "Loading..."}
+                  <p className="text-xs truncate capitalize text-violet-600 dark:text-violet-400 font-medium">
+                    {isGSA && gsaViewingCompany
+                      ? "My IT Assistance Support"
+                      : session?.user.role.replace("_", " ") || "Loading..."}
                   </p>
                 </div>
               </button>
@@ -486,14 +488,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         <ScheduleBanner />
 
-        {/* GSA cross-company viewing banner — violet bar shown when GSA views a different company */}
+        {/* Support mode banner — shown when My IT Assistance is supporting another company */}
         {isGSA && gsaViewingCompany && (
           <div className="flex items-center justify-between gap-3 px-4 py-2 bg-violet-50 border-b border-violet-200 dark:bg-violet-950/30 dark:border-violet-800 shrink-0">
             <div className="flex items-center gap-2 text-violet-800 dark:text-violet-300 text-sm font-medium min-w-0">
               <Globe className="h-4 w-4 shrink-0" />
               <span className="truncate">
-                Viewing <strong>{gsaViewingCompany.name}</strong>
-                {" · "}<span className="opacity-75">Global Admin cross-company view</span>
+                <strong>My IT Assistance Support</strong>
+                {" · "}Supporting <strong>{gsaViewingCompany.name}</strong>
               </span>
             </div>
             <button
@@ -503,7 +505,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               }}
               className="shrink-0 text-xs font-semibold px-3 py-1 rounded-md bg-violet-200 hover:bg-violet-300 dark:bg-violet-800 dark:hover:bg-violet-700 text-violet-900 dark:text-violet-100 transition-colors"
             >
-              Exit to home
+              Exit
             </button>
           </div>
         )}
