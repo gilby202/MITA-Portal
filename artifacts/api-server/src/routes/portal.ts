@@ -517,6 +517,28 @@ export async function withAdminContext<T>(fn: () => Promise<T>): Promise<T> {
  */
 export async function seedCompanyDefaults(companyId: string): Promise<void> {
   await withTenantContext(companyId, async () => {
+    // ── Platform admin (Kyle) ────────────────────────────────────────────
+    // Every tenant gets a Kyle row so he's visible in the team list and can
+    // be assigned tickets. co-demo reuses the canonical u-super id; all other
+    // companies get a deterministic per-company id to avoid PK conflicts.
+    const kyleId = companyId === "co-demo" ? "u-super" : `u-super-${companyId}`;
+    await pool.query(
+      `insert into portal_users
+         (id, name, email, role, department, status, global_super_admin, company_id)
+       values ($1, 'Kyle Gilbert', 'kyle.gilbert@myitassistance.com', 'super_admin', 'Executive', 'active', true, $2)
+       on conflict (id) do nothing`,
+      [kyleId, companyId],
+    );
+
+    // ── Default SLA levels ───────────────────────────────────────────────
+    await pool.query(`
+      insert into sla_levels (id, name, response_hours, resolution_hours, color) values
+      ($1||'-sla-standard', 'Standard',   8,  24, '#6B7280'),
+      ($1||'-sla-premium',  'Premium',    4,   8, '#3B82F6'),
+      ($1||'-sla-emergency','Emergency',  1,   4, '#EF4444')
+      on conflict (id) do nothing
+    `, [companyId]);
+
     // ── Badge definitions (12 built-ins) ────────────────────────────────
     await pool.query(`
       insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
@@ -1627,6 +1649,17 @@ async function doSeed() {
     `);
   }
 
+  // ── Email uniqueness: global → per-company ──────────────────────────────
+  // The original schema had a single global unique constraint on email.
+  // In a multi-tenant system the same email can legitimately exist in
+  // multiple companies (e.g. the platform admin Kyle). Drop the global
+  // constraint if it exists and replace it with a per-company unique index.
+  await pool.query("alter table portal_users drop constraint if exists portal_users_email_unique");
+  await pool.query(`
+    create unique index if not exists portal_users_company_email_uniq
+      on portal_users (company_id, lower(email))
+  `);
+
   // ── Composite PK migrations for per-company settings tables ────────────
   // These tables were created with single-column PKs before multi-tenancy.
   // We must drop the old constraint and add a composite one so each company
@@ -2384,7 +2417,7 @@ router.post("/companies", async (req, res) => {
   // point there is no tenant GUC (pre-auth endpoint). admin_mode lets us
   // do the cross-tenant uniqueness check without bypassing RLS entirely.
   const dup = await withAdminContext(async () =>
-    _origPoolQuery<{ id: string }>(
+    pool.query<{ id: string }>(
       "select id from portal_users where lower(email) = $1",
       [email],
     ),
@@ -2409,6 +2442,10 @@ router.post("/companies", async (req, res) => {
   const client = await _origPoolConnect();
   try {
     await client.query("begin");
+    // admin_mode lets the portal_users INSERT pass RLS WITH CHECK even though
+    // no company GUC is set yet. The trigger keeps the explicit company_id we
+    // pass rather than raising (new.company_id is not null).
+    await client.query("select set_config('app.admin_mode', 'true', true)");
     await client.query(
       "insert into companies (id, name, code, owner_user_id) values ($1, $2, $3, $4)",
       [companyId, name, code, userId],
@@ -2427,12 +2464,8 @@ router.post("/companies", async (req, res) => {
     client.release();
   }
 
-  // Seed default per-company data (badges, settings, role permissions, templates).
-  try {
-    await seedCompanyDefaults(companyId);
-  } catch (err) {
-    logger.warn({ err, companyId }, "seedCompanyDefaults failed after company creation (non-fatal)");
-  }
+  // Seed default per-company data. Fatal — a half-seeded tenant is unusable.
+  await seedCompanyDefaults(companyId);
 
   // Do NOT log the code — it's a private credential. The owner sees it
   // exactly once on the success page; we keep it out of server logs.
@@ -2544,12 +2577,8 @@ router.post("/companies/claim", async (req, res) => {
     client.release();
   }
 
-  // Seed default per-company data (badges, settings, role permissions, templates).
-  try {
-    await seedCompanyDefaults(companyId);
-  } catch (err) {
-    logger.warn({ err, companyId }, "seedCompanyDefaults failed after claim (non-fatal)");
-  }
+  // Seed default per-company data. Fatal — a half-seeded tenant is unusable.
+  await seedCompanyDefaults(companyId);
 
   logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
   res.status(201).json({ id: companyId, name: companyName, code });
@@ -2742,13 +2771,13 @@ router.get("/session", async (req: AuthedRequest, res) => {
   // update their OWN user row, which lives in their home company and is
   // invisible when the GUC is set to the target company.
   const prev = await withAdminContext(async () =>
-    _origPoolQuery("select last_login_at from portal_users where id = $1", [sessionUserId]),
+    pool.query("select last_login_at from portal_users where id = $1", [sessionUserId]),
   );
   const lastLoginAt = prev.rows[0]?.last_login_at ? new Date(prev.rows[0].last_login_at) : null;
   const SESSION_GAP_MS = 30 * 60 * 1000;
   const isFreshSession = !lastLoginAt || (Date.now() - lastLoginAt.getTime()) > SESSION_GAP_MS;
   await withAdminContext(async () =>
-    _origPoolQuery("update portal_users set last_login_at = now() where id = $1", [sessionUserId]),
+    pool.query("update portal_users set last_login_at = now() where id = $1", [sessionUserId]),
   );
   if (isFreshSession && !req.actualSuperAdmin) {
     await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${sessionUserName} signed in`);
@@ -2778,7 +2807,7 @@ router.post("/auth/logout", async (req: AuthedRequest, res) => {
   // Use withAdminContext so this works even when a GSA is cross-company viewing
   // and their own portal_users row is invisible under the target company's RLS.
   await withAdminContext(async () =>
-    _origPoolQuery("update portal_users set last_login_at = null where id = $1", [user.id]),
+    pool.query("update portal_users set last_login_at = null where id = $1", [user.id]),
   );
   res.status(204).end();
 });
@@ -6213,7 +6242,7 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
       // We then re-enter a per-tenant transaction for each rule below so the
       // BEFORE INSERT trigger stamps the right company_id.
       const due = await withAdminContext(async () =>
-        _origPoolQuery<RecurringGenerationRow>(
+        pool.query<RecurringGenerationRow>(
           `select id, title, cadence, assignment_type, assignee, client_id, ticket_id,
                   day_of_week, day_of_month, time_of_day, priority, next_run_at, company_id
              from recurring_rules
@@ -6407,7 +6436,7 @@ export async function runNotificationSweeps(): Promise<void> {
 
       // Tasks due within the next 24 hours — admin_mode so we can scan all tenants.
       const dueSoon = await withAdminContext(async () =>
-        _origPoolQuery<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
+        pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
           `select id, title, assigned_to_id, due_date, company_id
              from tasks
             where assigned_to_id is not null
@@ -6437,7 +6466,7 @@ export async function runNotificationSweeps(): Promise<void> {
 
       // Overdue tasks — daily reminder per (user, task, day) — admin_mode to scan all tenants.
       const overdue = await withAdminContext(async () =>
-        _origPoolQuery<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
+        pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
           `select id, title, assigned_to_id, due_date, company_id
              from tasks
             where assigned_to_id is not null
@@ -6468,7 +6497,7 @@ export async function runNotificationSweeps(): Promise<void> {
 
       // Forgot to clock out — clocked in for over 12 hours — admin_mode to scan all tenants.
       const stale = await withAdminContext(async () =>
-        _origPoolQuery<{ id: string; user_id: string; clock_in_at: Date; company_id: string }>(
+        pool.query<{ id: string; user_id: string; clock_in_at: Date; company_id: string }>(
           `select id, user_id, clock_in_at, company_id
              from time_entries
             where clock_out_at is null
@@ -9766,7 +9795,7 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
   // Use withAdminContext so presence pings update the real user's row even
   // when a GSA is cross-company viewing and their row is hidden by target RLS.
   await withAdminContext(async () =>
-    _origPoolQuery("update portal_users set last_activity_at = now() where id = $1", [user.id]),
+    pool.query("update portal_users set last_activity_at = now() where id = $1", [user.id]),
   );
   res.json({ ok: true });
 });
@@ -10383,7 +10412,7 @@ export async function runBadgeSweeps(): Promise<void> {
     // the trigger's legacy `'co-demo'` and silently mis-stamp.
     // admin_mode so we can scan all companies' active users in one query.
     const recent = await withAdminContext(async () =>
-      _origPoolQuery<{ id: string; company_id: string }>(
+      pool.query<{ id: string; company_id: string }>(
         `select distinct u.id, u.company_id from portal_users u
           where u.status = 'active'
             and (

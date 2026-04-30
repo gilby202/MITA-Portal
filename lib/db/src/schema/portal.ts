@@ -21,7 +21,7 @@ export const portalUsersTable = pgTable("portal_users", {
   id: text("id").primaryKey(),
   clerkId: text("clerk_id").unique(),
   name: text("name").notNull(),
-  email: text("email").notNull().unique(),
+  email: text("email").notNull(),
   role: roleEnum("role").notNull(),
   department: text("department").notNull(),
   managerId: text("manager_id"),
