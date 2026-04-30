@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useLocation } from "wouter";
 import { KeyRound, Plus, Loader2 } from "lucide-react";
 import { lookupCompanyByCode } from "@workspace/api-client-react";
@@ -21,23 +21,29 @@ export default function Landing() {
   const { toast } = useToast();
   const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [shaking, setShaking] = useState(false);
+  const [codeError, setCodeError] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   async function submitCode(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = code.trim().toUpperCase();
     if (!trimmed) return;
     setSubmitting(true);
+    setCodeError(false);
     try {
       const result = await lookupCompanyByCode({ code: trimmed });
       persistCompanyCode(trimmed);
       toast({ title: `Signing in to ${result.name}` });
       setLocation(`/sign-in?code=${encodeURIComponent(trimmed)}`);
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : "We couldn't find that code.";
-      toast({ title: "Code not recognized", description: message, variant: "destructive" });
+    } catch {
+      setCode("");
+      setCodeError(true);
+      setShaking(true);
+      setTimeout(() => {
+        setShaking(false);
+        inputRef.current?.focus();
+      }, 600);
     } finally {
       setSubmitting(false);
     }
@@ -70,15 +76,25 @@ export default function Landing() {
               <div className="flex-1">
                 <Label htmlFor="company-code">Company code</Label>
                 <Input
+                  ref={inputRef}
                   id="company-code"
                   value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, "").slice(0, 6))}
+                  onChange={(e) => {
+                    setCode(e.target.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, "").slice(0, 6));
+                    if (codeError) setCodeError(false);
+                  }}
                   placeholder="e.g. MYTA3K"
                   autoComplete="off"
                   spellCheck={false}
                   maxLength={6}
                   data-testid="input-company-code"
+                  className={`transition-colors ${codeError ? "border-destructive focus-visible:ring-destructive" : ""} ${shaking ? "animate-shake" : ""}`}
                 />
+                {codeError && (
+                  <p className="mt-1.5 text-sm text-destructive">
+                    Code not recognized — please check and try again.
+                  </p>
+                )}
               </div>
               <Button
                 type="submit"
