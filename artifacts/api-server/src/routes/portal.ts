@@ -393,10 +393,17 @@ function wrapClientForTenant(client: PoolClient, store: TenantStore): void {
     const result = await dispatchQuery(clientQuery, args);
     if (!beganLocal && sqlText && /^\s*begin\b/i.test(sqlText)) {
       beganLocal = true;
-      await clientQuery(
-        "select set_config('app.current_company_id', $1, true)",
-        [store.companyId],
-      );
+      // Drop superuser privileges then set the tenant GUC so RLS applies.
+      if (!store.adminMode) {
+        await clientQuery("set local role portal_app");
+        await clientQuery(
+          "select set_config('app.current_company_id', $1, true)",
+          [store.companyId],
+        );
+      } else {
+        await clientQuery("set local role portal_app");
+        await clientQuery("select set_config('app.admin_mode', 'true', true)");
+      }
     }
     return result;
   };
@@ -463,6 +470,10 @@ export async function withTenantContext<T>(companyId: string, fn: () => Promise<
   let committed = false;
   try {
     await client.query("begin");
+    // Switch from the postgres superuser to portal_app (non-superuser) so
+    // that RLS policies on tenant tables are actually enforced. Without this
+    // the postgres superuser bypasses RLS entirely regardless of GUC values.
+    await client.query("set local role portal_app");
     // `SET LOCAL` does not accept bind parameters in Postgres, so use the
     // `set_config(name, value, is_local)` function instead. is_local=true
     // makes it transaction-scoped (resets on commit/rollback).
@@ -498,6 +509,9 @@ export async function withAdminContext<T>(fn: () => Promise<T>): Promise<T> {
   let committed = false;
   try {
     await client.query("begin");
+    // Same role switch as withTenantContext: portal_app is non-superuser so
+    // RLS actually runs. admin_mode='true' is then the only GUC-level bypass.
+    await client.query("set local role portal_app");
     await client.query("select set_config('app.admin_mode', 'true', true)");
     const result = await tenantCtx.run({ client, companyId: "", adminMode: true }, fn);
     await client.query("commit");
@@ -700,6 +714,8 @@ async function tenantClient(req: AuthedRequest, res: Response, next: NextFunctio
   const client = await _origPoolConnect();
   try {
     await client.query("begin");
+    // Drop superuser privileges for this transaction so RLS is enforced.
+    await client.query("set local role portal_app");
     await client.query("select set_config('app.current_company_id', $1, true)", [companyId]);
   } catch (err) {
     client.release();
@@ -1081,6 +1097,29 @@ async function getTicketStakeholderIds(ticketId: string): Promise<string[]> {
   return r.rows.map((row) => row.user_id).filter(Boolean);
 }
 
+/**
+ * Lightweight bootstrap that must run before any withAdminContext /
+ * withTenantContext call. Creates the portal_app role (non-superuser) so RLS
+ * policies are actually enforced. Idempotent — safe to call multiple times.
+ * Called in index.ts BEFORE starting the background sweep timers.
+ */
+let bootstrapDone = false;
+export async function bootstrap(): Promise<void> {
+  if (bootstrapDone) return;
+  await pool.query(`
+    do $$ begin
+      if not exists (select from pg_roles where rolname = 'portal_app') then
+        create role portal_app nologin nosuperuser nocreatedb nocreaterole nobypassrls inherit;
+      end if;
+    end $$;
+  `);
+  await pool.query(`grant usage on schema public to portal_app`);
+  await pool.query(`grant all privileges on all tables in schema public to portal_app`);
+  await pool.query(`grant all privileges on all sequences in schema public to portal_app`);
+  await pool.query(`grant execute on all functions in schema public to portal_app`);
+  bootstrapDone = true;
+}
+
 let seedPromise: Promise<void> | null = null;
 async function seed() {
   if (seeded) return;
@@ -1098,6 +1137,24 @@ async function seed() {
 
 async function doSeed() {
   if (seeded) return;
+
+  // ── portal_app role — MUST be first ─────────────────────────────────────
+  // withAdminContext, withTenantContext, and tenantClient all do
+  // `SET LOCAL ROLE portal_app` so that RLS policies actually run (postgres
+  // superuser bypasses RLS entirely). The role must exist before any of
+  // those helpers are called further down in this function.
+  await pool.query(`
+    do $$ begin
+      if not exists (select from pg_roles where rolname = 'portal_app') then
+        create role portal_app nologin nosuperuser nocreatedb nocreaterole nobypassrls inherit;
+      end if;
+    end $$;
+  `);
+  await pool.query(`grant usage on schema public to portal_app`);
+  await pool.query(`grant all privileges on all tables in schema public to portal_app`);
+  await pool.query(`grant all privileges on all sequences in schema public to portal_app`);
+  await pool.query(`grant execute on all functions in schema public to portal_app`);
+
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
   await pool.query("alter table portal_users add column if not exists quiet_hours_enabled boolean not null default false");
   await pool.query("alter table portal_users add column if not exists quiet_hours_start text not null default '20:00'");
@@ -1760,6 +1817,12 @@ async function doSeed() {
       on portal_users (company_id, lower(email))
   `);
 
+  // Future objects created by postgres in this schema will also be accessible
+  // to portal_app (e.g. tables added in future seed() iterations).
+  await pool.query(`alter default privileges for role postgres in schema public grant all on tables to portal_app`);
+  await pool.query(`alter default privileges for role postgres in schema public grant all on sequences to portal_app`);
+  await pool.query(`alter default privileges for role postgres in schema public grant execute on functions to portal_app`);
+
   // ── Composite PK migrations for per-company settings tables ────────────
   // These tables were created with single-column PKs before multi-tenancy.
   // We must drop the old constraint and add a composite one so each company
@@ -1897,6 +1960,13 @@ async function doSeed() {
       end loop;
     end $$;
   `);
+
+  // Re-grant portal_app access to any tables created during this boot's
+  // TENANT_TABLES loop (above). The initial grant at the top of doSeed()
+  // covered tables from previous boots; this catches the newly created ones.
+  await pool.query(`grant all privileges on all tables in schema public to portal_app`);
+  await pool.query(`grant all privileges on all sequences in schema public to portal_app`);
+  await pool.query(`grant execute on all functions in schema public to portal_app`);
 
   // ── Backfill per-company defaults for ALL companies ─────────────────────
   // seedCompanyDefaults is idempotent (ON CONFLICT DO NOTHING), so it is safe

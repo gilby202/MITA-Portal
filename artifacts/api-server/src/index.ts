@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import {
   NOTIFICATION_SWEEP_INTERVAL_MS,
+  bootstrap,
   runDueRecurringRules,
   runNotificationSweeps,
 } from "./routes/portal";
@@ -31,13 +32,18 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
 
-  void runDueRecurringRules();
-  setInterval(() => {
+  // Bootstrap must complete before any withAdminContext/withTenantContext call
+  // (e.g. from the sweeps below). It creates the portal_app DB role so that
+  // RLS policies are actually enforced — postgres superuser bypasses RLS.
+  void bootstrap().then(() => {
     void runDueRecurringRules();
-  }, RECURRING_TICK_MS).unref();
+    setInterval(() => {
+      void runDueRecurringRules();
+    }, RECURRING_TICK_MS).unref();
 
-  void runNotificationSweeps();
-  setInterval(() => {
     void runNotificationSweeps();
-  }, NOTIFICATION_SWEEP_MS).unref();
+    setInterval(() => {
+      void runNotificationSweeps();
+    }, NOTIFICATION_SWEEP_MS).unref();
+  });
 });
