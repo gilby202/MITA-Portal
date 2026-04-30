@@ -1174,7 +1174,17 @@ async function doSeed() {
   await pool.query(`
     do $$
     begin
-      if exists (
+      -- Upgrade single-column PK (role) to (role, cadence). Skip entirely if
+      -- company_id is already in the PK — the composite PK migration later in
+      -- seed() has already run and we must not disturb it.
+      if not exists (
+        select 1 from information_schema.key_column_usage kcu
+        join information_schema.table_constraints tc using (constraint_name, table_schema)
+        where tc.table_schema = 'public'
+          and kcu.table_name = 'checklist_template_settings'
+          and tc.constraint_type = 'PRIMARY KEY'
+          and kcu.column_name = 'company_id'
+      ) and exists (
         select 1
         from pg_constraint
         where conrelid = 'checklist_template_settings'::regclass
@@ -1745,6 +1755,7 @@ async function doSeed() {
     ["role_profile_permissions", "company_id, role"],
     ["app_settings", "company_id, key"],
     ["checklist_default_settings", "company_id, role, cadence"],
+    ["checklist_template_settings", "company_id, role, cadence"],
   ] as const) {
     // Check whether the composite PK (including company_id) already exists.
     const { rows: pkCheck } = await pool.query<{ exists: boolean }>(
@@ -1997,8 +2008,10 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     }
 
     // Inactivity timeout: skip for users who just authenticated via Clerk.
+    // Pass user.companyId so the settings read is scoped to this tenant —
+    // we're inside withAdminContext which has no tenant GUC set.
     if (!freshClerkAuth) {
-      const settings = await getCachedSettings();
+      const settings = await getCachedSettings(user.companyId);
       const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
       const lastSeen = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : null;
       if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
@@ -3031,11 +3044,23 @@ async function getTimeClockSettings() {
 // Cache keyed by company_id — prevents cross-tenant config bleed where a
 // cached setting read under one tenant is served to a different tenant.
 const _settingsCache = new Map<string, { value: Awaited<ReturnType<typeof getTimeClockSettings>>; at: number }>();
-async function getCachedSettings() {
-  const companyId = tenantCtx.getStore()?.companyId ?? "__none__";
+
+/**
+ * Get time-clock settings for the current (or specified) tenant.
+ *
+ * Pass `explicitCompanyId` when calling from a context that does NOT already
+ * have the tenant GUC set (e.g. inside withAdminContext in currentUser).
+ * When a companyId is provided, the DB read runs inside withTenantContext so
+ * the query is properly scoped to that company — not an arbitrary admin-mode
+ * read that could return any tenant's row.
+ */
+async function getCachedSettings(explicitCompanyId?: string) {
+  const companyId = explicitCompanyId ?? tenantCtx.getStore()?.companyId ?? "__none__";
   const entry = _settingsCache.get(companyId);
   if (!entry || Date.now() - entry.at > 60_000) {
-    const value = await getTimeClockSettings();
+    const value = explicitCompanyId
+      ? await withTenantContext(explicitCompanyId, getTimeClockSettings)
+      : await getTimeClockSettings();
     _settingsCache.set(companyId, { value, at: Date.now() });
     return value;
   }
@@ -9289,10 +9314,12 @@ router.put("/checklist-templates/:role/:cadence", requirePermission("manage_user
     // template. Even when the saved list is empty, the marker tells
     // currentChecklist not to fall back to placeholder defaults — the admin
     // truly wants no checklist for this role at this cadence.
+    // The BEFORE INSERT trigger fills in company_id from the GUC before the
+    // conflict check, so the composite PK (company_id, role, cadence) applies.
     await client.query(
       `insert into checklist_template_settings (role, cadence, configured_at, configured_by)
        values ($1, $2, now(), $3)
-       on conflict (role, cadence) do update set configured_at = excluded.configured_at, configured_by = excluded.configured_by`,
+       on conflict (company_id, role, cadence) do update set configured_at = excluded.configured_at, configured_by = excluded.configured_by`,
       [params.role, params.cadence, req.portalUser!.id],
     );
     await client.query("commit");
