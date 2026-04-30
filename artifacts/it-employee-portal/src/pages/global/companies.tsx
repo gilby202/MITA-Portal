@@ -368,8 +368,22 @@ export default function GlobalCompaniesPage() {
               <Copy className="h-5 w-5" />
             </button>
           </div>
-          <DialogFooter>
-            <Button onClick={() => setCreatedCode(null)}>Done</Button>
+          <DialogFooter className="flex-col sm:flex-row gap-2">
+            <Button variant="outline" onClick={() => setCreatedCode(null)} className="sm:flex-none">
+              Done
+            </Button>
+            <Button
+              onClick={() => {
+                if (createdCode) {
+                  try { window.localStorage.setItem("portalCompanyCode", createdCode.code); } catch { /* */ }
+                  window.location.href = "/portal";
+                }
+              }}
+              className="sm:flex-1"
+            >
+              <Eye className="h-4 w-4 mr-2" />
+              View this company
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

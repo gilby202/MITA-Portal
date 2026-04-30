@@ -2425,9 +2425,11 @@ router.use(tenantClient);
 
 // Authed: who am I, what's my company. Super-admins see the company code
 // (so they can share it with team members); other roles see only the name.
+// When a Global Super Admin is cross-company viewing, returns the TARGET
+// company's info (not their own home company) so the sidebar stays correct.
 router.get("/companies/me", async (req: AuthedRequest, res) => {
-  const companyId = req.portalUser!.companyId;
-  const r = await pool.query<{ id: string; name: string; code: string }>(
+  const companyId = req.gsaTargetCompanyId ?? req.portalUser!.companyId;
+  const r = await _origPoolQuery<{ id: string; name: string; code: string }>(
     "select id, name, code from companies where id = $1",
     [companyId],
   );
@@ -2435,11 +2437,14 @@ router.get("/companies/me", async (req: AuthedRequest, res) => {
     res.status(404).json({ message: "Company not found" });
     return;
   }
+  // Show the code to: super_admin viewing their own company, or any GSA.
+  const isOwnCompany = !req.gsaTargetCompanyId;
   const isSuperAdmin = req.portalUser!.role === "super_admin";
+  const showCode = (isOwnCompany && isSuperAdmin) || req.portalUser!.globalSuperAdmin;
   res.json({
     id: r.rows[0].id,
     name: r.rows[0].name,
-    code: isSuperAdmin ? r.rows[0].code : null,
+    code: showCode ? r.rows[0].code : null,
   });
 });
 
@@ -2503,11 +2508,14 @@ router.get("/session", async (req: AuthedRequest, res) => {
   // impersonated user). Skip login audit while impersonating.
   const sessionUserId = req.actualSuperAdmin?.id ?? req.portalUser!.id;
   const sessionUserName = req.actualSuperAdmin?.name ?? req.portalUser!.name;
-  const prev = await pool.query("select last_login_at from portal_users where id = $1", [sessionUserId]);
+  // Use _origPoolQuery (bypasses tenant RLS) so that a GSA cross-company
+  // viewing session can still update their OWN user row, which lives in their
+  // home company and is invisible when the GUC is set to the target company.
+  const prev = await _origPoolQuery("select last_login_at from portal_users where id = $1", [sessionUserId]);
   const lastLoginAt = prev.rows[0]?.last_login_at ? new Date(prev.rows[0].last_login_at) : null;
   const SESSION_GAP_MS = 30 * 60 * 1000;
   const isFreshSession = !lastLoginAt || (Date.now() - lastLoginAt.getTime()) > SESSION_GAP_MS;
-  await pool.query("update portal_users set last_login_at = now() where id = $1", [sessionUserId]);
+  await _origPoolQuery("update portal_users set last_login_at = now() where id = $1", [sessionUserId]);
   if (isFreshSession && !req.actualSuperAdmin) {
     await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${sessionUserName} signed in`);
   }
@@ -2532,9 +2540,10 @@ router.get("/session", async (req: AuthedRequest, res) => {
 router.post("/auth/logout", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   await audit(user.id, "logout", "user", user.id, `${user.name} signed out`);
-  // Clear last_login_at so the next sign-in is recognized as a fresh session
-  // and recorded in the audit log.
-  await pool.query("update portal_users set last_login_at = null where id = $1", [user.id]);
+  // Clear last_login_at so the next sign-in is recognized as a fresh session.
+  // Use _origPoolQuery so this works even when a GSA is cross-company viewing
+  // and their own portal_users row is invisible under the target company's RLS.
+  await _origPoolQuery("update portal_users set last_login_at = null where id = $1", [user.id]);
   res.status(204).end();
 });
 
@@ -9510,7 +9519,9 @@ router.get("/presence", async (_req, res) => {
 router.post("/presence/ping", async (req: AuthedRequest, res) => {
   const user = req.portalUser;
   if (!user) { res.status(401).json({ message: "Unauthorized" }); return; }
-  await pool.query("update portal_users set last_activity_at = now() where id = $1", [user.id]);
+  // Use _origPoolQuery so presence pings update the real user's row even when
+  // a GSA is cross-company viewing and their row is hidden by the target RLS.
+  await _origPoolQuery("update portal_users set last_activity_at = now() where id = $1", [user.id]);
   res.json({ ok: true });
 });
 
