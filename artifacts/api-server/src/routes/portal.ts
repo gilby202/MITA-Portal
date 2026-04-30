@@ -324,9 +324,9 @@ const impersonationAuditCtx = new AsyncLocalStorage<{ realAdminId: string }>();
 // trigger that auto-stamps company_id.
 //
 // When `tenantCtx` has no active store (seed code, background sweeps,
-// pre-auth lookups) queries fall back to the raw pool, which has no GUC
-// set, so the RLS policy's empty-string OR branch lets the query see
-// every tenant's rows. This is the correct behavior for system code.
+// pre-auth lookups) queries fall back to the raw pool. Seed/migration code
+// wraps cross-tenant work in withAdminContext (which sets admin_mode='true')
+// so RLS lets it see every tenant's rows without requiring a company GUC.
 // ────────────────────────────────────────────────────────────────────────
 // Structural shape of the bits of `pg.PoolClient` we use here. We avoid
 // importing from `@types/pg` (this package doesn't depend on it; see the
@@ -1731,11 +1731,10 @@ async function doSeed() {
     await pool.query(`drop policy if exists tenant_isolation on ${t}`);
     // Two ways to pass RLS:
     //   1. app.admin_mode = 'true'  — explicitly granted cross-tenant access
-    //      (withAdminContext, used only for reads/updates of the caller's own
-    //      rows when no tenant GUC is available yet).
-    //   2. company_id = GUC         — normal tenant-scoped request.
-    // There is NO empty-GUC bypass. Unscoped queries that lack both a GUC and
-    // admin_mode will be denied, surfacing bugs immediately instead of silently
+    //      (withAdminContext), used for migrations and GSA cross-tenant scans.
+    //   2. company_id = GUC         — normal tenant-scoped request via tenantClient.
+    // There is NO empty-GUC bypass. Queries that lack both a GUC and admin_mode
+    // are denied by RLS, surfacing bugs immediately instead of silently
     // reading all tenants' data.
     await pool.query(`
       create policy tenant_isolation on ${t}
