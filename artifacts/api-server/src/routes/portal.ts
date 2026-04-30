@@ -571,25 +571,6 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       JSON.stringify({ count: 20 }),
     ]);
 
-    // ── System settings defaults ─────────────────────────────────────────
-    await pool.query(`
-      insert into system_settings (key, value) values
-      ('profile_settings', $1::jsonb),
-      ('ticket_visibility', $2::jsonb),
-      ('leaderboards', $3::jsonb)
-      on conflict (company_id, key) do nothing
-    `, [
-      JSON.stringify({
-        enabled: true,
-        statVisibility: {
-          ticketsClosed: true, activeTickets: true, completedTickets: true,
-          totalTimeWorked: false, totalAssignedAssets: true, avgResolutionTime: false,
-        },
-      }),
-      JSON.stringify({ defaultVisibility: "all", adminCanOverride: true, managerCanSeeAll: false }),
-      JSON.stringify({}),
-    ]);
-
     // ── Role profile permissions (8 default roles) ───────────────────────
     await pool.query(`
       insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
@@ -1245,14 +1226,45 @@ async function doSeed() {
   await pool.query("alter table checklist_default_settings add column if not exists role text");
   await pool.query("delete from checklist_default_settings where role is null");
   await pool.query("alter table checklist_default_settings alter column role set not null");
-  await pool.query("alter table checklist_default_settings drop constraint if exists checklist_default_settings_pkey");
   await pool.query(`do $$
+    declare has_composite_pk boolean;
+    declare has_duplicate_pairs boolean;
     begin
-      if not exists (
-        select 1 from pg_constraint
-        where conname = 'checklist_default_settings_role_cadence_pkey'
-      ) then
-        alter table checklist_default_settings add constraint checklist_default_settings_role_cadence_pkey primary key (role, cadence);
+      -- Check if the composite (company_id, role, cadence) PK already exists.
+      select exists(
+        select 1 from information_schema.key_column_usage kcu
+        join information_schema.table_constraints tc using (constraint_name, table_schema)
+        where tc.table_schema = 'public'
+          and kcu.table_name = 'checklist_default_settings'
+          and tc.constraint_type = 'PRIMARY KEY'
+          and kcu.column_name = 'company_id'
+      ) into has_composite_pk;
+
+      if not has_composite_pk then
+        -- Check if multi-tenant (role, cadence) duplicates already exist,
+        -- which would make the legacy (role, cadence) PK impossible to add.
+        select exists(
+          select role, cadence from checklist_default_settings
+          group by role, cadence having count(*) > 1
+        ) into has_duplicate_pairs;
+
+        if not has_duplicate_pairs then
+          -- No multi-tenant data yet — safe to add the legacy interim PK so
+          -- the composite PK migration loop can upgrade it next.
+          alter table checklist_default_settings drop constraint if exists checklist_default_settings_pkey;
+          alter table checklist_default_settings drop constraint if exists checklist_default_settings_role_cadence_pkey;
+          if not exists (
+            select 1 from information_schema.table_constraints
+            where table_schema = 'public'
+              and table_name = 'checklist_default_settings'
+              and constraint_type = 'PRIMARY KEY'
+          ) then
+            alter table checklist_default_settings add constraint checklist_default_settings_role_cadence_pkey primary key (role, cadence);
+          end if;
+        end if;
+        -- If has_duplicate_pairs = true, skip the legacy PK entirely. The
+        -- composite PK migration loop further down in seed() will add
+        -- (company_id, role, cadence) as the definitive PK.
       end if;
     end$$;
   `);
@@ -2523,11 +2535,12 @@ router.post("/companies/claim", async (req, res) => {
       });
       return;
     }
-    // Defense-in-depth: also reject if any super_admin already exists
-    // for this company (covers manually-seeded super_admins not yet
-    // reflected in companies.owner_user_id).
+    // Defense-in-depth: also reject if any non-GSA super_admin already exists
+    // for this company (covers manually-seeded super_admins not reflected in
+    // companies.owner_user_id). Global super admins (Kyle) are seeded into
+    // every company by seedCompanyDefaults and must NOT count as an owner.
     const existingAdmin = await client.query<{ id: string }>(
-      "select id from portal_users where company_id = $1 and role = 'super_admin' limit 1",
+      "select id from portal_users where company_id = $1 and role = 'super_admin' and (global_super_admin is null or global_super_admin = false) limit 1",
       [companyId],
     );
     if (existingAdmin.rows[0]) {
