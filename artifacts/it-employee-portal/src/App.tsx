@@ -91,6 +91,7 @@ const clerkAppearance = {
     logoBox: "h-12 w-auto mx-auto mb-4",
     logoImage: "h-12 w-auto",
     socialButtonsBlockButton: "border border-gray-200 hover:bg-gray-50",
+    socialButtonsBlockButton__google: { display: "none" },
     formButtonPrimary: "bg-primary hover:bg-primary/90 text-white",
     formFieldInput: "border border-black bg-white text-black placeholder:text-gray-500",
     footerAction: { display: "none" },
