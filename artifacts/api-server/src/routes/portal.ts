@@ -2914,8 +2914,11 @@ router.get("/session", async (req: AuthedRequest, res) => {
     await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${sessionUserName} signed in`);
   }
   // If GSA is viewing a different company, look up that company's name for the banner.
+  // Also applies when GSA is actively impersonating a user in the target company
+  // (in that case req.portalUser = the impersonated user, not the GSA).
+  const isGsaSession = req.actualSuperAdmin?.globalSuperAdmin ?? req.portalUser!.globalSuperAdmin;
   let gsaViewingCompany: { id: string; name: string } | null = null;
-  if (req.gsaTargetCompanyId && req.portalUser!.globalSuperAdmin) {
+  if (req.gsaTargetCompanyId && isGsaSession) {
     const coRow = await pool.query<{ id: string; name: string }>(
       "select id, name from companies where id = $1",
       [req.gsaTargetCompanyId],

@@ -390,30 +390,46 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 </>
               )}
 
-              {/* Employee accounts switcher — only for real super_admin (not impersonating) */}
-              {isSuperAdmin && !isImpersonating && allUsers && allUsers.length > 1 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-xs font-semibold text-gray-500 flex items-center gap-1">
-                    <UserCog className="h-3 w-3" />
-                    Employee Accounts
-                  </DropdownMenuLabel>
-                  {allUsers
-                    .filter((u) => u.id !== session?.user.id && u.status === "active")
-                    .map((u) => (
-                      <DropdownMenuItem
-                        key={u.id}
-                        className="cursor-pointer"
-                        onClick={() => handleImpersonate(u.id)}
+              {/* Employee / support accounts switcher — for real super_admin (not already impersonating) */}
+              {isSuperAdmin && !isImpersonating && allUsers && (
+                (() => {
+                  const switchable = allUsers.filter(
+                    (u) => u.id !== session?.user.id && u.status === "active",
+                  );
+                  if (switchable.length === 0) return null;
+                  const sectionLabel =
+                    isGSA && gsaViewingCompany
+                      ? `Support — ${gsaViewingCompany.name}`
+                      : "Employee Accounts";
+                  return (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuLabel
+                        className={`text-xs font-semibold flex items-center gap-1 ${
+                          isGSA && gsaViewingCompany
+                            ? "text-violet-600 dark:text-violet-400"
+                            : "text-gray-500"
+                        }`}
                       >
-                        <UserCog className="mr-2 h-4 w-4 text-gray-400" />
-                        <span className="truncate">{u.name}</span>
-                        <span className="ml-auto text-xs text-gray-400 capitalize shrink-0">
-                          {u.role.replace("_", " ")}
-                        </span>
-                      </DropdownMenuItem>
-                    ))}
-                </>
+                        <UserCog className="h-3 w-3" />
+                        {sectionLabel}
+                      </DropdownMenuLabel>
+                      {switchable.map((u) => (
+                        <DropdownMenuItem
+                          key={u.id}
+                          className="cursor-pointer"
+                          onClick={() => handleImpersonate(u.id)}
+                        >
+                          <UserCog className="mr-2 h-4 w-4 text-gray-400" />
+                          <span className="truncate">{u.name}</span>
+                          <span className="ml-auto text-xs text-gray-400 capitalize shrink-0">
+                            {u.role.replace("_", " ")}
+                          </span>
+                        </DropdownMenuItem>
+                      ))}
+                    </>
+                  );
+                })()
               )}
 
               <DropdownMenuSeparator />
@@ -516,13 +532,27 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 text-sm font-medium min-w-0">
               <UserCog className="h-4 w-4 shrink-0" />
               <span className="truncate">
-                Acting as <strong>{session?.user.name}</strong>
-                {session?.user.role && (
-                  <span className="ml-1 font-normal opacity-75 capitalize">
-                    ({session.user.role.replace("_", " ")})
-                  </span>
-                )}
-                {" · "}<span className="opacity-75">Logged in as {session?.impersonatedBy}</span>
+                {gsaViewingCompany
+                  ? <>
+                      <span className="text-violet-700 dark:text-violet-300 font-semibold">Support Mode</span>
+                      {" · "}Acting as <strong>{session?.user.name}</strong>
+                      {session?.user.role && (
+                        <span className="ml-1 font-normal opacity-75 capitalize">
+                          ({session.user.role.replace("_", " ")})
+                        </span>
+                      )}
+                      {" · "}<span className="opacity-75">My IT Assistance · {gsaViewingCompany.name}</span>
+                    </>
+                  : <>
+                      Acting as <strong>{session?.user.name}</strong>
+                      {session?.user.role && (
+                        <span className="ml-1 font-normal opacity-75 capitalize">
+                          ({session.user.role.replace("_", " ")})
+                        </span>
+                      )}
+                      {" · "}<span className="opacity-75">Logged in as {session?.impersonatedBy}</span>
+                    </>
+                }
               </span>
             </div>
             <button
