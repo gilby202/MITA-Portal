@@ -1664,6 +1664,18 @@ async function doSeed() {
     )
   `);
 
+  // Tracks which company a Global Super Admin is actively supporting.
+  // Updated on every authenticated request while in GSA cross-company mode.
+  // Used by /api/presence to show GSA support staff on tenant Team Status pages.
+  await pool.query(`
+    create table if not exists support_presences (
+      gsa_user_id  text        not null,
+      company_id   text        not null,
+      last_seen_at timestamptz not null default now(),
+      primary key (gsa_user_id, company_id)
+    )
+  `);
+
   // ──────────────────────────────────────────────────────────────────────
   // Multi-tenant infrastructure (Task #146).
   //
@@ -2115,6 +2127,17 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
 
     // Update last_seen_at for this user (real admin when impersonating).
     await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
+
+    // Track which company a GSA is currently supporting so their presence
+    // shows up on that company's Team Status page.
+    if (gsaTargetCompanyId && user.globalSuperAdmin) {
+      await pool.query(
+        `insert into support_presences (gsa_user_id, company_id, last_seen_at)
+         values ($1, $2, now())
+         on conflict (gsa_user_id, company_id) do update set last_seen_at = now()`,
+        [user.id, gsaTargetCompanyId],
+      );
+    }
 
     // Impersonation: check for an active session on the super admin.
     if (user.role === "super_admin") {
@@ -9905,9 +9928,12 @@ router.get("/employees", async (_req, res) => {
   res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, role: r.role, department: r.department, avatarUrl: r.avatar_url ?? null })));
 });
 
-router.get("/presence", async (_req, res) => {
+router.get("/presence", async (req: AuthedRequest, res) => {
   const settings = await getCachedSettings();
   const ONLINE_WINDOW_MS = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
+  // Support presence window: 5 minutes of inactivity means Kyle has left.
+  const SUPPORT_WINDOW_MS = 5 * 60 * 1000;
+
   const result = await pool.query(
     `select pu.id, pu.name, pu.role, pu.department, pu.last_seen_at, pu.last_activity_at, pu.last_login_at, pu.avatar_url,
             te.clock_in_at as clocked_in_at
@@ -9920,8 +9946,25 @@ router.get("/presence", async (_req, res) => {
      where pu.status = 'active'
      order by pu.name`
   );
+
+  const companyId = req.gsaTargetCompanyId ?? req.portalUser!.companyId;
+  const gsaRows = await withAdminContext(async () =>
+    pool.query(
+      `select pu.id, pu.name, pu.role, pu.department, pu.last_seen_at, pu.last_activity_at, pu.last_login_at, pu.avatar_url,
+              sp.last_seen_at as support_seen_at
+       from support_presences sp
+       join portal_users pu on pu.id = sp.gsa_user_id
+       where sp.company_id = $1
+         and sp.last_seen_at > now() - interval '5 minutes'
+         and pu.status = 'active'
+       order by pu.name`,
+      [companyId],
+    ),
+  );
+
   const now = Date.now();
-  res.json(result.rows.map((r: any) => ({
+
+  const toPresenceRow = (r: any, overrides: Record<string, unknown> = {}) => ({
     id: r.id,
     name: r.name,
     role: r.role,
@@ -9930,22 +9973,39 @@ router.get("/presence", async (_req, res) => {
     lastSeenAt: r.last_seen_at ? new Date(r.last_seen_at).toISOString() : null,
     lastActivityAt: r.last_activity_at ? new Date(r.last_activity_at).toISOString() : null,
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
-    isClockedIn: Boolean(r.clocked_in_at),
-    clockedInAt: r.clocked_in_at ? new Date(r.clocked_in_at).toISOString() : null,
+    isClockedIn: false,
+    clockedInAt: null,
     isOnline: (() => {
       const seen = r.last_seen_at ? new Date(r.last_seen_at).getTime() : 0;
       const login = r.last_login_at ? new Date(r.last_login_at).getTime() : 0;
       const lastSeen = Math.max(seen, login);
-      // Must have been seen recently (session window)
       if (lastSeen === 0 || now - lastSeen >= ONLINE_WINDOW_MS) return false;
-      // If we have real activity data, honour the inactivity timeout too.
-      // Background API polls keep last_seen_at alive but shouldn't override
-      // the auto-logout policy, which is based on actual user input.
       const activity = r.last_activity_at ? new Date(r.last_activity_at).getTime() : 0;
       if (activity > 0 && now - activity >= ONLINE_WINDOW_MS) return false;
       return true;
     })(),
-  })));
+    isPlatformSupport: false,
+    ...overrides,
+  });
+
+  const teamRows = result.rows.map((r: any) =>
+    toPresenceRow(r, {
+      isClockedIn: Boolean(r.clocked_in_at),
+      clockedInAt: r.clocked_in_at ? new Date(r.clocked_in_at).toISOString() : null,
+    }),
+  );
+
+  const supportEntries = gsaRows.rows.map((r: any) => {
+    const supportSeen = r.support_seen_at ? new Date(r.support_seen_at).getTime() : 0;
+    const isOnline = supportSeen > 0 && now - supportSeen < SUPPORT_WINDOW_MS;
+    return toPresenceRow(r, {
+      lastSeenAt: r.support_seen_at ? new Date(r.support_seen_at).toISOString() : null,
+      isOnline,
+      isPlatformSupport: true,
+    });
+  });
+
+  res.json([...teamRows, ...supportEntries]);
 });
 
 router.post("/presence/ping", async (req: AuthedRequest, res) => {

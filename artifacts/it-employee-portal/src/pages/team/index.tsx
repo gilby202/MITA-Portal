@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { customFetch, useGetTimeClockSettings } from "@workspace/api-client-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
-import { Users, Clock, MousePointer, Timer, Briefcase } from "lucide-react";
+import { Users, Clock, MousePointer, Timer, Briefcase, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserLink } from "@/components/user-link";
@@ -19,6 +18,7 @@ interface PresenceUser {
   isOnline: boolean;
   isClockedIn: boolean;
   clockedInAt: string | null;
+  isPlatformSupport?: boolean;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -183,14 +183,70 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
   );
 }
 
-function SectionHeader({ dot, label, count }: { dot: string; label: string; count: number }) {
+function SupportRow({ user }: { user: PresenceUser }) {
+  useTick();
+  const now = Date.now();
+  const seenMs = user.lastSeenAt ? now - new Date(user.lastSeenAt).getTime() : null;
+
   return (
-    <div className="px-5 py-3 border-b border-gray-100 dark:border-gray-800 flex items-center gap-2">
+    <div className="px-5 py-4 flex items-start gap-3 bg-violet-50/50 dark:bg-violet-950/20 hover:bg-violet-50 dark:hover:bg-violet-950/30 transition-colors">
+      <div className="relative shrink-0 mt-0.5">
+        <div className="w-10 h-10 rounded-full bg-violet-100 dark:bg-violet-900/40 flex items-center justify-center ring-2 ring-violet-300 dark:ring-violet-700">
+          <ShieldCheck className="h-5 w-5 text-violet-600 dark:text-violet-400" />
+        </div>
+        {user.isOnline && (
+          <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white dark:border-gray-950 bg-violet-500 animate-pulse" />
+        )}
+      </div>
+
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <p className="text-sm font-semibold text-violet-900 dark:text-violet-100">
+            {user.name}
+          </p>
+          {user.isOnline ? (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 border-violet-300 dark:border-violet-700 flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full bg-violet-500 animate-pulse" />
+              Online
+            </span>
+          ) : (
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 border-gray-200">
+              Offline
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-violet-600 dark:text-violet-400 mt-0.5 font-medium">
+          My IT Assistance · Global Admin Support
+        </p>
+        {user.isOnline && seenMs !== null && (
+          <div className="mt-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-mono bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-400 px-1.5 py-0.5 rounded">
+              <Clock className="h-2.5 w-2.5" />
+              Active {formatDuration(seenMs)} ago
+            </span>
+          </div>
+        )}
+        {!user.isOnline && user.lastSeenAt && (
+          <p className="text-xs text-gray-400 mt-1">
+            Last seen {new Date(user.lastSeenAt).toLocaleString()}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SectionHeader({ dot, label, count, violet }: { dot: string; label: string; count: number; violet?: boolean }) {
+  return (
+    <div className={`px-5 py-3 border-b flex items-center gap-2 ${violet ? "border-violet-200 dark:border-violet-800 bg-violet-50/60 dark:bg-violet-950/30" : "border-gray-100 dark:border-gray-800"}`}>
       <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />
-      <span className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+      <span className={`text-sm font-semibold ${violet ? "text-violet-800 dark:text-violet-200" : "text-gray-800 dark:text-gray-200"}`}>
         {label}
-        <span className="ml-2 text-xs font-normal text-gray-400">{count}</span>
+        <span className={`ml-2 text-xs font-normal ${violet ? "text-violet-400" : "text-gray-400"}`}>{count}</span>
       </span>
+      {violet && (
+        <ShieldCheck className="h-3.5 w-3.5 text-violet-500 dark:text-violet-400 ml-auto" />
+      )}
     </div>
   );
 }
@@ -211,8 +267,14 @@ export default function Team() {
 
   useTick(1000);
 
-  const online = data?.filter(u => u.isOnline) ?? [];
-  const offline = data?.filter(u => !u.isOnline) ?? [];
+  const teamUsers = data?.filter(u => !u.isPlatformSupport) ?? [];
+  const supportUsers = data?.filter(u => u.isPlatformSupport) ?? [];
+
+  const online = teamUsers.filter(u => u.isOnline);
+  const offline = teamUsers.filter(u => !u.isOnline);
+
+  const supportOnline = supportUsers.filter(u => u.isOnline);
+  const supportOffline = supportUsers.filter(u => !u.isOnline);
 
   const byStatus = (users: PresenceUser[]) => {
     const order: ActivityStatus[] = ["active", "idle", "inactive"];
@@ -258,6 +320,12 @@ export default function Team() {
             <p className="text-xl font-bold text-gray-600 dark:text-gray-300">{offline.length}</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 font-medium">Offline</p>
           </div>
+          {supportOnline.length > 0 && (
+            <div className="rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-900/20 px-4 py-2 text-center min-w-[80px]">
+              <p className="text-xl font-bold text-violet-600 dark:text-violet-400">{supportOnline.length}</p>
+              <p className="text-xs text-violet-600/70 dark:text-violet-400/70 font-medium">Support</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -269,6 +337,23 @@ export default function Team() {
         </div>
       ) : (
         <>
+          {/* My IT Assistance Support section — shown when GSA is actively viewing */}
+          {supportUsers.length > 0 && (
+            <div className="bg-white dark:bg-gray-950 rounded-xl border border-violet-200 dark:border-violet-800 overflow-hidden">
+              <SectionHeader
+                dot="bg-violet-500 animate-pulse"
+                label="My IT Assistance Support"
+                count={supportUsers.length}
+                violet
+              />
+              <div className="divide-y divide-violet-100 dark:divide-violet-900/30">
+                {[...supportOnline, ...supportOffline].map(u => (
+                  <SupportRow key={u.id} user={u} />
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
             <SectionHeader
               dot="bg-emerald-500 animate-pulse"
