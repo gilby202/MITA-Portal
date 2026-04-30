@@ -480,13 +480,18 @@ export async function withTenantContext<T>(companyId: string, fn: () => Promise<
 }
 
 /**
- * Run a callback that needs to read/update rows across all tenants (or update
- * the calling user's own row when tenant context is unknown). Sets
- * `app.admin_mode = 'true'` so RLS allows all rows; the callback must never
- * INSERT into tenant tables (use `withTenantContext` for inserts that need a
- * company_id). All `pool.query()` calls inside fn() are routed through the
- * admin client via AsyncLocalStorage — no pool.connect() should be called
- * inside fn() as it would not be tenant-wrapped.
+ * Run a callback that needs to read/update rows across ALL tenants — e.g. a
+ * cross-tenant lookup by clerk_id, a GSA scan, or a migration that touches
+ * every tenant's rows in one pass. Sets `app.admin_mode = 'true'` so the RLS
+ * policy grants access to every row regardless of company_id GUC.
+ *
+ * Rules:
+ *  - Do NOT use this for single-tenant reads/writes; use withTenantContext instead.
+ *  - Do NOT INSERT into tenant tables here; the trigger requires either a
+ *    non-null company_id or the GUC to be set.
+ *  - All pool.query() calls inside fn() are routed through the admin client via
+ *    AsyncLocalStorage — do not call pool.connect() inside fn() because that
+ *    bypasses the tenant-aware routing.
  */
 export async function withAdminContext<T>(fn: () => Promise<T>): Promise<T> {
   const client = await _origPoolConnect();
@@ -671,6 +676,18 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
         [role],
       );
     }
+
+    // ── Default PTO policy ───────────────────────────────────────────────
+    // Every tenant needs exactly one PTO policy row (id='global'). The
+    // BEFORE INSERT trigger fills in company_id from the GUC, so the
+    // composite PK (company_id, id) is satisfied. The ON CONFLICT guard
+    // makes this idempotent — it is a no-op once the admin has saved their
+    // own policy via PUT /pto/policy.
+    await pool.query(`
+      insert into pto_policies (id, min_notice_days, max_consecutive_days, max_balance_hours, max_overlap_per_day, blackout_ranges, updated_at, updated_by)
+      values ('global', 3, 5, 240, 1, '[]'::jsonb, now(), 'system')
+      on conflict (company_id, id) do nothing
+    `);
   });
 }
 
@@ -1756,6 +1773,7 @@ async function doSeed() {
     ["app_settings", "company_id, key"],
     ["checklist_default_settings", "company_id, role, cadence"],
     ["checklist_template_settings", "company_id, role, cadence"],
+    ["pto_policies", "company_id, id"],
   ] as const) {
     // Check whether the composite PK (including company_id) already exists.
     const { rows: pkCheck } = await pool.query<{ exists: boolean }>(
@@ -1883,12 +1901,14 @@ async function doSeed() {
 
   // ── Backfill per-company defaults for ALL companies ─────────────────────
   // seedCompanyDefaults is idempotent (ON CONFLICT DO NOTHING), so it is safe
-  // to run on every boot for every company. Failures are collected and rethrown
-  // so that seeded=true is never set on a partially-seeded database; the next
-  // boot will retry the full migration.
+  // to run on every boot for every company. Inactive companies are included
+  // because they may be reactivated, and skipping them would leave them
+  // without required configuration rows when they become active again.
+  // Failures are collected and rethrown so that seeded=true is never set on a
+  // partially-seeded database; the next boot will retry the full migration.
   {
     const companies = await _origPoolQuery<{ id: string }>(
-      "select id from companies where is_active = true",
+      "select id from companies",
     );
     const seedFailures: string[] = [];
     for (const co of companies.rows) {
@@ -8865,10 +8885,12 @@ router.put("/pto/policy", requirePermission("manage_users"), async (req: AuthedR
       return;
     }
   }
+  // The BEFORE INSERT trigger fills company_id from the GUC before the
+  // conflict check, so the composite PK (company_id, id) applies here.
   await pool.query(
     `insert into pto_policies (id, min_notice_days, max_consecutive_days, max_balance_hours, max_overlap_per_day, blackout_ranges, updated_at, updated_by)
        values ('global', $1, $2, $3, $4, $5::jsonb, now(), $6)
-     on conflict (id) do update set
+     on conflict (company_id, id) do update set
        min_notice_days = excluded.min_notice_days,
        max_consecutive_days = excluded.max_consecutive_days,
        max_balance_hours = excluded.max_balance_hours,
