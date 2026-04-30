@@ -637,8 +637,7 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       insert into system_settings (key, value) values
       ('profile_settings', $1::jsonb),
       ('ticket_visibility', $2::jsonb),
-      ('leaderboards',      $3::jsonb),
-      ('app_settings',      $4::jsonb)
+      ('leaderboards',      $3::jsonb)
       on conflict (company_id, key) do nothing
     `, [
       JSON.stringify({
@@ -650,8 +649,47 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       }),
       JSON.stringify({ showClientName: true, showPriority: true, showSLA: true }),
       JSON.stringify({ enabled: true, showPoints: true, showBadges: true }),
-      JSON.stringify({ logoDataUrl: null }),
     ]);
+
+    // ── App settings — branding defaults ────────────────────────────────
+    // app_settings has PK (company_id, key) and stores per-company config
+    // such as the logo. Seed with a null logo so the key always exists.
+    await pool.query(`
+      insert into app_settings (key, value) values ('logo_data_url', null)
+      on conflict (company_id, key) do nothing
+    `);
+
+    // ── Checklist default templates + settings ───────────────────────────
+    // Pre-configure the standard daily checklist defaults for every role so
+    // that new employees immediately see a useful starting checklist.
+    // IDs are deterministic: <pfx><baseId> (same prefix logic as checklist_templates).
+    const cdtPfx = companyId === "co-demo" ? "" : `${companyId}-`;
+    const roles = [
+      "technician", "dispatcher", "manager", "billing",
+      "super_admin", "admin", "sales", "read_only",
+    ] as const;
+    // The same default items apply across all roles for the daily cadence.
+    const defaultItems = [
+      "Review assigned work",
+      "Update notes before handoff",
+      "Check notifications",
+    ];
+    for (const role of roles) {
+      await pool.query(
+        `insert into checklist_default_templates (id, role, cadence, label, sort_order) values
+         ($1||$2||'-cdt-1',$2,'daily',$3,0),
+         ($1||$2||'-cdt-2',$2,'daily',$4,1),
+         ($1||$2||'-cdt-3',$2,'daily',$5,2)
+         on conflict (id) do nothing`,
+        [cdtPfx, role, ...defaultItems],
+      );
+      await pool.query(
+        `insert into checklist_default_settings (role, cadence, configured_at, configured_by)
+         values ($1,'daily',now(),'system')
+         on conflict (company_id, role, cadence) do nothing`,
+        [role],
+      );
+    }
   });
 }
 
@@ -1694,9 +1732,10 @@ async function doSeed() {
     ["system_settings", "company_id, key"],
     ["role_profile_permissions", "company_id, role"],
     ["app_settings", "company_id, key"],
+    ["checklist_default_settings", "company_id, role, cadence"],
   ] as const) {
-    const constraintName = `${tbl}_pkey`;
-    const { rows } = await pool.query<{ exists: boolean }>(
+    // Check whether the composite PK (including company_id) already exists.
+    const { rows: pkCheck } = await pool.query<{ exists: boolean }>(
       `select exists(
          select 1 from information_schema.key_column_usage kcu
          join information_schema.table_constraints tc using (constraint_name, table_schema)
@@ -1707,8 +1746,22 @@ async function doSeed() {
        )`,
       [tbl],
     );
-    if (!rows[0]?.exists) {
-      await pool.query(`alter table ${tbl} drop constraint if exists ${constraintName} cascade`);
+    if (!pkCheck[0]?.exists) {
+      // Dynamically find the existing PK constraint name (may differ from
+      // the default "<table>_pkey" — e.g. checklist_default_settings uses
+      // "checklist_default_settings_role_cadence_pkey").
+      const { rows: existing } = await pool.query<{ constraint_name: string }>(
+        `select tc.constraint_name
+           from information_schema.table_constraints tc
+          where tc.table_schema = 'public'
+            and tc.table_name = $1
+            and tc.constraint_type = 'PRIMARY KEY'
+          limit 1`,
+        [tbl],
+      );
+      if (existing[0]) {
+        await pool.query(`alter table ${tbl} drop constraint if exists "${existing[0].constraint_name}" cascade`);
+      }
       await pool.query(`alter table ${tbl} add primary key (${cols})`);
     }
   }
@@ -1807,18 +1860,24 @@ async function doSeed() {
 
   // ── Backfill per-company defaults for ALL companies ─────────────────────
   // seedCompanyDefaults is idempotent (ON CONFLICT DO NOTHING), so it is safe
-  // to run on every boot for every company. This ensures that any company
-  // (including co-demo) is always up-to-date with the latest default set.
+  // to run on every boot for every company. Failures are collected and rethrown
+  // so that seeded=true is never set on a partially-seeded database; the next
+  // boot will retry the full migration.
   {
     const companies = await _origPoolQuery<{ id: string }>(
       "select id from companies where is_active = true",
     );
+    const seedFailures: string[] = [];
     for (const co of companies.rows) {
       try {
         await seedCompanyDefaults(co.id);
       } catch (err) {
-        logger.error({ err, companyId: co.id }, "seedCompanyDefaults backfill failed — tenant may have incomplete defaults");
+        logger.error({ err, companyId: co.id }, "seedCompanyDefaults backfill failed");
+        seedFailures.push(co.id);
       }
+    }
+    if (seedFailures.length > 0) {
+      throw new Error(`seedCompanyDefaults failed for ${seedFailures.length} tenant(s): ${seedFailures.join(", ")}`);
     }
   }
 
@@ -2388,11 +2447,19 @@ router.post("/companies", async (req, res) => {
     client.release();
   }
 
-  // Seed default per-company data. Fatal — a half-seeded tenant is unusable.
-  await seedCompanyDefaults(companyId);
+  // Seed default per-company data. If seeding fails, clean up the just-committed
+  // rows so no orphaned (un-enterable) tenant is left in the database.
+  try {
+    await seedCompanyDefaults(companyId);
+  } catch (err) {
+    logger.error({ err, companyId }, "seedCompanyDefaults failed after company creation — rolling back tenant rows");
+    await withAdminContext(async () => {
+      await pool.query("delete from portal_users where company_id = $1", [companyId]);
+      await pool.query("delete from companies where id = $1", [companyId]);
+    });
+    throw err;
+  }
 
-  // Do NOT log the code — it's a private credential. The owner sees it
-  // exactly once on the success page; we keep it out of server logs.
   logger.info({ companyId, ownerEmail: email }, "Created new tenant company");
   res.status(201).json({ id: companyId, name, code });
 });
@@ -2501,8 +2568,18 @@ router.post("/companies/claim", async (req, res) => {
     client.release();
   }
 
-  // Seed default per-company data. Fatal — a half-seeded tenant is unusable.
-  await seedCompanyDefaults(companyId);
+  // Seed default per-company data. If seeding fails, revert the portal_users
+  // insert and owner_user_id stamp so the company stays in an unclaimed state.
+  try {
+    await seedCompanyDefaults(companyId);
+  } catch (err) {
+    logger.error({ err, companyId }, "seedCompanyDefaults failed after claim — reverting claim");
+    await withAdminContext(async () => {
+      await pool.query("delete from portal_users where id = $1", [userId]);
+      await pool.query("update companies set owner_user_id = null where id = $1", [companyId]);
+    });
+    throw err;
+  }
 
   logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
   res.status(201).json({ id: companyId, name: companyName, code });
