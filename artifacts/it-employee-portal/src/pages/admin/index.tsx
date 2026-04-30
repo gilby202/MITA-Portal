@@ -14,8 +14,9 @@ import { BadgesAdminCard } from "./badges";
 import { NotificationSweepStatusCard } from "./notification-sweep-status";
 import { PtoPolicyCard } from "./pto-policy";
 import AdminLeaderboards from "./leaderboards";
+import { ImpersonationLog } from "./impersonation-log";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy, Activity } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy, Activity, Eye } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -105,6 +106,10 @@ export default function Admin() {
             <TabsTrigger value="leaderboards">
               <Trophy className="h-4 w-4 mr-2" />
               Leaderboards
+            </TabsTrigger>
+            <TabsTrigger value="impersonation">
+              <Eye className="h-4 w-4 mr-2" />
+              Impersonation Log
             </TabsTrigger>
             <TabsTrigger value="system">
               <Settings className="h-4 w-4 mr-2" />
@@ -205,6 +210,16 @@ export default function Admin() {
                 description="Toggle the master switch, enable individual category cards, mark sensitive ones admin-only, and exclude specific users."
               />
               <AdminLeaderboards />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="impersonation" className="mt-4">
+            <div>
+              <SectionHeader
+                title="Impersonation Log"
+                description="A read-only audit trail of every session where a super admin has logged in as another employee. Sessions still in progress are shown as active."
+              />
+              <ImpersonationLog />
             </div>
           </TabsContent>
 
