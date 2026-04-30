@@ -533,9 +533,10 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
     // ── Default SLA levels ───────────────────────────────────────────────
     await pool.query(`
       insert into sla_levels (id, name, response_hours, resolution_hours, color) values
-      ($1||'-sla-standard', 'Standard',   8,  24, '#6B7280'),
-      ($1||'-sla-premium',  'Premium',    4,   8, '#3B82F6'),
-      ($1||'-sla-emergency','Emergency',  1,   4, '#EF4444')
+      ($1||'-sla-basic',    'Basic',    16,  72, '#6B7280'),
+      ($1||'-sla-standard', 'Standard',  8,  24, '#3B82F6'),
+      ($1||'-sla-priority', 'Priority',  4,   8, '#F59E0B'),
+      ($1||'-sla-critical', 'Critical',  1,   4, '#EF4444')
       on conflict (id) do nothing
     `, [companyId]);
 
@@ -604,30 +605,53 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
     `);
 
     // ── Checklist templates ─────────────────────────────────────────────
-    // IDs are deterministic: <companyId>-<baseId> so this is idempotent.
-    const cId = companyId;
+    // IDs are deterministic: <pfx><baseId> so this is idempotent.
+    // co-demo uses no prefix to remain compatible with rows seeded before
+    // seedCompanyDefaults was introduced; all other tenants use "<companyId>-".
+    const pfx = companyId === "co-demo" ? "" : `${companyId}-`;
     await pool.query(`
       insert into checklist_templates (id, role, label, sort_order) values
-      ($1||'-clt-tech-1','technician','Review assigned tickets and SLA risk',0),
-      ($1||'-clt-tech-2','technician','Verify backup alerts',1),
-      ($1||'-clt-tech-3','technician','Document ticket notes before handoff',2),
-      ($1||'-clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
-      ($1||'-clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
-      ($1||'-clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
-      ($1||'-clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
-      ($1||'-clt-manager-2','manager','Approve pending PTO requests',1),
-      ($1||'-clt-manager-3','manager','Check team utilization for the day',2),
-      ($1||'-clt-billing-1','billing','Check ready-to-bill tickets',0),
-      ($1||'-clt-billing-2','billing','Reconcile invoices flagged for review',1),
-      ($1||'-clt-super-1','super_admin','Review system audit log for unusual activity',0),
-      ($1||'-clt-super-2','super_admin','Confirm overnight backups completed',1),
-      ($1||'-clt-admin-1','admin','Review new user requests and role changes',0),
-      ($1||'-clt-admin-2','admin','Audit timesheet exceptions',1),
-      ($1||'-clt-sales-1','sales','Follow up on open quotes and proposals',0),
-      ($1||'-clt-sales-2','sales','Log sales calls and update opportunity notes',1),
-      ($1||'-clt-readonly-1','read_only','Review compliance dashboards',0)
+      ($1||'clt-tech-1','technician','Review assigned tickets and SLA risk',0),
+      ($1||'clt-tech-2','technician','Verify backup alerts',1),
+      ($1||'clt-tech-3','technician','Document ticket notes before handoff',2),
+      ($1||'clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
+      ($1||'clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
+      ($1||'clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
+      ($1||'clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
+      ($1||'clt-manager-2','manager','Approve pending PTO requests',1),
+      ($1||'clt-manager-3','manager','Check team utilization for the day',2),
+      ($1||'clt-billing-1','billing','Check ready-to-bill tickets',0),
+      ($1||'clt-billing-2','billing','Reconcile invoices flagged for review',1),
+      ($1||'clt-super-1','super_admin','Review system audit log for unusual activity',0),
+      ($1||'clt-super-2','super_admin','Confirm overnight backups completed',1),
+      ($1||'clt-admin-1','admin','Review new user requests and role changes',0),
+      ($1||'clt-admin-2','admin','Audit timesheet exceptions',1),
+      ($1||'clt-sales-1','sales','Follow up on open quotes and proposals',0),
+      ($1||'clt-sales-2','sales','Log sales calls and update opportunity notes',1),
+      ($1||'clt-readonly-1','read_only','Review compliance dashboards',0)
       on conflict (id) do nothing
-    `, [cId]);
+    `, [pfx]);
+
+    // ── System settings — defaults ───────────────────────────────────────
+    await pool.query(`
+      insert into system_settings (key, value) values
+      ('profile_settings', $1::jsonb),
+      ('ticket_visibility', $2::jsonb),
+      ('leaderboards',      $3::jsonb),
+      ('app_settings',      $4::jsonb)
+      on conflict (company_id, key) do nothing
+    `, [
+      JSON.stringify({
+        enabled: true,
+        statVisibility: {
+          ticketsClosed: true, activeTickets: true, completedTickets: true,
+          totalTimeWorked: false, totalAssignedAssets: true, avgResolutionTime: false,
+        },
+      }),
+      JSON.stringify({ showClientName: true, showPriority: true, showSLA: true }),
+      JSON.stringify({ enabled: true, showPoints: true, showBadges: true }),
+      JSON.stringify({ logoDataUrl: null }),
+    ]);
   });
 }
 
@@ -1689,105 +1713,8 @@ async function doSeed() {
     }
   }
 
-  // ── Deferred co-demo seed inserts ───────────────────────────────────────
-  // These run AFTER the TENANT_TABLES loop (company_id column + trigger + RLS)
-  // AND after the composite PK migration loop above so that ON CONFLICT
-  // (company_id, <key>) clauses have a valid constraint to target.
-
-  // role_profile_permissions — 8 default roles for the demo tenant.
-  await withTenantContext("co-demo", async () => {
-    await pool.query(`
-      insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
-      ('super_admin', true, true, true, true),
-      ('admin', true, true, true, true),
-      ('manager', true, true, true, true),
-      ('technician', true, false, true, false),
-      ('dispatcher', true, false, true, false),
-      ('sales', true, false, true, false),
-      ('billing', true, false, true, false),
-      ('read_only', false, false, false, false)
-      on conflict (company_id, role) do nothing
-    `);
-  });
-
-  // badge_definitions — 12 built-in badges for the demo tenant.
-  await withTenantContext("co-demo", async () => {
-    await pool.query(`
-      insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
-      ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
-      ('ten-tickets-closed','10 Tickets Closed','Resolved or closed 10 tickets.','medal','tickets','tickets_closed_total',$2::jsonb,true,true,true),
-      ('hundred-tickets-closed','100 Tickets Closed','Resolved or closed 100 tickets.','crown','tickets','tickets_closed_total',$3::jsonb,true,true,true),
-      ('fast-responder','Fast Responder','Posted the first reply on 5 tickets within 15 minutes of creation.','zap','tickets','fast_response',$4::jsonb,true,true,true),
-      ('top-closer','Top Closer','Closed 20 tickets in a single 7-day window.','flame','tickets','tickets_closed_in_window',$5::jsonb,true,true,true),
-      ('perfect-week','Perfect Week','Clocked in on 5 different days within the past week.','star','time','perfect_week',$6::jsonb,true,true,true),
-      ('no-missed-clockouts','No Missed Clock-Outs','30 days without an auto clock-out.','shield-check','time','no_missed_clockouts_streak',$7::jsonb,true,true,true),
-      ('asset-manager','Asset Manager','Personally assigned 10 assets to teammates or clients.','boxes','assets','assets_assigned_total',$8::jsonb,true,true,true),
-      ('documentation-contributor','Documentation Contributor','Made 5 SOP edits.','file-text','sops','sop_edits_total',$9::jsonb,true,true,true),
-      ('maintenance-pro','Maintenance Pro','Completed 10 recurring maintenance tasks.','wrench','tasks','recurring_tasks_completed_total',$10::jsonb,true,true,true),
-      ('security-watchdog','Security Watchdog','Added 5 entries to a client vault.','key-round','security','vault_items_added_total',$11::jsonb,true,true,true),
-      ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true)
-      on conflict (company_id, key) do nothing
-    `, [
-      JSON.stringify({ count: 1 }),
-      JSON.stringify({ count: 10 }),
-      JSON.stringify({ count: 100 }),
-      JSON.stringify({ thresholdMinutes: 15, count: 5 }),
-      JSON.stringify({ count: 20, windowDays: 7 }),
-      JSON.stringify({ daysWorked: 5 }),
-      JSON.stringify({ days: 30 }),
-      JSON.stringify({ count: 10 }),
-      JSON.stringify({ count: 5 }),
-      JSON.stringify({ count: 10 }),
-      JSON.stringify({ count: 5 }),
-      JSON.stringify({ count: 20 }),
-    ]);
-  });
-
-  // system_settings — profile_settings defaults for the demo tenant.
-  await withTenantContext("co-demo", async () => {
-    await pool.query(`
-      insert into system_settings (key, value) values
-      ('profile_settings', $1::jsonb)
-      on conflict (company_id, key) do nothing
-    `, [JSON.stringify({
-      enabled: true,
-      statVisibility: {
-        ticketsClosed: true,
-        activeTickets: true,
-        completedTickets: true,
-        totalTimeWorked: false,
-        totalAssignedAssets: true,
-        avgResolutionTime: false,
-      },
-    })]);
-  });
-
-  // checklist_templates — default daily-checklist items for the demo tenant.
-  await withTenantContext("co-demo", async () => {
-    await pool.query(`
-      insert into checklist_templates (id, role, label, sort_order) values
-      ('clt-tech-1','technician','Review assigned tickets and SLA risk',0),
-      ('clt-tech-2','technician','Verify backup alerts',1),
-      ('clt-tech-3','technician','Document ticket notes before handoff',2),
-      ('clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
-      ('clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
-      ('clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
-      ('clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
-      ('clt-manager-2','manager','Approve pending PTO requests',1),
-      ('clt-manager-3','manager','Check team utilization for the day',2),
-      ('clt-billing-1','billing','Check ready-to-bill tickets',0),
-      ('clt-billing-2','billing','Reconcile invoices flagged for review',1),
-      ('clt-super-1','super_admin','Review system audit log for unusual activity',0),
-      ('clt-super-2','super_admin','Confirm overnight backups completed',1),
-      ('clt-admin-1','admin','Review new user requests and role changes',0),
-      ('clt-admin-2','admin','Audit timesheet exceptions',1),
-      ('clt-sales-1','sales','Follow up on open quotes and proposals',0),
-      ('clt-sales-2','sales','Log sales calls and update opportunity notes',1),
-      ('clt-readonly-1','read_only','Review compliance dashboards',0)
-      on conflict (id) do nothing
-    `);
-  });
-  // ── end deferred co-demo seed inserts ──────────────────────────────────
+  // Deferred co-demo seed blocks removed — seedCompanyDefaults("co-demo") in
+  // the backfill loop below is fully idempotent and covers all defaults.
 
   // Seed Kyle's super admin into the My IT Assistance tenant.
   // Uses withAdminContext because seed() runs without a tenant GUC; admin_mode
@@ -1878,22 +1805,19 @@ async function doSeed() {
     end $$;
   `);
 
-  // ── Backfill per-company defaults for pre-existing companies ────────────
-  // Companies created before seedCompanyDefaults was introduced (co-demo and
-  // any real tenants) may be missing badge_definitions, system_settings, etc.
-  // seedCompanyDefaults is idempotent (ON CONFLICT DO NOTHING), so re-running
-  // is always safe. We skip co-demo here because it was seeded with the
-  // explicit withTenantContext('co-demo') blocks above (which preserve any
-  // admin-edited data via ON CONFLICT DO NOTHING).
+  // ── Backfill per-company defaults for ALL companies ─────────────────────
+  // seedCompanyDefaults is idempotent (ON CONFLICT DO NOTHING), so it is safe
+  // to run on every boot for every company. This ensures that any company
+  // (including co-demo) is always up-to-date with the latest default set.
   {
     const companies = await _origPoolQuery<{ id: string }>(
-      "select id from companies where id != 'co-demo' and is_active = true",
+      "select id from companies where is_active = true",
     );
     for (const co of companies.rows) {
       try {
         await seedCompanyDefaults(co.id);
       } catch (err) {
-        logger.warn({ err, companyId: co.id }, "seedCompanyDefaults backfill failed (non-fatal)");
+        logger.error({ err, companyId: co.id }, "seedCompanyDefaults backfill failed — tenant may have incomplete defaults");
       }
     }
   }
@@ -2587,9 +2511,11 @@ router.post("/companies/claim", async (req, res) => {
 router.use(currentUser);
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Global Super Admin routes — authenticated via currentUser but deliberately
-// NOT wrapped in tenantClient, so pool.query runs against the real pool with
-// no GUC set → RLS allows all rows → full cross-tenant visibility.
+// Global Super Admin routes — authenticated via currentUser but before
+// tenantClient. All queries that touch tenant tables (portal_users, etc.)
+// must be wrapped in withAdminContext so RLS's admin_mode bypass applies.
+// Routes that only query non-RLS tables (companies, global_actions_log) can
+// call pool.query directly.
 // ─────────────────────────────────────────────────────────────────────────────
 
 function requireGSA(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -2616,17 +2542,21 @@ async function logGlobalAction(
 
 // List all companies (cross-tenant).
 router.get("/global/companies", requireGSA, async (req: AuthedRequest, res) => {
-  const rows = await pool.query<{
-    id: string; name: string; code: string; is_active: boolean;
-    owner_name: string | null; user_count: string; created_at: string;
-  }>(`
-    select c.id, c.name, c.code, c.is_active, c.created_at,
-           u.name as owner_name,
-           (select count(*)::text from portal_users pu where pu.company_id = c.id) as user_count
-      from companies c
-      left join portal_users u on u.id = c.owner_user_id
-     order by c.created_at asc
-  `);
+  // portal_users is RLS-protected — use withAdminContext so owner_name and
+  // user_count subquery can see rows from all tenants.
+  const rows = await withAdminContext(async () =>
+    pool.query<{
+      id: string; name: string; code: string; is_active: boolean;
+      owner_name: string | null; user_count: string; created_at: string;
+    }>(`
+      select c.id, c.name, c.code, c.is_active, c.created_at,
+             u.name as owner_name,
+             (select count(*)::text from portal_users pu where pu.company_id = c.id) as user_count
+        from companies c
+        left join portal_users u on u.id = c.owner_user_id
+       order by c.created_at asc
+    `),
+  );
   res.json({ companies: rows.rows.map((r) => ({ ...r, userCount: Number(r.user_count) })) });
 });
 
@@ -2661,17 +2591,21 @@ router.patch("/global/companies/:id/status", requireGSA, async (req: AuthedReque
 
 // Global audit log.
 router.get("/global/audit", requireGSA, async (_req, res) => {
-  const rows = await pool.query<{
-    id: string; actor_id: string; actor_name: string | null; action: string;
-    target_type: string; target_id: string | null; summary: string;
-    metadata: Record<string, unknown>; created_at: string;
-  }>(`
-    select g.*, u.name as actor_name
-      from global_actions_log g
-      left join portal_users u on u.id = g.actor_id
-     order by g.created_at desc
-     limit 200
-  `);
+  // portal_users join requires withAdminContext so actor_name is visible
+  // across all tenants regardless of which tenant the actor belongs to.
+  const rows = await withAdminContext(async () =>
+    pool.query<{
+      id: string; actor_id: string; actor_name: string | null; action: string;
+      target_type: string; target_id: string | null; summary: string;
+      metadata: Record<string, unknown>; created_at: string;
+    }>(`
+      select g.*, u.name as actor_name
+        from global_actions_log g
+        left join portal_users u on u.id = g.actor_id
+       order by g.created_at desc
+       limit 200
+    `),
+  );
   res.json({ entries: rows.rows.map((r) => ({
     id: r.id, actorId: r.actor_id, actorName: r.actor_name ?? r.actor_id,
     action: r.action, targetType: r.target_type, targetId: r.target_id ?? null,
@@ -3004,14 +2938,23 @@ async function getTimeClockSettings() {
   return { ...DEFAULT_TIME_CLOCK_SETTINGS, ...stored };
 }
 
-let _settingsCache: { value: Awaited<ReturnType<typeof getTimeClockSettings>>; at: number } | null = null;
+// Cache keyed by company_id — prevents cross-tenant config bleed where a
+// cached setting read under one tenant is served to a different tenant.
+const _settingsCache = new Map<string, { value: Awaited<ReturnType<typeof getTimeClockSettings>>; at: number }>();
 async function getCachedSettings() {
-  if (!_settingsCache || Date.now() - _settingsCache.at > 60_000) {
-    _settingsCache = { value: await getTimeClockSettings(), at: Date.now() };
+  const companyId = tenantCtx.getStore()?.companyId ?? "__none__";
+  const entry = _settingsCache.get(companyId);
+  if (!entry || Date.now() - entry.at > 60_000) {
+    const value = await getTimeClockSettings();
+    _settingsCache.set(companyId, { value, at: Date.now() });
+    return value;
   }
-  return _settingsCache.value;
+  return entry.value;
 }
-function invalidateSettingsCache() { _settingsCache = null; }
+function invalidateSettingsCache() {
+  const companyId = tenantCtx.getStore()?.companyId ?? "__none__";
+  _settingsCache.delete(companyId);
+}
 
 router.get("/time-clock/settings", async (_req, res) => {
   res.json(api.GetTimeClockSettingsResponse.parse(await getTimeClockSettings()));
