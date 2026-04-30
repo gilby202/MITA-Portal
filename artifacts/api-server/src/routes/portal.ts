@@ -336,7 +336,7 @@ type PoolClient = {
   query: typeof pool.query;
   release(err?: unknown): void;
 };
-type TenantStore = { client: PoolClient; companyId: string };
+type TenantStore = { client: PoolClient; companyId: string; adminMode?: boolean };
 const tenantCtx = new AsyncLocalStorage<TenantStore>();
 
 // Tenant-aware monkey patch for pg's Pool.query / Pool.connect.
@@ -424,7 +424,9 @@ const tenantAwareConnect = function tenantAwareConnect(...args: unknown[]): unkn
     );
   }
   const result = (_origPoolConnect as unknown as () => Promise<PoolClient>)();
-  if (!store) return result;
+  // Skip tenant-wrapping in admin-mode context — the client will not set
+  // a company GUC and must not acquire a nested tenant transaction.
+  if (!store || store.adminMode) return result;
   return result.then((client) => {
     wrapClientForTenant(client, store);
     return client;
@@ -475,6 +477,136 @@ export async function withTenantContext<T>(companyId: string, fn: () => Promise<
     }
     try { client.release(); } catch { /* ignore */ }
   }
+}
+
+/**
+ * Run a callback that needs to read/update rows across all tenants (or update
+ * the calling user's own row when tenant context is unknown). Sets
+ * `app.admin_mode = 'true'` so RLS allows all rows; the callback must never
+ * INSERT into tenant tables (use `withTenantContext` for inserts that need a
+ * company_id). All `pool.query()` calls inside fn() are routed through the
+ * admin client via AsyncLocalStorage — no pool.connect() should be called
+ * inside fn() as it would not be tenant-wrapped.
+ */
+export async function withAdminContext<T>(fn: () => Promise<T>): Promise<T> {
+  const client = await _origPoolConnect();
+  let committed = false;
+  try {
+    await client.query("begin");
+    await client.query("select set_config('app.admin_mode', 'true', true)");
+    const result = await tenantCtx.run({ client, companyId: "", adminMode: true }, fn);
+    await client.query("commit");
+    committed = true;
+    return result;
+  } finally {
+    if (!committed) {
+      try { await client.query("rollback"); } catch { /* ignore */ }
+    }
+    try { client.release(); } catch { /* ignore */ }
+  }
+}
+
+/**
+ * Seed default per-company data for a newly created company (or backfill
+ * for companies that existed before per-company defaults were introduced).
+ * All INSERTs use ON CONFLICT DO NOTHING, making this safe to re-run.
+ *
+ * Covers: badge_definitions (12 built-ins), system_settings (profile_settings,
+ * ticket_visibility, leaderboard defaults), role_profile_permissions (8 roles),
+ * checklist_templates (per-company deterministic IDs).
+ */
+export async function seedCompanyDefaults(companyId: string): Promise<void> {
+  await withTenantContext(companyId, async () => {
+    // ── Badge definitions (12 built-ins) ────────────────────────────────
+    await pool.query(`
+      insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
+      ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
+      ('ten-tickets-closed','10 Tickets Closed','Resolved or closed 10 tickets.','medal','tickets','tickets_closed_total',$2::jsonb,true,true,true),
+      ('hundred-tickets-closed','100 Tickets Closed','Resolved or closed 100 tickets.','crown','tickets','tickets_closed_total',$3::jsonb,true,true,true),
+      ('fast-responder','Fast Responder','Posted the first reply on 5 tickets within 15 minutes of creation.','zap','tickets','fast_response',$4::jsonb,true,true,true),
+      ('top-closer','Top Closer','Closed 20 tickets in a single 7-day window.','flame','tickets','tickets_closed_in_window',$5::jsonb,true,true,true),
+      ('perfect-week','Perfect Week','Clocked in on 5 different days within the past week.','star','time','perfect_week',$6::jsonb,true,true,true),
+      ('no-missed-clockouts','No Missed Clock-Outs','30 days without an auto clock-out.','shield-check','time','no_missed_clockouts_streak',$7::jsonb,true,true,true),
+      ('asset-manager','Asset Manager','Personally assigned 10 assets to teammates or clients.','boxes','assets','assets_assigned_total',$8::jsonb,true,true,true),
+      ('documentation-contributor','Documentation Contributor','Made 5 SOP edits.','file-text','sops','sop_edits_total',$9::jsonb,true,true,true),
+      ('maintenance-pro','Maintenance Pro','Completed 10 recurring maintenance tasks.','wrench','tasks','recurring_tasks_completed_total',$10::jsonb,true,true,true),
+      ('security-watchdog','Security Watchdog','Added 5 entries to a client vault.','key-round','security','vault_items_added_total',$11::jsonb,true,true,true),
+      ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true)
+      on conflict (company_id, key) do nothing
+    `, [
+      JSON.stringify({ count: 1 }),
+      JSON.stringify({ count: 10 }),
+      JSON.stringify({ count: 100 }),
+      JSON.stringify({ thresholdMinutes: 15, count: 5 }),
+      JSON.stringify({ count: 20, windowDays: 7 }),
+      JSON.stringify({ daysWorked: 5 }),
+      JSON.stringify({ days: 30 }),
+      JSON.stringify({ count: 10 }),
+      JSON.stringify({ count: 5 }),
+      JSON.stringify({ count: 10 }),
+      JSON.stringify({ count: 5 }),
+      JSON.stringify({ count: 20 }),
+    ]);
+
+    // ── System settings defaults ─────────────────────────────────────────
+    await pool.query(`
+      insert into system_settings (key, value) values
+      ('profile_settings', $1::jsonb),
+      ('ticket_visibility', $2::jsonb),
+      ('leaderboards', $3::jsonb)
+      on conflict (company_id, key) do nothing
+    `, [
+      JSON.stringify({
+        enabled: true,
+        statVisibility: {
+          ticketsClosed: true, activeTickets: true, completedTickets: true,
+          totalTimeWorked: false, totalAssignedAssets: true, avgResolutionTime: false,
+        },
+      }),
+      JSON.stringify({ defaultVisibility: "all", adminCanOverride: true, managerCanSeeAll: false }),
+      JSON.stringify({}),
+    ]);
+
+    // ── Role profile permissions (8 default roles) ───────────────────────
+    await pool.query(`
+      insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
+      ('super_admin', true, true, true, true),
+      ('admin', true, true, true, true),
+      ('manager', true, true, true, true),
+      ('technician', true, false, true, false),
+      ('dispatcher', true, false, true, false),
+      ('sales', true, false, true, false),
+      ('billing', true, false, true, false),
+      ('read_only', false, false, false, false)
+      on conflict (company_id, role) do nothing
+    `);
+
+    // ── Checklist templates ─────────────────────────────────────────────
+    // IDs are deterministic: <companyId>-<baseId> so this is idempotent.
+    const cId = companyId;
+    await pool.query(`
+      insert into checklist_templates (id, role, label, sort_order) values
+      ($1||'-clt-tech-1','technician','Review assigned tickets and SLA risk',0),
+      ($1||'-clt-tech-2','technician','Verify backup alerts',1),
+      ($1||'-clt-tech-3','technician','Document ticket notes before handoff',2),
+      ($1||'-clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
+      ($1||'-clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
+      ($1||'-clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
+      ($1||'-clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
+      ($1||'-clt-manager-2','manager','Approve pending PTO requests',1),
+      ($1||'-clt-manager-3','manager','Check team utilization for the day',2),
+      ($1||'-clt-billing-1','billing','Check ready-to-bill tickets',0),
+      ($1||'-clt-billing-2','billing','Reconcile invoices flagged for review',1),
+      ($1||'-clt-super-1','super_admin','Review system audit log for unusual activity',0),
+      ($1||'-clt-super-2','super_admin','Confirm overnight backups completed',1),
+      ($1||'-clt-admin-1','admin','Review new user requests and role changes',0),
+      ($1||'-clt-admin-2','admin','Audit timesheet exceptions',1),
+      ($1||'-clt-sales-1','sales','Follow up on open quotes and proposals',0),
+      ($1||'-clt-sales-2','sales','Log sales calls and update opportunity notes',1),
+      ($1||'-clt-readonly-1','read_only','Review compliance dashboards',0)
+      on conflict (id) do nothing
+    `, [cId]);
+  });
 }
 
 async function tenantClient(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -1156,19 +1288,6 @@ async function doSeed() {
       updated_at timestamptz not null default now()
     )
   `);
-  await pool.query(`
-    insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
-    ('super_admin', true, true, true, true),
-    ('admin', true, true, true, true),
-    ('manager', true, true, true, true),
-    ('technician', true, false, true, false),
-    ('dispatcher', true, false, true, false),
-    ('sales', true, false, true, false),
-    ('billing', true, false, true, false),
-    ('read_only', false, false, false, false)
-    on conflict (role) do nothing
-  `);
-
   // Per-user admin overrides: admin can force public_enabled true/false on
   // a specific user (overriding the global master switch + the user's own
   // preference) and override individual field visibility.
@@ -1289,88 +1408,19 @@ async function doSeed() {
   await pool.query("create index if not exists badge_audit_badge_idx on badge_audit_log (badge_key, created_at desc)");
   await pool.query("create index if not exists badge_audit_user_idx on badge_audit_log (user_id, created_at desc)");
   await pool.query("create index if not exists badge_audit_actor_idx on badge_audit_log (actor_id, created_at desc)");
-  await pool.query(`
-    insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
-    ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
-    ('ten-tickets-closed','10 Tickets Closed','Resolved or closed 10 tickets.','medal','tickets','tickets_closed_total',$2::jsonb,true,true,true),
-    ('hundred-tickets-closed','100 Tickets Closed','Resolved or closed 100 tickets.','crown','tickets','tickets_closed_total',$3::jsonb,true,true,true),
-    ('fast-responder','Fast Responder','Posted the first reply on 5 tickets within 15 minutes of creation.','zap','tickets','fast_response',$4::jsonb,true,true,true),
-    ('top-closer','Top Closer','Closed 20 tickets in a single 7-day window.','flame','tickets','tickets_closed_in_window',$5::jsonb,true,true,true),
-    ('perfect-week','Perfect Week','Clocked in on 5 different days within the past week.','star','time','perfect_week',$6::jsonb,true,true,true),
-    ('no-missed-clockouts','No Missed Clock-Outs','30 days without an auto clock-out.','shield-check','time','no_missed_clockouts_streak',$7::jsonb,true,true,true),
-    ('asset-manager','Asset Manager','Personally assigned 10 assets to teammates or clients.','boxes','assets','assets_assigned_total',$8::jsonb,true,true,true),
-    ('documentation-contributor','Documentation Contributor','Made 5 SOP edits.','file-text','sops','sop_edits_total',$9::jsonb,true,true,true),
-    ('maintenance-pro','Maintenance Pro','Completed 10 recurring maintenance tasks.','wrench','tasks','recurring_tasks_completed_total',$10::jsonb,true,true,true),
-    ('security-watchdog','Security Watchdog','Added 5 entries to a client vault.','key-round','security','vault_items_added_total',$11::jsonb,true,true,true),
-    ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true)
-    on conflict (key) do nothing
-  `, [
-    JSON.stringify({ count: 1 }),
-    JSON.stringify({ count: 10 }),
-    JSON.stringify({ count: 100 }),
-    JSON.stringify({ thresholdMinutes: 15, count: 5 }),
-    JSON.stringify({ count: 20, windowDays: 7 }),
-    JSON.stringify({ daysWorked: 5 }),
-    JSON.stringify({ days: 30 }),
-    JSON.stringify({ count: 10 }),
-    JSON.stringify({ count: 5 }),
-    JSON.stringify({ count: 10 }),
-    JSON.stringify({ count: 5 }),
-    JSON.stringify({ count: 20 }),
-  ]);
-  // ---- end badges ----
-
-  // Seed default global profile settings (master switch + per-stat
-  // visibility) the first time. Subsequent boots leave admin edits alone.
-  await pool.query(`
-    insert into system_settings (key, value) values
-    ('profile_settings', $1::jsonb)
-    on conflict (key) do nothing
-  `, [JSON.stringify({
-    enabled: true,
-    statVisibility: {
-      ticketsClosed: true,
-      activeTickets: true,
-      completedTickets: true,
-      totalTimeWorked: false,
-      totalAssignedAssets: true,
-      avgResolutionTime: false,
-    },
-  })]);
-  // ---- end public profile system ----
-
-  // Seed default checklist templates idempotently so this works even when portal_users already exists.
-  await pool.query(`
-    insert into checklist_templates (id, role, label, sort_order) values
-    ('clt-tech-1','technician','Review assigned tickets and SLA risk',0),
-    ('clt-tech-2','technician','Verify backup alerts',1),
-    ('clt-tech-3','technician','Document ticket notes before handoff',2),
-    ('clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
-    ('clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
-    ('clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
-    ('clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
-    ('clt-manager-2','manager','Approve pending PTO requests',1),
-    ('clt-manager-3','manager','Check team utilization for the day',2),
-    ('clt-billing-1','billing','Check ready-to-bill tickets',0),
-    ('clt-billing-2','billing','Reconcile invoices flagged for review',1),
-    ('clt-super-1','super_admin','Review system audit log for unusual activity',0),
-    ('clt-super-2','super_admin','Confirm overnight backups completed',1),
-    ('clt-admin-1','admin','Review new user requests and role changes',0),
-    ('clt-admin-2','admin','Audit timesheet exceptions',1),
-    ('clt-sales-1','sales','Follow up on open quotes and proposals',0),
-    ('clt-sales-2','sales','Log sales calls and update opportunity notes',1),
-    ('clt-readonly-1','read_only','Review compliance dashboards',0)
-    on conflict (id) do nothing
-  `);
   // Backfill schedule defaults for legacy recurring rules created before the
   // day_of_week / day_of_month / time_of_day / priority columns existed. These
   // updates only touch rows where the column is still NULL, so they are safe
   // to run on every boot.
-  await pool.query("update recurring_rules set time_of_day = '09:00' where time_of_day is null");
-  await pool.query("update recurring_rules set day_of_week = 1 where cadence = 'weekly' and day_of_week is null");
-  await pool.query("update recurring_rules set day_of_month = 1 where cadence = 'monthly' and day_of_month is null");
-  await pool.query("update recurring_rules set day_of_month = 15 where cadence = 'quarterly' and day_of_month is null");
-  await pool.query("update recurring_rules set priority = 'Medium' where priority is null");
+  // Backfill recurring_rules defaults — withAdminContext so these updates work
+  // on subsequent boots when RLS is already enabled on recurring_rules.
+  await withAdminContext(async () => {
+    await pool.query("update recurring_rules set time_of_day = '09:00' where time_of_day is null");
+    await pool.query("update recurring_rules set day_of_week = 1 where cadence = 'weekly' and day_of_week is null");
+    await pool.query("update recurring_rules set day_of_month = 1 where cadence = 'monthly' and day_of_month is null");
+    await pool.query("update recurring_rules set day_of_month = 15 where cadence = 'quarterly' and day_of_month is null");
+    await pool.query("update recurring_rules set priority = 'Medium' where priority is null");
+  });
   // Backfill sort_order on legacy checklist_items rows. The column was added
   // later with `default 0`, so historical rows all share sort_order = 0 and
   // therefore render in id-only order (since the read path sorts
@@ -1388,49 +1438,41 @@ async function doSeed() {
   // once template-mapped values land, the "all items still have
   // sort_order = 0" precondition no longer holds for any non-degenerate
   // checklist, so subsequent boots match nothing and update no rows.
-  {
-    const backfillClient = await pool.connect();
-    try {
-      await backfillClient.query("begin");
-      await backfillClient.query(`
-        with legacy_checklists as (
-          select checklist_id
-          from checklist_items
-          group by checklist_id
-          having count(*) > 1
-             and count(*) filter (where sort_order = 0) = count(*)
-        ),
-        mapped as (
-          select
-            ci.id,
-            coalesce(
-              (
-                select t.sort_order
-                from checklist_templates t
-                where t.role = dc.role::text and t.label = ci.label
-                order by t.sort_order, t.id
-                limit 1
-              ),
-              1000 + (row_number() over (partition by ci.checklist_id order by ci.id) - 1)
-            ) as new_order
-          from checklist_items ci
-          join daily_checklists dc on dc.id = ci.checklist_id
-          where ci.checklist_id in (select checklist_id from legacy_checklists)
-        )
-        update checklist_items ci
-        set sort_order = mapped.new_order
-        from mapped
-        where ci.id = mapped.id
-          and ci.sort_order is distinct from mapped.new_order
-      `);
-      await backfillClient.query("commit");
-    } catch (err) {
-      await backfillClient.query("rollback");
-      throw err;
-    } finally {
-      backfillClient.release();
-    }
-  }
+  // Use withAdminContext so the UPDATE can see checklist_items / daily_checklists
+  // / checklist_templates across all tenants without a tenant GUC.
+  await withAdminContext(async () => {
+    await pool.query(`
+      with legacy_checklists as (
+        select checklist_id
+        from checklist_items
+        group by checklist_id
+        having count(*) > 1
+           and count(*) filter (where sort_order = 0) = count(*)
+      ),
+      mapped as (
+        select
+          ci.id,
+          coalesce(
+            (
+              select t.sort_order
+              from checklist_templates t
+              where t.role = dc.role::text and t.label = ci.label
+              order by t.sort_order, t.id
+              limit 1
+            ),
+            1000 + (row_number() over (partition by ci.checklist_id order by ci.id) - 1)
+          ) as new_order
+        from checklist_items ci
+        join daily_checklists dc on dc.id = ci.checklist_id
+        where ci.checklist_id in (select checklist_id from legacy_checklists)
+      )
+      update checklist_items ci
+      set sort_order = mapped.new_order
+      from mapped
+      where ci.id = mapped.id
+        and ci.sort_order is distinct from mapped.new_order
+    `);
+  });
   // Active impersonation sessions. One row per super admin (PK = super_admin_id).
   // Expires_at enforces the 1-hour idle limit checked at auth time.
   await pool.query(`
@@ -1528,18 +1570,19 @@ async function doSeed() {
   ];
 
   // Define the trigger function that auto-fills company_id.
-  // Override-when-GUC-set; fallback to 'co-demo' when GUC empty AND value
-  // unset (covers seed/sweep contexts which legitimately operate without
-  // a tenant context — they explicitly set company_id when needed).
+  // GUC takes precedence; explicit company_id in the INSERT is kept when GUC
+  // is absent. Neither path available → RAISE to prevent silent co-demo bleed.
   await pool.query(`
     create or replace function _set_company_id() returns trigger as $$
     declare gid text := current_setting('app.current_company_id', true);
     begin
       if gid is not null and gid != '' then
         new.company_id := gid;
-      end if;
-      if new.company_id is null then
-        new.company_id := 'co-demo';
+      elsif new.company_id is null then
+        raise exception
+          'Cannot determine company_id for INSERT into %. '
+          'Set app.current_company_id GUC (via withTenantContext) or provide company_id explicitly.',
+          TG_TABLE_NAME;
       end if;
       return new;
     end;
@@ -1563,33 +1606,168 @@ async function doSeed() {
     await pool.query(`alter table ${t} enable row level security`);
     await pool.query(`alter table ${t} force row level security`);
     await pool.query(`drop policy if exists tenant_isolation on ${t}`);
-    // NOTE on NULL handling: `current_setting('x', true)` returns NULL
-    // when the GUC has never been set on this connection. We must
-    // coalesce to '' so the "no tenant context" branch is reached for
-    // unscoped paths (signup, lookup, seed, sweep bootstrapping).
-    // Without coalesce, both branches would evaluate to NULL and RLS
-    // would silently block every row.
+    // Two ways to pass RLS:
+    //   1. app.admin_mode = 'true'  — explicitly granted cross-tenant access
+    //      (withAdminContext, used only for reads/updates of the caller's own
+    //      rows when no tenant GUC is available yet).
+    //   2. company_id = GUC         — normal tenant-scoped request.
+    // There is NO empty-GUC bypass. Unscoped queries that lack both a GUC and
+    // admin_mode will be denied, surfacing bugs immediately instead of silently
+    // reading all tenants' data.
     await pool.query(`
       create policy tenant_isolation on ${t}
       using (
-        coalesce(current_setting('app.current_company_id', true), '') = ''
+        current_setting('app.admin_mode', true) = 'true'
         or company_id = current_setting('app.current_company_id', true)
       )
       with check (
-        coalesce(current_setting('app.current_company_id', true), '') = ''
+        current_setting('app.admin_mode', true) = 'true'
         or company_id = current_setting('app.current_company_id', true)
       )
     `);
   }
 
+  // ── Composite PK migrations for per-company settings tables ────────────
+  // These tables were created with single-column PKs before multi-tenancy.
+  // We must drop the old constraint and add a composite one so each company
+  // can hold its own copy of defaults. These are idempotent: they check if the
+  // composite constraint already exists before trying to add it.
+  for (const [tbl, cols] of [
+    ["badge_definitions", "company_id, key"],
+    ["system_settings", "company_id, key"],
+    ["role_profile_permissions", "company_id, role"],
+    ["app_settings", "company_id, key"],
+  ] as const) {
+    const constraintName = `${tbl}_pkey`;
+    const { rows } = await pool.query<{ exists: boolean }>(
+      `select exists(
+         select 1 from information_schema.key_column_usage kcu
+         join information_schema.table_constraints tc using (constraint_name, table_schema)
+         where tc.table_schema = 'public'
+           and kcu.table_name = $1
+           and tc.constraint_type = 'PRIMARY KEY'
+           and kcu.column_name = 'company_id'
+       )`,
+      [tbl],
+    );
+    if (!rows[0]?.exists) {
+      await pool.query(`alter table ${tbl} drop constraint if exists ${constraintName} cascade`);
+      await pool.query(`alter table ${tbl} add primary key (${cols})`);
+    }
+  }
+
+  // ── Deferred co-demo seed inserts ───────────────────────────────────────
+  // These run AFTER the TENANT_TABLES loop (company_id column + trigger + RLS)
+  // AND after the composite PK migration loop above so that ON CONFLICT
+  // (company_id, <key>) clauses have a valid constraint to target.
+
+  // role_profile_permissions — 8 default roles for the demo tenant.
+  await withTenantContext("co-demo", async () => {
+    await pool.query(`
+      insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report) values
+      ('super_admin', true, true, true, true),
+      ('admin', true, true, true, true),
+      ('manager', true, true, true, true),
+      ('technician', true, false, true, false),
+      ('dispatcher', true, false, true, false),
+      ('sales', true, false, true, false),
+      ('billing', true, false, true, false),
+      ('read_only', false, false, false, false)
+      on conflict (company_id, role) do nothing
+    `);
+  });
+
+  // badge_definitions — 12 built-in badges for the demo tenant.
+  await withTenantContext("co-demo", async () => {
+    await pool.query(`
+      insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
+      ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
+      ('ten-tickets-closed','10 Tickets Closed','Resolved or closed 10 tickets.','medal','tickets','tickets_closed_total',$2::jsonb,true,true,true),
+      ('hundred-tickets-closed','100 Tickets Closed','Resolved or closed 100 tickets.','crown','tickets','tickets_closed_total',$3::jsonb,true,true,true),
+      ('fast-responder','Fast Responder','Posted the first reply on 5 tickets within 15 minutes of creation.','zap','tickets','fast_response',$4::jsonb,true,true,true),
+      ('top-closer','Top Closer','Closed 20 tickets in a single 7-day window.','flame','tickets','tickets_closed_in_window',$5::jsonb,true,true,true),
+      ('perfect-week','Perfect Week','Clocked in on 5 different days within the past week.','star','time','perfect_week',$6::jsonb,true,true,true),
+      ('no-missed-clockouts','No Missed Clock-Outs','30 days without an auto clock-out.','shield-check','time','no_missed_clockouts_streak',$7::jsonb,true,true,true),
+      ('asset-manager','Asset Manager','Personally assigned 10 assets to teammates or clients.','boxes','assets','assets_assigned_total',$8::jsonb,true,true,true),
+      ('documentation-contributor','Documentation Contributor','Made 5 SOP edits.','file-text','sops','sop_edits_total',$9::jsonb,true,true,true),
+      ('maintenance-pro','Maintenance Pro','Completed 10 recurring maintenance tasks.','wrench','tasks','recurring_tasks_completed_total',$10::jsonb,true,true,true),
+      ('security-watchdog','Security Watchdog','Added 5 entries to a client vault.','key-round','security','vault_items_added_total',$11::jsonb,true,true,true),
+      ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true)
+      on conflict (company_id, key) do nothing
+    `, [
+      JSON.stringify({ count: 1 }),
+      JSON.stringify({ count: 10 }),
+      JSON.stringify({ count: 100 }),
+      JSON.stringify({ thresholdMinutes: 15, count: 5 }),
+      JSON.stringify({ count: 20, windowDays: 7 }),
+      JSON.stringify({ daysWorked: 5 }),
+      JSON.stringify({ days: 30 }),
+      JSON.stringify({ count: 10 }),
+      JSON.stringify({ count: 5 }),
+      JSON.stringify({ count: 10 }),
+      JSON.stringify({ count: 5 }),
+      JSON.stringify({ count: 20 }),
+    ]);
+  });
+
+  // system_settings — profile_settings defaults for the demo tenant.
+  await withTenantContext("co-demo", async () => {
+    await pool.query(`
+      insert into system_settings (key, value) values
+      ('profile_settings', $1::jsonb)
+      on conflict (company_id, key) do nothing
+    `, [JSON.stringify({
+      enabled: true,
+      statVisibility: {
+        ticketsClosed: true,
+        activeTickets: true,
+        completedTickets: true,
+        totalTimeWorked: false,
+        totalAssignedAssets: true,
+        avgResolutionTime: false,
+      },
+    })]);
+  });
+
+  // checklist_templates — default daily-checklist items for the demo tenant.
+  await withTenantContext("co-demo", async () => {
+    await pool.query(`
+      insert into checklist_templates (id, role, label, sort_order) values
+      ('clt-tech-1','technician','Review assigned tickets and SLA risk',0),
+      ('clt-tech-2','technician','Verify backup alerts',1),
+      ('clt-tech-3','technician','Document ticket notes before handoff',2),
+      ('clt-dispatch-1','dispatcher','Review unassigned ticket queue',0),
+      ('clt-dispatch-2','dispatcher','Confirm today scheduled work',1),
+      ('clt-dispatch-3','dispatcher','Triage overnight emergency tickets',2),
+      ('clt-manager-1','manager','Review overdue tickets and time clock exceptions',0),
+      ('clt-manager-2','manager','Approve pending PTO requests',1),
+      ('clt-manager-3','manager','Check team utilization for the day',2),
+      ('clt-billing-1','billing','Check ready-to-bill tickets',0),
+      ('clt-billing-2','billing','Reconcile invoices flagged for review',1),
+      ('clt-super-1','super_admin','Review system audit log for unusual activity',0),
+      ('clt-super-2','super_admin','Confirm overnight backups completed',1),
+      ('clt-admin-1','admin','Review new user requests and role changes',0),
+      ('clt-admin-2','admin','Audit timesheet exceptions',1),
+      ('clt-sales-1','sales','Follow up on open quotes and proposals',0),
+      ('clt-sales-2','sales','Log sales calls and update opportunity notes',1),
+      ('clt-readonly-1','read_only','Review compliance dashboards',0)
+      on conflict (id) do nothing
+    `);
+  });
+  // ── end deferred co-demo seed inserts ──────────────────────────────────
+
   // Seed Kyle's super admin into the My IT Assistance tenant.
-  await pool.query(`
-    insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
-    ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
-    on conflict (id) do update set
-      name  = excluded.name,
-      email = excluded.email
-  `);
+  // Uses withAdminContext because seed() runs without a tenant GUC; admin_mode
+  // lets us see Kyle's row for the ON CONFLICT DO UPDATE path.
+  await withAdminContext(async () => {
+    await pool.query(`
+      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
+      ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
+      on conflict (id) do update set
+        name  = excluded.name,
+        email = excluded.email
+    `);
+  });
 
   // Mark the My IT Assistance company's owner.
   await pool.query(`update companies set owner_user_id = 'u-super' where id = 'co-demo' and owner_user_id is null`);
@@ -1625,16 +1803,16 @@ async function doSeed() {
   await pool.query("update companies set code = 'MYTA3K' where id = 'co-demo' and code = 'MIA-DEMO'");
 
   // 5. Remove co-clean company and any unclaimed users attached to it.
-  await pool.query("delete from portal_users where company_id = 'co-clean' and clerk_id is null");
-  await pool.query("delete from companies where id = 'co-clean'");
-
   // 6. Remove demo fixture accounts (@demo.local and e2e-*@test.local).
-  //    Only delete rows that have never been claimed by a real Clerk user.
-  await pool.query("delete from portal_users where email like '%@demo.local' and clerk_id is null");
-  await pool.query("delete from portal_users where email like 'e2e-%@test.local' and clerk_id is null");
-
   // 7. Promote Kyle to Global Super Admin.
-  await pool.query("update portal_users set global_super_admin = true where id = 'u-super'");
+  // All DML on portal_users needs withAdminContext since the table has RLS.
+  await withAdminContext(async () => {
+    await pool.query("delete from portal_users where company_id = 'co-clean' and clerk_id is null");
+    await pool.query("delete from portal_users where email like '%@demo.local' and clerk_id is null");
+    await pool.query("delete from portal_users where email like 'e2e-%@test.local' and clerk_id is null");
+    await pool.query("update portal_users set global_super_admin = true where id = 'u-super'");
+  });
+  await pool.query("delete from companies where id = 'co-clean'");
 
   // 8. Backfill 6-char codes for any company still on the old format
   //    (8-char generated codes or old hyphenated codes).
@@ -1667,6 +1845,26 @@ async function doSeed() {
     end $$;
   `);
 
+  // ── Backfill per-company defaults for pre-existing companies ────────────
+  // Companies created before seedCompanyDefaults was introduced (co-demo and
+  // any real tenants) may be missing badge_definitions, system_settings, etc.
+  // seedCompanyDefaults is idempotent (ON CONFLICT DO NOTHING), so re-running
+  // is always safe. We skip co-demo here because it was seeded with the
+  // explicit withTenantContext('co-demo') blocks above (which preserve any
+  // admin-edited data via ON CONFLICT DO NOTHING).
+  {
+    const companies = await _origPoolQuery<{ id: string }>(
+      "select id from companies where id != 'co-demo' and is_active = true",
+    );
+    for (const co of companies.rows) {
+      try {
+        await seedCompanyDefaults(co.id);
+      } catch (err) {
+        logger.warn({ err, companyId: co.id }, "seedCompanyDefaults backfill failed (non-fatal)");
+      }
+    }
+  }
+
   seeded = true;
 }
 
@@ -1683,140 +1881,149 @@ function getClerkApiClient() {
 async function currentUser(req: AuthedRequest, res: Response, next: NextFunction) {
   await seed();
   const auth = getAuth(req);
-  let user: PortalUser | null = null;
-  let freshClerkAuth = false;
 
-  // Multi-tenant: optional X-Company-Code header. We resolve it to a
-  // company_id up front but DO NOT use it to narrow the clerk_id lookup —
-  // doing so would surface a generic 401 for the very common case of
-  // "valid Clerk account, wrong company code." Instead we look the user
-  // up globally first, then explicitly reject mismatches with 403 + a
-  // user-meaningful message below.
-  const rawCode = req.header("x-company-code");
-  let requestedCompanyId: string | null = null;
-  if (rawCode) {
-    const code = rawCode.trim().toUpperCase();
-    if (code) {
-      const r = await pool.query<{ id: string }>("select id from companies where code = $1", [code]);
-      if (!r.rows[0]) {
-        res.status(401).json({ message: "Unknown company code" });
-        return;
-      }
-      requestedCompanyId = r.rows[0].id;
-    }
-  }
+  // All DB queries in currentUser run before tenantClient middleware sets a
+  // company GUC. We use withAdminContext so the admin_mode RLS bypass lets us
+  // read across all companies (needed for global clerk_id lookup and Kyle GSA).
+  // next() is called OUTSIDE withAdminContext so tenantClient gets a clean
+  // AsyncLocalStorage slot with no admin-mode interference.
+  type AuthResult =
+    | { type: "bail"; status: number; message: string }
+    | { type: "impersonate"; user: PortalUser; realAdmin: PortalUser; gsaTargetCompanyId?: string }
+    | { type: "ok"; user: PortalUser; gsaTargetCompanyId?: string };
 
-  if (auth?.userId) {
-    // 1. Look up by clerk_id GLOBALLY (no company narrowing). Clerk userIds
-    //    are globally unique so a hit is unambiguous regardless of tenant.
-    //    The explicit company-match check below converts mismatches into a
-    //    403 with a clear message (instead of a generic 401).
-    const result = await pool.query(
-      "select * from portal_users where clerk_id = $1 and status = 'active'",
-      [auth.userId],
-    );
-    if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
-
-    // 2. Email auto-link (first sign-in). The user just signed up via Clerk;
-    //    we link their Clerk userId onto a pre-seeded portal_users row with
-    //    matching email. Narrow by company when a code was provided so we
-    //    don't accidentally bind to a different tenant's pre-seeded row
-    //    (the same email could exist in multiple tenants). When no code is
-    //    provided we require an unambiguous single match.
-    if (!user) {
-      try {
-        const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
-        const primaryEmail = clerkUser.emailAddresses.find(
-          (e) => e.id === clerkUser.primaryEmailAddressId,
-        )?.emailAddress;
-        if (primaryEmail) {
-          const linkSql = requestedCompanyId
-            ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
-            : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
-          const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
-          const emailResult = await pool.query(linkSql, linkParams);
-          if (emailResult.rows.length === 1) {
-            await pool.query("update portal_users set clerk_id = $1 where id = $2", [
-              auth.userId,
-              emailResult.rows[0].id,
-            ]);
-            user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
-            freshClerkAuth = true;
-          }
+  const authResult = await withAdminContext(async (): Promise<AuthResult> => {
+    // Multi-tenant: optional X-Company-Code header. Resolve to company_id
+    // but do NOT narrow the clerk_id lookup — wrong-code users get a 403
+    // with a clear message rather than a generic 401.
+    const rawCode = req.header("x-company-code");
+    let requestedCompanyId: string | null = null;
+    if (rawCode) {
+      const code = rawCode.trim().toUpperCase();
+      if (code) {
+        // companies table has no RLS — this query works without admin context too,
+        // but we're already inside withAdminContext here.
+        const r = await pool.query<{ id: string }>("select id from companies where code = $1", [code]);
+        if (!r.rows[0]) {
+          return { type: "bail", status: 401, message: "Unknown company code" };
         }
-      } catch (err) {
-        logger.warn({ err }, "Clerk email auto-link failed");
+        requestedCompanyId = r.rows[0].id;
       }
     }
-  }
 
-  if (!user) {
-    res.status(401).json({ message: "Not authenticated for portal" });
+    let user: PortalUser | null = null;
+    let freshClerkAuth = false;
+
+    if (auth?.userId) {
+      // 1. Look up by clerk_id GLOBALLY (no company narrowing). Clerk userIds
+      //    are globally unique so a hit is unambiguous regardless of tenant.
+      const result = await pool.query(
+        "select * from portal_users where clerk_id = $1 and status = 'active'",
+        [auth.userId],
+      );
+      if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
+
+      // 2. Email auto-link (first sign-in). Narrow by company when a code was
+      //    provided to avoid accidentally binding to another tenant's row.
+      if (!user) {
+        try {
+          const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
+          const primaryEmail = clerkUser.emailAddresses.find(
+            (e) => e.id === clerkUser.primaryEmailAddressId,
+          )?.emailAddress;
+          if (primaryEmail) {
+            const linkSql = requestedCompanyId
+              ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
+              : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
+            const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
+            const emailResult = await pool.query(linkSql, linkParams);
+            if (emailResult.rows.length === 1) {
+              await pool.query("update portal_users set clerk_id = $1 where id = $2", [
+                auth.userId,
+                emailResult.rows[0].id,
+              ]);
+              user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
+              freshClerkAuth = true;
+            }
+          }
+        } catch (err) {
+          logger.warn({ err }, "Clerk email auto-link failed");
+        }
+      }
+    }
+
+    if (!user) {
+      return { type: "bail", status: 401, message: "Not authenticated for portal" };
+    }
+
+    let gsaTargetCompanyId: string | undefined;
+
+    // Explicit company-code mismatch: user is authenticated but under the
+    // wrong tenant code → 403. GSAs may access any company's code.
+    if (requestedCompanyId && user.companyId !== requestedCompanyId) {
+      if (user.globalSuperAdmin) {
+        gsaTargetCompanyId = requestedCompanyId;
+      } else {
+        return { type: "bail", status: 403, message: "This code does not match your company." };
+      }
+    }
+
+    // Inactivity timeout: skip for users who just authenticated via Clerk.
+    if (!freshClerkAuth) {
+      const settings = await getCachedSettings();
+      const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
+      const lastSeen = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : null;
+      if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
+        return { type: "bail", status: 401, message: "Session expired due to inactivity. Please sign in again." };
+      }
+    }
+
+    // Update last_seen_at for this user (real admin when impersonating).
+    await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
+
+    // Impersonation: check for an active session on the super admin.
+    if (user.role === "super_admin") {
+      const imp = await pool.query(
+        "select * from active_impersonations where super_admin_id = $1 and expires_at > now()",
+        [user.id],
+      );
+      if (imp.rows[0]) {
+        const targetResult = await pool.query(
+          "select * from portal_users where id = $1 and status = 'active'",
+          [imp.rows[0].target_user_id],
+        );
+        if (targetResult.rows[0]) {
+          return { type: "impersonate", user: userRow(targetResult.rows[0]), realAdmin: user, gsaTargetCompanyId };
+        }
+        // Target user gone/disabled — clean up stale impersonation row.
+        await pool.query("delete from active_impersonations where super_admin_id = $1", [user.id]);
+      }
+    }
+
+    return { type: "ok", user, gsaTargetCompanyId };
+  });
+
+  // Act on the collected state OUTSIDE the admin context so next() doesn't
+  // inherit the admin-mode tenantCtx store (tenantClient must get a clean slot).
+  if (authResult.type === "bail") {
+    res.status(authResult.status).json({ message: authResult.message });
     return;
   }
 
-  // Explicit company-code mismatch: user is authenticated and exists in
-  // the portal, but signed in under the wrong tenant's code. This is a
-  // 403 (not a 401) with a user-meaningful message so the frontend can
-  // tell them to go back to the landing page and re-pick their company.
-  // Exception: Global Super Admins can access any company by providing
-  // its code — this is the cross-company viewing feature.
-  if (requestedCompanyId && user.companyId !== requestedCompanyId) {
-    if (user.globalSuperAdmin) {
-      req.gsaTargetCompanyId = requestedCompanyId;
-    } else {
-      res.status(403).json({ message: "This code does not match your company." });
-      return;
-    }
+  if (authResult.type === "impersonate") {
+    if (authResult.gsaTargetCompanyId) req.gsaTargetCompanyId = authResult.gsaTargetCompanyId;
+    req.actualSuperAdmin = authResult.realAdmin;
+    req.portalUser = authResult.user;
+    req.permissions = rolePermissions[authResult.user.role] ?? [];
+    // Wrap next() so audit() throughout the request uses the real admin's ID.
+    impersonationAuditCtx.run({ realAdminId: authResult.realAdmin.id }, () => { next(); });
+    return;
   }
 
-  // Inactivity timeout: skip for users who just authenticated via Clerk (freshClerkAuth).
-  // A fresh Clerk token resets the inactivity timer; stale sessions without recent auth are checked.
-  if (!freshClerkAuth) {
-    const settings = await getCachedSettings();
-    const timeoutMs = (settings.sessionTimeoutMinutes ?? 30) * 60 * 1000;
-    const lastSeen = user.lastSeenAt ? new Date(user.lastSeenAt).getTime() : null;
-    if (lastSeen !== null && Date.now() - lastSeen > timeoutMs) {
-      res.status(401).json({ message: "Session expired due to inactivity. Please sign in again." });
-      return;
-    }
-  }
-
-  // Impersonation: if the real user is a super admin, check for an active
-  // impersonation session. If found, the portal is presented as the target
-  // user. The real super admin is stored on req.actualSuperAdmin so that
-  // the session endpoint can surface the "Acting as..." banner, and the
-  // AsyncLocalStorage context ensures all audit records use the real admin's
-  // ID rather than the impersonated user's.
-  if (user.role === "super_admin") {
-    const imp = await pool.query(
-      "select * from active_impersonations where super_admin_id = $1 and expires_at > now()",
-      [user.id],
-    );
-    if (imp.rows[0]) {
-      const targetResult = await pool.query(
-        "select * from portal_users where id = $1 and status = 'active'",
-        [imp.rows[0].target_user_id],
-      );
-      if (targetResult.rows[0]) {
-        const targetUser = userRow(targetResult.rows[0]);
-        req.actualSuperAdmin = user;
-        req.portalUser = targetUser;
-        req.permissions = rolePermissions[targetUser.role] ?? [];
-        // Update last_seen_at for the REAL admin (not the impersonated user).
-        await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
-        // Wrap next() so audit() throughout the request uses the real admin's ID.
-        impersonationAuditCtx.run({ realAdminId: user.id }, () => { next(); });
-        return;
-      }
-      // Target user gone/disabled — clean up stale impersonation row.
-      await pool.query("delete from active_impersonations where super_admin_id = $1", [user.id]);
-    }
-  }
-
-  req.portalUser = user;
-  req.permissions = rolePermissions[user.role] ?? [];
-  await pool.query("update portal_users set last_seen_at = now() where id = $1", [user.id]);
+  // type === "ok"
+  if (authResult.gsaTargetCompanyId) req.gsaTargetCompanyId = authResult.gsaTargetCompanyId;
+  req.portalUser = authResult.user;
+  req.permissions = rolePermissions[authResult.user.role] ?? [];
   next();
 }
 
@@ -2173,9 +2380,14 @@ router.post("/companies", async (req, res) => {
   }
 
   // Reject duplicate emails globally (one Clerk user → one portal user).
-  const dup = await pool.query<{ id: string }>(
-    "select id from portal_users where lower(email) = $1",
-    [email],
+  // Must use withAdminContext — portal_users is RLS-protected and at this
+  // point there is no tenant GUC (pre-auth endpoint). admin_mode lets us
+  // do the cross-tenant uniqueness check without bypassing RLS entirely.
+  const dup = await withAdminContext(async () =>
+    _origPoolQuery<{ id: string }>(
+      "select id from portal_users where lower(email) = $1",
+      [email],
+    ),
   );
   if (dup.rows[0]) {
     res.status(409).json({
@@ -2191,11 +2403,10 @@ router.post("/companies", async (req, res) => {
 
   // Atomic: the company row + its owner portal_users row must be
   // created together. A partial failure between them would leave an
-  // orphan tenant that nobody can ever sign into. RLS allows these
-  // inserts because the request has no tenant context (no GUC set);
-  // we pass company_id explicitly so the BEFORE INSERT trigger keeps
-  // our value instead of falling back to 'co-demo'.
-  const client = await pool.connect();
+  // orphan tenant that nobody can ever sign into. We pass company_id
+  // explicitly so the BEFORE INSERT trigger keeps our value rather than
+  // raising (which it does when GUC is absent AND company_id is NULL).
+  const client = await _origPoolConnect();
   try {
     await client.query("begin");
     await client.query(
@@ -2214,6 +2425,13 @@ router.post("/companies", async (req, res) => {
     throw err;
   } finally {
     client.release();
+  }
+
+  // Seed default per-company data (badges, settings, role permissions, templates).
+  try {
+    await seedCompanyDefaults(companyId);
+  } catch (err) {
+    logger.warn({ err, companyId }, "seedCompanyDefaults failed after company creation (non-fatal)");
   }
 
   // Do NOT log the code — it's a private credential. The owner sees it
@@ -2251,13 +2469,18 @@ router.post("/companies/claim", async (req, res) => {
   // concurrent claims for the same code, and the `owner_user_id is null`
   // check + UPDATE inside the same tx make double-claim impossible —
   // the second concurrent request sees the now-set owner and gets 409.
+  // We set app.admin_mode='true' for the transaction so the RLS-protected
+  // portal_users SELECTs (dup-email check, existing-admin check) can see
+  // all tenants. The INSERT passes company_id explicitly, so the trigger
+  // keeps it rather than raising.
   const userId = id("u");
   const ownerName = `${firstName} ${lastName}`.trim();
-  const client = await pool.connect();
+  const client = await _origPoolConnect();
   let companyId: string;
   let companyName: string;
   try {
     await client.query("begin");
+    await client.query("select set_config('app.admin_mode', 'true', true)");
     const co = await client.query<{ id: string; name: string; owner_user_id: string | null }>(
       "select id, name, owner_user_id from companies where code = $1 for update",
       [code],
@@ -2319,6 +2542,13 @@ router.post("/companies/claim", async (req, res) => {
     throw err;
   } finally {
     client.release();
+  }
+
+  // Seed default per-company data (badges, settings, role permissions, templates).
+  try {
+    await seedCompanyDefaults(companyId);
+  } catch (err) {
+    logger.warn({ err, companyId }, "seedCompanyDefaults failed after claim (non-fatal)");
   }
 
   logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
@@ -2508,14 +2738,18 @@ router.get("/session", async (req: AuthedRequest, res) => {
   // impersonated user). Skip login audit while impersonating.
   const sessionUserId = req.actualSuperAdmin?.id ?? req.portalUser!.id;
   const sessionUserName = req.actualSuperAdmin?.name ?? req.portalUser!.name;
-  // Use _origPoolQuery (bypasses tenant RLS) so that a GSA cross-company
-  // viewing session can still update their OWN user row, which lives in their
-  // home company and is invisible when the GUC is set to the target company.
-  const prev = await _origPoolQuery("select last_login_at from portal_users where id = $1", [sessionUserId]);
+  // Use withAdminContext so that a GSA cross-company viewing session can still
+  // update their OWN user row, which lives in their home company and is
+  // invisible when the GUC is set to the target company.
+  const prev = await withAdminContext(async () =>
+    _origPoolQuery("select last_login_at from portal_users where id = $1", [sessionUserId]),
+  );
   const lastLoginAt = prev.rows[0]?.last_login_at ? new Date(prev.rows[0].last_login_at) : null;
   const SESSION_GAP_MS = 30 * 60 * 1000;
   const isFreshSession = !lastLoginAt || (Date.now() - lastLoginAt.getTime()) > SESSION_GAP_MS;
-  await _origPoolQuery("update portal_users set last_login_at = now() where id = $1", [sessionUserId]);
+  await withAdminContext(async () =>
+    _origPoolQuery("update portal_users set last_login_at = now() where id = $1", [sessionUserId]),
+  );
   if (isFreshSession && !req.actualSuperAdmin) {
     await audit(req.portalUser!.id, "login", "user", req.portalUser!.id, `${sessionUserName} signed in`);
   }
@@ -2541,9 +2775,11 @@ router.post("/auth/logout", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   await audit(user.id, "logout", "user", user.id, `${user.name} signed out`);
   // Clear last_login_at so the next sign-in is recognized as a fresh session.
-  // Use _origPoolQuery so this works even when a GSA is cross-company viewing
+  // Use withAdminContext so this works even when a GSA is cross-company viewing
   // and their own portal_users row is invisible under the target company's RLS.
-  await _origPoolQuery("update portal_users set last_login_at = null where id = $1", [user.id]);
+  await withAdminContext(async () =>
+    _origPoolQuery("update portal_users set last_login_at = null where id = $1", [user.id]),
+  );
   res.status(204).end();
 });
 
@@ -2756,7 +2992,7 @@ router.put("/time-clock/settings", async (req: AuthedRequest, res) => {
   if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Forbidden" }); return; }
   const body = api.UpdateTimeClockSettingsBody.parse(req.body);
   await pool.query(
-    "insert into system_settings (key, value, updated_at) values ('time_clock', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
+    "insert into system_settings (key, value, updated_at) values ('time_clock', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
     [body],
   );
   invalidateSettingsCache();
@@ -2995,7 +3231,7 @@ router.put("/ticket-visibility-settings", async (req: AuthedRequest, res) => {
   const current = await getTicketVisibilitySettings();
   const updated = { ...current, ...body };
   await pool.query(
-    "insert into system_settings (key, value, updated_at) values ('ticket_visibility', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
+    "insert into system_settings (key, value, updated_at) values ('ticket_visibility', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
     [updated],
   );
   await audit(user.id, "settings_update", "settings", "ticket_visibility", `${user.name} updated ticket visibility settings`);
@@ -4324,7 +4560,7 @@ router.patch("/admin/profile-settings", requirePermission("manage_users"), async
   };
   await pool.query(
     `insert into system_settings (key, value, updated_at) values ('profile_settings', $1::jsonb, now())
-     on conflict (key) do update set value = excluded.value, updated_at = now()`,
+     on conflict (company_id, key) do update set value = excluded.value, updated_at = now()`,
     [JSON.stringify(next)],
   );
   if (prev.enabled !== next.enabled) {
@@ -4355,7 +4591,7 @@ router.patch("/admin/profile-permissions/:role", requirePermission("manage_users
   await pool.query(
     `insert into role_profile_permissions (role, can_edit_own, can_view_hidden_stats, can_appear_on_leaderboard, can_export_report, updated_at)
      values ($1,$2,$3,$4,$5, now())
-     on conflict (role) do update set
+     on conflict (company_id, role) do update set
        can_edit_own = excluded.can_edit_own,
        can_view_hidden_stats = excluded.can_view_hidden_stats,
        can_appear_on_leaderboard = excluded.can_appear_on_leaderboard,
@@ -5973,16 +6209,18 @@ export async function runDueRecurringRules(): Promise<{ generated: number }> {
   runRecurringRulesPromise = (async () => {
     let generated = 0;
     try {
-      // No tenant context here, so RLS lets us see rules across every
-      // company. We then re-enter a per-tenant transaction for each rule
-      // below so the BEFORE INSERT trigger stamps the right company_id.
-      const due = await pool.query<RecurringGenerationRow>(
-        `select id, title, cadence, assignment_type, assignee, client_id, ticket_id,
-                day_of_week, day_of_month, time_of_day, priority, next_run_at, company_id
-           from recurring_rules
-          where active = true and next_run_at <= now()
-          order by next_run_at asc
-          limit 200`,
+      // admin_mode lets us scan all companies' recurring rules in one query.
+      // We then re-enter a per-tenant transaction for each rule below so the
+      // BEFORE INSERT trigger stamps the right company_id.
+      const due = await withAdminContext(async () =>
+        _origPoolQuery<RecurringGenerationRow>(
+          `select id, title, cadence, assignment_type, assignee, client_id, ticket_id,
+                  day_of_week, day_of_month, time_of_day, priority, next_run_at, company_id
+             from recurring_rules
+            where active = true and next_run_at <= now()
+            order by next_run_at asc
+            limit 200`,
+        ),
       );
       const now = new Date();
       for (const rule of due.rows) {
@@ -6167,14 +6405,16 @@ export async function runNotificationSweeps(): Promise<void> {
       // company_id — without this, all sweep notifications would silently
       // be misrouted into co-demo via the trigger's legacy fallback.
 
-      // Tasks due within the next 24 hours
-      const dueSoon = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
-        `select id, title, assigned_to_id, due_date, company_id
-           from tasks
-          where assigned_to_id is not null
-            and status not in ('Completed','Cancelled')
-            and due_date > now()
-            and due_date <= now() + interval '24 hours'`,
+      // Tasks due within the next 24 hours — admin_mode so we can scan all tenants.
+      const dueSoon = await withAdminContext(async () =>
+        _origPoolQuery<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
+          `select id, title, assigned_to_id, due_date, company_id
+             from tasks
+            where assigned_to_id is not null
+              and status not in ('Completed','Cancelled')
+              and due_date > now()
+              and due_date <= now() + interval '24 hours'`,
+        ),
       );
       for (const t of dueSoon.rows) {
         try {
@@ -6195,13 +6435,15 @@ export async function runNotificationSweeps(): Promise<void> {
         }
       }
 
-      // Overdue tasks — daily reminder per (user, task, day)
-      const overdue = await pool.query<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
-        `select id, title, assigned_to_id, due_date, company_id
-           from tasks
-          where assigned_to_id is not null
-            and status not in ('Completed','Cancelled')
-            and due_date < now()`,
+      // Overdue tasks — daily reminder per (user, task, day) — admin_mode to scan all tenants.
+      const overdue = await withAdminContext(async () =>
+        _origPoolQuery<{ id: string; title: string; assigned_to_id: string; due_date: Date; company_id: string }>(
+          `select id, title, assigned_to_id, due_date, company_id
+             from tasks
+            where assigned_to_id is not null
+              and status not in ('Completed','Cancelled')
+              and due_date < now()`,
+        ),
       );
       const dayKey = new Date().toISOString().slice(0, 10);
       for (const t of overdue.rows) {
@@ -6224,12 +6466,14 @@ export async function runNotificationSweeps(): Promise<void> {
         }
       }
 
-      // Forgot to clock out — clocked in for over 12 hours
-      const stale = await pool.query<{ id: string; user_id: string; clock_in_at: Date; company_id: string }>(
-        `select id, user_id, clock_in_at, company_id
-           from time_entries
-          where clock_out_at is null
-            and clock_in_at < now() - interval '12 hours'`,
+      // Forgot to clock out — clocked in for over 12 hours — admin_mode to scan all tenants.
+      const stale = await withAdminContext(async () =>
+        _origPoolQuery<{ id: string; user_id: string; clock_in_at: Date; company_id: string }>(
+          `select id, user_id, clock_in_at, company_id
+             from time_entries
+            where clock_out_at is null
+              and clock_in_at < now() - interval '12 hours'`,
+        ),
       );
       for (const e of stale.rows) {
         try {
@@ -9519,9 +9763,11 @@ router.get("/presence", async (_req, res) => {
 router.post("/presence/ping", async (req: AuthedRequest, res) => {
   const user = req.portalUser;
   if (!user) { res.status(401).json({ message: "Unauthorized" }); return; }
-  // Use _origPoolQuery so presence pings update the real user's row even when
-  // a GSA is cross-company viewing and their row is hidden by the target RLS.
-  await _origPoolQuery("update portal_users set last_activity_at = now() where id = $1", [user.id]);
+  // Use withAdminContext so presence pings update the real user's row even
+  // when a GSA is cross-company viewing and their row is hidden by target RLS.
+  await withAdminContext(async () =>
+    _origPoolQuery("update portal_users set last_activity_at = now() where id = $1", [user.id]),
+  );
   res.json({ ok: true });
 });
 
@@ -9626,7 +9872,7 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
     return;
   }
   const result = await pool.query(
-    "insert into app_settings (key, value, updated_at) values ('logo_data_url', $1, now()) on conflict (key) do update set value = excluded.value, updated_at = now() returning value, updated_at",
+    "insert into app_settings (key, value, updated_at) values ('logo_data_url', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now() returning value, updated_at",
     [body.logoDataUrl],
   );
   await audit(req.portalUser!.id, "branding_update", "settings", "logo_data_url", `${req.portalUser!.name} updated portal logo`, { cleared: !body.logoDataUrl });
@@ -10135,13 +10381,16 @@ export async function runBadgeSweeps(): Promise<void> {
     // owning tenant's context per-user. Without the wrapper, badge inserts
     // (`user_badges`, `badge_audit_log`, `notifications`) would fall back to
     // the trigger's legacy `'co-demo'` and silently mis-stamp.
-    const recent = await pool.query<{ id: string; company_id: string }>(
-      `select distinct u.id, u.company_id from portal_users u
-        where u.status = 'active'
-          and (
-            exists (select 1 from time_entries te where te.user_id = u.id and te.clock_in_at >= now() - interval '30 days')
-            or exists (select 1 from tickets t where t.assigned_to_id = u.id and t.resolved_at >= now() - interval '30 days')
-          )`,
+    // admin_mode so we can scan all companies' active users in one query.
+    const recent = await withAdminContext(async () =>
+      _origPoolQuery<{ id: string; company_id: string }>(
+        `select distinct u.id, u.company_id from portal_users u
+          where u.status = 'active'
+            and (
+              exists (select 1 from time_entries te where te.user_id = u.id and te.clock_in_at >= now() - interval '30 days')
+              or exists (select 1 from tickets t where t.assigned_to_id = u.id and t.resolved_at >= now() - interval '30 days')
+            )`,
+      ),
     );
     const triggers = Array.from(SWEEP_RULE_TYPES);
     for (const r of recent.rows) {
@@ -10552,7 +10801,7 @@ async function getLeaderboardSettings(): Promise<LeaderboardSettings> {
 async function saveLeaderboardSettings(next: LeaderboardSettings): Promise<void> {
   await pool.query(
     `insert into system_settings (key, value, updated_at) values ('leaderboards', $1::jsonb, now())
-       on conflict (key) do update set value = excluded.value, updated_at = now()`,
+       on conflict (company_id, key) do update set value = excluded.value, updated_at = now()`,
     [JSON.stringify(next)],
   );
 }
