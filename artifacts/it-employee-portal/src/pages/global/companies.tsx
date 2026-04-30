@@ -5,11 +5,14 @@ import {
   getListGlobalCompaniesQueryKey,
   useRegenerateCompanyCode,
   useUpdateCompanyStatus,
+  useCreateCompany,
   GlobalCompany,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -28,8 +31,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye } from "lucide-react";
+import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 
 function copyToClipboard(text: string) {
@@ -43,15 +54,23 @@ function formatCompanyDate(value: string | null | undefined) {
   return format(date, "MMM d, yyyy");
 }
 
+const emptyForm = { name: "", email: "", firstName: "", lastName: "", position: "" };
+
 export default function GlobalCompaniesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useListGlobalCompanies();
   const companies = data?.companies ?? [];
 
+  const [confirmRegen, setConfirmRegen] = useState<GlobalCompany | null>(null);
+  const [confirmStatus, setConfirmStatus] = useState<GlobalCompany | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState(emptyForm);
+  const [createdCode, setCreatedCode] = useState<{ name: string; code: string } | null>(null);
+
   const regenerateMutation = useRegenerateCompanyCode({
     mutation: {
-      onSuccess: (result, _variables) => {
+      onSuccess: (result) => {
         toast({ title: `Code regenerated: ${result.code}` });
         queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
         setConfirmRegen(null);
@@ -62,7 +81,7 @@ export default function GlobalCompaniesPage() {
 
   const statusMutation = useUpdateCompanyStatus({
     mutation: {
-      onSuccess: (_r, variables) => {
+      onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
         setConfirmStatus(null);
       },
@@ -70,14 +89,40 @@ export default function GlobalCompaniesPage() {
     },
   });
 
-  const [confirmRegen, setConfirmRegen] = useState<GlobalCompany | null>(null);
-  const [confirmStatus, setConfirmStatus] = useState<GlobalCompany | null>(null);
+  const createMutation = useCreateCompany({
+    mutation: {
+      onSuccess: (result) => {
+        queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
+        setCreateOpen(false);
+        setForm(emptyForm);
+        setCreatedCode({ name: result.name, code: result.code });
+      },
+      onError: (err: unknown) => {
+        const msg =
+          err instanceof Error ? err.message : "Failed to create company";
+        toast({ title: msg, variant: "destructive" });
+      },
+    },
+  });
 
   function viewCompany(company: GlobalCompany) {
     try {
       window.localStorage.setItem("portalCompanyCode", company.code);
     } catch { /* */ }
     window.location.href = "/portal";
+  }
+
+  function handleCreateSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    createMutation.mutate({
+      data: {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        position: form.position.trim() || "Owner",
+      },
+    });
   }
 
   if (isLoading) {
@@ -99,14 +144,20 @@ export default function GlobalCompaniesPage() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <Globe className="h-6 w-6 text-violet-600" />
-        <div>
-          <h1 className="text-2xl font-semibold">All Companies</h1>
-          <p className="text-sm text-muted-foreground">
-            Global Super Admin view — {companies.length} tenant{companies.length !== 1 ? "s" : ""}
-          </p>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Globe className="h-6 w-6 text-violet-600" />
+          <div>
+            <h1 className="text-2xl font-semibold">All Companies</h1>
+            <p className="text-sm text-muted-foreground">
+              Global Super Admin view — {companies.length} tenant{companies.length !== 1 ? "s" : ""}
+            </p>
+          </div>
         </div>
+        <Button onClick={() => setCreateOpen(true)} className="gap-2">
+          <Plus className="h-4 w-4" />
+          Create company
+        </Button>
       </div>
 
       <Card>
@@ -206,6 +257,122 @@ export default function GlobalCompaniesPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {/* Create company dialog */}
+      <Dialog open={createOpen} onOpenChange={(open) => { if (!createMutation.isPending) { setCreateOpen(open); if (!open) setForm(emptyForm); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Create new company</DialogTitle>
+            <DialogDescription>
+              Set up a new tenant. The owner will receive a join code to share with their team.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateSubmit} className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="create-name">Company name</Label>
+              <Input
+                id="create-name"
+                value={form.name}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="Acme IT Solutions"
+                required
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="create-first">First name</Label>
+                <Input
+                  id="create-first"
+                  value={form.firstName}
+                  onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
+                  placeholder="Jane"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="create-last">Last name</Label>
+                <Input
+                  id="create-last"
+                  value={form.lastName}
+                  onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
+                  placeholder="Smith"
+                  required
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-email">Owner email</Label>
+              <Input
+                id="create-email"
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                placeholder="jane@acmeit.com"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="create-position">Position <span className="text-muted-foreground">(optional)</span></Label>
+              <Input
+                id="create-position"
+                value={form.position}
+                onChange={(e) => setForm((f) => ({ ...f, position: e.target.value }))}
+                placeholder="Owner"
+              />
+            </div>
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => { setCreateOpen(false); setForm(emptyForm); }}
+                disabled={createMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {createMutation.isPending ? (
+                  <><Loader2 className="h-4 w-4 animate-spin mr-2" />Creating…</>
+                ) : "Create company"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Created — show the code once dialog */}
+      <Dialog open={!!createdCode} onOpenChange={(open) => { if (!open) setCreatedCode(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-5 w-5 text-green-600" />
+              <DialogTitle>Company created</DialogTitle>
+            </div>
+            <DialogDescription>
+              <strong>{createdCode?.name}</strong> is ready. Share this join code with the owner — it won't be shown again.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-center gap-3 py-4">
+            <code className="font-mono text-3xl font-bold tracking-widest bg-muted px-4 py-2 rounded-lg">
+              {createdCode?.code}
+            </code>
+            <button
+              onClick={() => {
+                if (createdCode) {
+                  copyToClipboard(createdCode.code);
+                  toast({ title: "Code copied!" });
+                }
+              }}
+              className="text-muted-foreground hover:text-foreground transition-colors"
+              title="Copy code"
+            >
+              <Copy className="h-5 w-5" />
+            </button>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => setCreatedCode(null)}>Done</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Regenerate code confirmation dialog */}
       <AlertDialog open={!!confirmRegen} onOpenChange={(open) => !open && setConfirmRegen(null)}>
