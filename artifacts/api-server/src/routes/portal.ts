@@ -10429,7 +10429,7 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
   const body = api.UpdateUserBody.parse(req.body);
   let result;
   try {
-    result = await pool.query(
+    result = await pool.query<{ clerk_id: string | null }>(
       "update portal_users set name = coalesce($1,name), email = coalesce($2,email), role = coalesce($3,role), department = coalesce($4,department), status = coalesce($5,status), updated_at = now() where id = $6 returning *",
       [body.name ?? null, body.email ?? null, body.role ?? null, body.department ?? null, body.status ?? null, params.id],
     );
@@ -10442,6 +10442,18 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
   }
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
   await audit(req.portalUser!.id, "user_update", "user", params.id, `${req.portalUser!.name} updated user ${params.id}`, body);
+  // When deactivating a user, remove their Clerk account so the email address
+  // can be reused. Best-effort: failures are logged but do not roll back the DB change.
+  if (body.status === "disabled") {
+    const clerkId = result.rows[0].clerk_id;
+    if (clerkId) {
+      try {
+        await getClerkApiClient().users.deleteUser(clerkId);
+      } catch (err) {
+        logger.warn({ clerkId, userId: params.id, err }, "Failed to delete Clerk account after user deactivation");
+      }
+    }
+  }
   // Notify the affected user when their role/status/department changes, unless they edited themselves.
   if (params.id !== req.portalUser!.id) {
     const changes: string[] = [];
@@ -10468,10 +10480,18 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can delete users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
   if (params.id === req.portalUser!.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
-  const existing = await pool.query("select id, name from portal_users where id = $1", [params.id]);
+  const existing = await pool.query<{ id: string; name: string; clerk_id: string | null }>("select id, name, clerk_id from portal_users where id = $1", [params.id]);
   if (!existing.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  const { name: deletedName, clerk_id: clerkId } = existing.rows[0];
   await pool.query("delete from portal_users where id = $1", [params.id]);
-  await audit(req.portalUser!.id, "user_delete", "user", params.id, `${req.portalUser!.name} deleted user ${existing.rows[0].name}`);
+  await audit(req.portalUser!.id, "user_delete", "user", params.id, `${req.portalUser!.name} deleted user ${deletedName}`);
+  if (clerkId) {
+    try {
+      await getClerkApiClient().users.deleteUser(clerkId);
+    } catch (err) {
+      logger.warn({ clerkId, userId: params.id, err }, "Failed to delete Clerk account after user delete");
+    }
+  }
   res.status(204).end();
 });
 
