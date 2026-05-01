@@ -286,6 +286,18 @@ export interface CompanyStatusResult {
   isActive: boolean;
 }
 
+export interface WipeCompanyResult {
+  id: string;
+  name: string;
+  wiped: boolean;
+}
+
+export interface DeleteCompanyResult {
+  id: string;
+  name: string;
+  deleted: boolean;
+}
+
 export interface PublicCompany {
   id: string;
   name: string;

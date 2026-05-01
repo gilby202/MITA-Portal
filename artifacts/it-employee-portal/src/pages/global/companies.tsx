@@ -6,6 +6,8 @@ import {
   useRegenerateCompanyCode,
   useUpdateCompanyStatus,
   useCreateCompany,
+  useWipeCompany,
+  useDeleteCompany,
   GlobalCompany,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -40,7 +42,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2 } from "lucide-react";
+import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2, Eraser, Trash2, Lock } from "lucide-react";
 import { format } from "date-fns";
 
 function copyToClipboard(text: string) {
@@ -55,6 +57,7 @@ function formatCompanyDate(value: string | null | undefined) {
 }
 
 const emptyForm = { name: "", email: "", firstName: "", lastName: "", position: "" };
+const PROTECTED_ID = "co-demo";
 
 export default function GlobalCompaniesPage() {
   const { toast } = useToast();
@@ -64,6 +67,9 @@ export default function GlobalCompaniesPage() {
 
   const [confirmRegen, setConfirmRegen] = useState<GlobalCompany | null>(null);
   const [confirmStatus, setConfirmStatus] = useState<GlobalCompany | null>(null);
+  const [confirmWipe, setConfirmWipe] = useState<GlobalCompany | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<GlobalCompany | null>(null);
+  const [deleteNameInput, setDeleteNameInput] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [createdCode, setCreatedCode] = useState<{ name: string; code: string } | null>(null);
@@ -105,6 +111,35 @@ export default function GlobalCompaniesPage() {
     },
   });
 
+  const wipeMutation = useWipeCompany({
+    mutation: {
+      onSuccess: (result) => {
+        toast({ title: `${result.name} wiped — all data erased, company record kept.` });
+        queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
+        setConfirmWipe(null);
+      },
+      onError: (err: unknown) => {
+        const msg = err instanceof Error ? err.message : "Failed to wipe company";
+        toast({ title: msg, variant: "destructive" });
+      },
+    },
+  });
+
+  const deleteMutation = useDeleteCompany({
+    mutation: {
+      onSuccess: (result) => {
+        toast({ title: `${result.name} permanently deleted.` });
+        queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
+        setConfirmDelete(null);
+        setDeleteNameInput("");
+      },
+      onError: (err: unknown) => {
+        const msg = err instanceof Error ? err.message : "Failed to delete company";
+        toast({ title: msg, variant: "destructive" });
+      },
+    },
+  });
+
   function viewCompany(company: GlobalCompany) {
     try {
       window.localStorage.setItem("portalCompanyCode", company.code);
@@ -123,6 +158,11 @@ export default function GlobalCompaniesPage() {
         position: form.position.trim() || "Owner",
       },
     });
+  }
+
+  function openDeleteDialog(company: GlobalCompany) {
+    setDeleteNameInput("");
+    setConfirmDelete(company);
   }
 
   if (isLoading) {
@@ -180,79 +220,109 @@ export default function GlobalCompaniesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {companies.map((company) => (
-                <TableRow key={company.id}>
-                  <TableCell>
-                    <div className="font-medium">{company.name}</div>
-                    {company.ownerName && (
-                      <div className="text-xs text-muted-foreground">{company.ownerName}</div>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5">
-                      <code className="font-mono text-sm font-semibold tracking-widest bg-muted px-2 py-0.5 rounded">
-                        {company.code}
-                      </code>
-                      <button
-                        onClick={() => {
-                          copyToClipboard(company.code);
-                          toast({ title: "Code copied!" });
-                        }}
-                        className="text-muted-foreground hover:text-foreground transition-colors"
-                        title="Copy code"
-                      >
-                        <Copy className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={company.isActive ? "default" : "secondary"}
-                      className={company.isActive ? "bg-green-100 text-green-800 border-green-200 dark:bg-green-950/50 dark:text-green-300" : ""}
-                    >
-                      {company.isActive ? "Active" : "Inactive"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {company.userCount}
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {formatCompanyDate(company.createdAt)}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => viewCompany(company)}
-                        title="View this company's data"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setConfirmRegen(company)}
-                        title="Regenerate join code"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setConfirmStatus(company)}
-                        title={company.isActive ? "Deactivate" : "Activate"}
-                      >
-                        {company.isActive ? (
-                          <ToggleRight className="h-3.5 w-3.5 text-green-600" />
-                        ) : (
-                          <ToggleLeft className="h-3.5 w-3.5 text-gray-400" />
+              {companies.map((company) => {
+                const isProtected = company.id === PROTECTED_ID;
+                return (
+                  <TableRow key={company.id}>
+                    <TableCell>
+                      <div className="font-medium flex items-center gap-1.5">
+                        {company.name}
+                        {isProtected && (
+                          <span title="Primary company — protected">
+                            <Lock className="h-3 w-3 text-muted-foreground" />
+                          </span>
                         )}
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+                      </div>
+                      {company.ownerName && (
+                        <div className="text-xs text-muted-foreground">{company.ownerName}</div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1.5">
+                        <code className="font-mono text-sm font-semibold tracking-widest bg-muted px-2 py-0.5 rounded">
+                          {company.code}
+                        </code>
+                        <button
+                          onClick={() => {
+                            copyToClipboard(company.code);
+                            toast({ title: "Code copied!" });
+                          }}
+                          className="text-muted-foreground hover:text-foreground transition-colors"
+                          title="Copy code"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={company.isActive ? "default" : "secondary"}
+                        className={company.isActive ? "bg-green-100 text-green-800 border-green-200 dark:bg-green-950/50 dark:text-green-300" : ""}
+                      >
+                        {company.isActive ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {company.userCount}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {formatCompanyDate(company.createdAt)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => viewCompany(company)}
+                          title="View this company's data"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirmRegen(company)}
+                          title="Regenerate join code"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setConfirmStatus(company)}
+                          title={company.isActive ? "Deactivate" : "Activate"}
+                        >
+                          {company.isActive ? (
+                            <ToggleRight className="h-3.5 w-3.5 text-green-600" />
+                          ) : (
+                            <ToggleLeft className="h-3.5 w-3.5 text-gray-400" />
+                          )}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => !isProtected && setConfirmWipe(company)}
+                          disabled={isProtected}
+                          title={isProtected ? "Primary company cannot be wiped" : "Wipe all data (keep company record)"}
+                          className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-amber-500 hover:text-amber-600"}
+                        >
+                          <Eraser className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => !isProtected && openDeleteDialog(company)}
+                          disabled={isProtected}
+                          title={isProtected ? "Primary company cannot be deleted" : "Permanently delete company and all data"}
+                          className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-destructive hover:text-destructive"}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </CardContent>
@@ -445,6 +515,115 @@ export default function GlobalCompaniesPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Wipe company confirmation dialog */}
+      <AlertDialog open={!!confirmWipe} onOpenChange={(open) => { if (!wipeMutation.isPending) { if (!open) setConfirmWipe(null); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Eraser className="h-5 w-5 text-amber-500" />
+              Wipe company data?
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                <p>
+                  This will permanently erase <strong>all data</strong> belonging to{" "}
+                  <strong>{confirmWipe?.name}</strong> — including users, tickets, assets,
+                  clients, SOPs, time entries, and everything else.
+                </p>
+                <p>
+                  The company record and join code will be preserved so it can be re-onboarded.
+                  Default settings (SLA levels, PTO policy, etc.) will be re-seeded.
+                </p>
+                <p className="font-semibold text-amber-700 dark:text-amber-400">
+                  This cannot be undone.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={wipeMutation.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmWipe) {
+                  wipeMutation.mutate({ id: confirmWipe.id });
+                }
+              }}
+              disabled={wipeMutation.isPending}
+              className="bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              {wipeMutation.isPending ? (
+                <><Loader2 className="h-4 w-4 animate-spin mr-2" />Wiping…</>
+              ) : "Yes, wipe all data"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete company confirmation dialog — requires typing the company name */}
+      <Dialog
+        open={!!confirmDelete}
+        onOpenChange={(open) => {
+          if (!deleteMutation.isPending) {
+            if (!open) { setConfirmDelete(null); setDeleteNameInput(""); }
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-destructive" />
+              <DialogTitle>Permanently delete company?</DialogTitle>
+            </div>
+            <DialogDescription asChild>
+              <div className="space-y-2 text-sm pt-1">
+                <p>
+                  This will permanently delete <strong>{confirmDelete?.name}</strong> and{" "}
+                  <strong>all of its data</strong> — users, tickets, assets, clients, SOPs,
+                  time entries, and everything else. The company record itself will also be removed.
+                </p>
+                <p className="font-semibold text-destructive">
+                  This cannot be undone.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="delete-confirm-name" className="text-sm">
+              Type <span className="font-mono font-semibold">{confirmDelete?.name}</span> to confirm
+            </Label>
+            <Input
+              id="delete-confirm-name"
+              value={deleteNameInput}
+              onChange={(e) => setDeleteNameInput(e.target.value)}
+              placeholder={confirmDelete?.name ?? ""}
+              autoComplete="off"
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => { setConfirmDelete(null); setDeleteNameInput(""); }}
+              disabled={deleteMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (confirmDelete) {
+                  deleteMutation.mutate({ id: confirmDelete.id });
+                }
+              }}
+              disabled={deleteMutation.isPending || deleteNameInput !== confirmDelete?.name}
+            >
+              {deleteMutation.isPending ? (
+                <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting…</>
+              ) : "Delete permanently"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

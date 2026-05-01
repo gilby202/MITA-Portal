@@ -207,6 +207,32 @@ export const UpdateCompanyStatusResponse = zod.object({
 });
 
 /**
+ * @summary Wipe all tenant data for a company, keeping the company record (Global Super Admin only)
+ */
+export const WipeCompanyParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const WipeCompanyResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  wiped: zod.boolean(),
+});
+
+/**
+ * @summary Permanently delete a company and all its data (Global Super Admin only)
+ */
+export const DeleteCompanyParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const DeleteCompanyResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  deleted: zod.boolean(),
+});
+
+/**
  * @summary Global admin audit log (Global Super Admin only)
  */
 export const ListGlobalAuditResponse = zod.object({

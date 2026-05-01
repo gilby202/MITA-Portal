@@ -2809,6 +2809,102 @@ router.patch("/global/companies/:id/status", requireGSA, async (req: AuthedReque
   res.json({ id: companyId, name: co.rows[0].name, isActive });
 });
 
+// All tenant-scoped tables in safe deletion order (FK-dependent tables first).
+// Mirrors the TENANT_TABLES list in doSeed but ordered to respect FK constraints:
+//   - user_permission_overrides.user_id → portal_users  (must come first)
+//   - client_contacts.client_id → clients               (must come before clients)
+const TENANT_WIPE_ORDER = [
+  "user_permission_overrides",
+  "client_contacts",
+  "client_notes",
+  "user_profile_overrides",
+  "profile_audit_log",
+  "notification_preferences",
+  "push_subscriptions",
+  "notifications",
+  "badge_audit_log",
+  "user_badges",
+  "badge_definitions",
+  "leaderboard_excluded_users",
+  "time_entry_edits",
+  "time_entries",
+  "checklist_items",
+  "daily_checklists",
+  "checklist_default_templates",
+  "checklist_default_settings",
+  "checklist_templates",
+  "checklist_template_settings",
+  "pto_requests",
+  "pto_policies",
+  "user_schedules",
+  "announcement_reads",
+  "announcement_edits",
+  "announcements",
+  "document_access_logs",
+  "vault_items",
+  "asset_import_batches",
+  "asset_assignment_history",
+  "assets",
+  "sop_revisions",
+  "sops",
+  "recurring_rules",
+  "tasks",
+  "ticket_work_sessions",
+  "ticket_comments",
+  "tickets",
+  "sla_levels",
+  "clients",
+  "activity_logs",
+  "active_impersonations",
+  "role_profile_permissions",
+  "system_settings",
+  "app_settings",
+  "portal_users",
+] as const;
+
+async function wipeTenantData(companyId: string): Promise<void> {
+  await withAdminContext(async () => {
+    for (const table of TENANT_WIPE_ORDER) {
+      await pool.query(`delete from ${table} where company_id = $1`, [companyId]);
+    }
+  });
+}
+
+// Wipe all tenant data for a company (keeps the companies row).
+router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest, res) => {
+  const companyId = req.params.id as string;
+  if (companyId === "co-demo") {
+    res.status(400).json({ message: "The primary My IT Assistance company cannot be wiped" });
+    return;
+  }
+  const co = await pool.query<{ id: string; name: string }>("select id, name from companies where id = $1", [companyId]);
+  if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
+  const companyName = co.rows[0].name;
+  await wipeTenantData(companyId);
+  // Re-seed defaults so the company has a usable baseline (PTO policy, SLA levels, etc.)
+  await seedCompanyDefaults(companyId);
+  await logGlobalAction(req.portalUser!.id, "wipe_company", "company", companyId,
+    `Wiped all tenant data for ${companyName}`, { companyName });
+  res.json({ id: companyId, name: companyName, wiped: true });
+});
+
+// Permanently delete a company and all its data.
+router.delete("/global/companies/:id", requireGSA, async (req: AuthedRequest, res) => {
+  const companyId = req.params.id as string;
+  if (companyId === "co-demo") {
+    res.status(400).json({ message: "The primary My IT Assistance company cannot be deleted" });
+    return;
+  }
+  const co = await pool.query<{ id: string; name: string }>("select id, name from companies where id = $1", [companyId]);
+  if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
+  const companyName = co.rows[0].name;
+  await wipeTenantData(companyId);
+  await pool.query("delete from companies where id = $1", [companyId]);
+  await logGlobalAction(req.portalUser!.id, "delete_company", "company", companyId,
+    `Permanently deleted company ${companyName}`, { companyName });
+  res.json({ id: companyId, name: companyName, deleted: true });
+});
+
 // Global audit log.
 router.get("/global/audit", requireGSA, async (_req, res) => {
   // portal_users join requires withAdminContext so actor_name is visible

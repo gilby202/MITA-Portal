@@ -205,6 +205,46 @@ paths:
                 $ref: "#/components/schemas/CompanyStatusResult"
         "403": { description: Forbidden }
         "404": { description: Company not found }
+  /global/companies/{id}/wipe:
+    post:
+      operationId: wipeCompany
+      tags: [portal]
+      summary: Wipe all tenant data for a company, keeping the company record (Global Super Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Wipe result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WipeCompanyResult"
+        "400": { description: Protected company }
+        "403": { description: Forbidden }
+        "404": { description: Company not found }
+  /global/companies/{id}:
+    delete:
+      operationId: deleteCompany
+      tags: [portal]
+      summary: Permanently delete a company and all its data (Global Super Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Delete result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteCompanyResult"
+        "400": { description: Protected company }
+        "403": { description: Forbidden }
+        "404": { description: Company not found }
   /global/audit:
     get:
       operationId: listGlobalAudit
@@ -3437,6 +3477,20 @@ components:
         name: { type: string }
         isActive: { type: boolean }
       required: [id, name, isActive]
+    WipeCompanyResult:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        wiped: { type: boolean }
+      required: [id, name, wiped]
+    DeleteCompanyResult:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        deleted: { type: boolean }
+      required: [id, name, deleted]
     PublicCompany:
       type: object
       properties:

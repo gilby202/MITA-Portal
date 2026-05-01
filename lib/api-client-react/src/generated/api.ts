@@ -62,6 +62,7 @@ import type {
   CreatedCompany,
   DailyChecklist,
   DashboardResponse,
+  DeleteCompanyResult,
   ExportAssetsCsvParams,
   ExportLogInput,
   Feature,
@@ -179,6 +180,7 @@ import type {
   VaultItemUpdateInput,
   VaultRevealInput,
   VaultSecret,
+  WipeCompanyResult,
   WorkSessionNoteInput,
 } from "./api.schemas";
 
@@ -1237,6 +1239,174 @@ export const useUpdateCompanyStatus = <
   TContext
 > => {
   return useMutation(getUpdateCompanyStatusMutationOptions(options));
+};
+
+/**
+ * @summary Wipe all tenant data for a company, keeping the company record (Global Super Admin only)
+ */
+export const getWipeCompanyUrl = (id: string) => {
+  return `/api/global/companies/${id}/wipe`;
+};
+
+export const wipeCompany = async (
+  id: string,
+  options?: RequestInit,
+): Promise<WipeCompanyResult> => {
+  return customFetch<WipeCompanyResult>(getWipeCompanyUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getWipeCompanyMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof wipeCompany>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof wipeCompany>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["wipeCompany"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof wipeCompany>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return wipeCompany(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WipeCompanyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof wipeCompany>>
+>;
+
+export type WipeCompanyMutationError = ErrorType<void>;
+
+/**
+ * @summary Wipe all tenant data for a company, keeping the company record (Global Super Admin only)
+ */
+export const useWipeCompany = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof wipeCompany>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof wipeCompany>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getWipeCompanyMutationOptions(options));
+};
+
+/**
+ * @summary Permanently delete a company and all its data (Global Super Admin only)
+ */
+export const getDeleteCompanyUrl = (id: string) => {
+  return `/api/global/companies/${id}`;
+};
+
+export const deleteCompany = async (
+  id: string,
+  options?: RequestInit,
+): Promise<DeleteCompanyResult> => {
+  return customFetch<DeleteCompanyResult>(getDeleteCompanyUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteCompanyMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteCompany>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteCompany>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteCompany"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteCompany>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteCompany(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteCompanyMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteCompany>>
+>;
+
+export type DeleteCompanyMutationError = ErrorType<void>;
+
+/**
+ * @summary Permanently delete a company and all its data (Global Super Admin only)
+ */
+export const useDeleteCompany = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteCompany>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteCompany>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteCompanyMutationOptions(options));
 };
 
 /**
