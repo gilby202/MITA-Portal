@@ -2873,6 +2873,35 @@ async function wipeTenantData(companyId: string): Promise<void> {
   });
 }
 
+async function deleteCompanyClerkAccounts(
+  companyId: string,
+  excludeClerkIds: string[] = [],
+): Promise<{ removed: number; failed: number }> {
+  const result = await withAdminContext(() =>
+    pool.query<{ clerk_id: string }>(
+      "select clerk_id from portal_users where company_id = $1 and clerk_id is not null",
+      [companyId],
+    ),
+  );
+  const clerkIds = [...new Set(
+    result.rows.map((r) => r.clerk_id).filter((id) => !excludeClerkIds.includes(id)),
+  )];
+
+  let removed = 0;
+  let failed = 0;
+  const clerk = getClerkApiClient();
+  for (const clerkId of clerkIds) {
+    try {
+      await clerk.users.deleteUser(clerkId);
+      removed++;
+    } catch (err) {
+      failed++;
+      logger.warn({ clerkId, err }, "Failed to delete Clerk account during company cleanup");
+    }
+  }
+  return { removed, failed };
+}
+
 // Wipe all tenant data for a company (keeps the companies row).
 router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest, res) => {
   const companyId = req.params.id as string;
@@ -2901,6 +2930,9 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
     : null;
   const owner = ownerResult?.rows[0] ?? null;
 
+  const ownerClerkIds = owner?.clerk_id ? [owner.clerk_id] : [];
+  const clerkCleanup = await deleteCompanyClerkAccounts(companyId, ownerClerkIds);
+
   await wipeTenantData(companyId);
 
   // Re-create the owner portal_user so they can sign back in and re-provision the company.
@@ -2918,7 +2950,12 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
   // Re-seed defaults so the company has a usable baseline (PTO policy, SLA levels, etc.)
   await seedCompanyDefaults(companyId);
   await logGlobalAction(req.portalUser!.id, "wipe_company", "company", companyId,
-    `Wiped all tenant data for ${companyName}`, { companyName, ownerRestored: Boolean(owner) });
+    `Wiped all tenant data for ${companyName}; removed ${clerkCleanup.removed} Clerk account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`, {
+      companyName,
+      ownerRestored: Boolean(owner),
+      clerkAccountsRemoved: clerkCleanup.removed,
+      clerkAccountsFailed: clerkCleanup.failed,
+    });
   res.json({ id: companyId, name: companyName, wiped: true });
 });
 
@@ -2932,10 +2969,15 @@ router.delete("/global/companies/:id", requireGSA, async (req: AuthedRequest, re
   const co = await pool.query<{ id: string; name: string }>("select id, name from companies where id = $1", [companyId]);
   if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
   const companyName = co.rows[0].name;
+  const clerkCleanup = await deleteCompanyClerkAccounts(companyId);
   await wipeTenantData(companyId);
   await pool.query("delete from companies where id = $1", [companyId]);
   await logGlobalAction(req.portalUser!.id, "delete_company", "company", companyId,
-    `Permanently deleted company ${companyName}`, { companyName });
+    `Permanently deleted company ${companyName}; removed ${clerkCleanup.removed} Clerk account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`, {
+      companyName,
+      clerkAccountsRemoved: clerkCleanup.removed,
+      clerkAccountsFailed: clerkCleanup.failed,
+    });
   res.json({ id: companyId, name: companyName, deleted: true });
 });
 
