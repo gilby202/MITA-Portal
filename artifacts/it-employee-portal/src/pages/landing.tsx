@@ -134,10 +134,10 @@ export default function Landing() {
     <div className="min-h-[100dvh] bg-gradient-to-b from-gray-50 to-white px-4 py-10">
       <div className="mx-auto max-w-xl space-y-8">
         <div className="text-center">
-          <h1 className="text-3xl font-semibold tracking-tight text-foreground">
+          <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
             My IT Assistance Employee Portal
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-2 text-sm text-gray-500">
             Enter your company code to sign in, or create a new account.
           </p>
         </div>
