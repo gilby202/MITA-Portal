@@ -318,3 +318,8 @@
     inset: -1px;
   }
 }
+
+/* Hide Clerk's "Development mode" badge */
+.cl-badge {
+  display: none !important;
+}

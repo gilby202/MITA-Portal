@@ -96,6 +96,8 @@ const clerkAppearance = {
     formFieldInput: "border border-black bg-white text-black placeholder:text-gray-500",
     footerAction: { display: "none" },
     dividerLine: "bg-gray-200",
+    dividerRow: { display: "none" },
+    badge: { display: "none" },
     alert: "bg-red-50 border-red-200",
     otpCodeFieldInput: "border-gray-200 bg-white",
     formFieldRow: "mb-4",
@@ -117,6 +119,46 @@ function ClerkTokenSetup() {
     setAuthTokenGetter(getToken);
     return () => { setAuthTokenGetter(null); };
   }, [getToken]);
+
+  // Clerk renders a "Development mode" badge in dev key environments.
+  // Hide it via a MutationObserver — walk up from the text node until we
+  // reach an ancestor whose sibling elements contain actual form content,
+  // then hide that ancestor (the badge container).
+  useEffect(() => {
+    function hideClerkDevBadge() {
+      document.querySelectorAll<HTMLElement>("[class*='cl-']").forEach((el) => {
+        if (el.textContent?.trim() !== "Development mode") return;
+        // Walk up and hide the first ancestor that has no form-content siblings
+        let node: HTMLElement | null = el;
+        for (let i = 0; i < 8 && node && node !== document.body; i++) {
+          const parent = node.parentElement;
+          if (!parent || parent === document.body) {
+            node.style.setProperty("display", "none", "important");
+            return;
+          }
+          // If this node has siblings containing inputs or buttons, we've
+          // gone too high — hide the node itself at this level and stop.
+          const siblings = Array.from(parent.children) as HTMLElement[];
+          const hasSiblingContent = siblings.some(
+            (s) => s !== node && (s.querySelector("input,button,form") !== null),
+          );
+          if (hasSiblingContent) {
+            node.style.setProperty("display", "none", "important");
+            return;
+          }
+          node = parent;
+        }
+        if (node && node !== document.body) {
+          node.style.setProperty("display", "none", "important");
+        }
+      });
+    }
+    hideClerkDevBadge();
+    const observer = new MutationObserver(hideClerkDevBadge);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+
   return null;
 }
 
