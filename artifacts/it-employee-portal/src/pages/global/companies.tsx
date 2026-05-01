@@ -226,12 +226,11 @@ export default function GlobalCompaniesPage() {
             </TableHeader>
             <TableBody>
               {companies.map((company) => {
-                const isProtected = company.id === PROTECTED_ID || company.id === gsaViewingId;
-                const protectedReason = company.id === PROTECTED_ID
-                  ? "Primary company cannot be wiped or deleted"
-                  : company.id === gsaViewingId
-                    ? "Cannot wipe or delete the company you are currently supporting"
-                    : undefined;
+                const isDemoCompany = company.id === PROTECTED_ID;
+                // The company the GSA is actively cross-company viewing — hide
+                // wipe/delete entirely to prevent accidental self-wipe mid-session.
+                const isActivelyViewing = company.id === gsaViewingId;
+                const isProtected = isDemoCompany;
                 return (
                   <TableRow key={company.id}>
                     <TableCell>
@@ -308,26 +307,30 @@ export default function GlobalCompaniesPage() {
                             <ToggleLeft className="h-3.5 w-3.5 text-gray-400" />
                           )}
                         </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => !isProtected && setConfirmWipe(company)}
-                          disabled={isProtected}
-                          title={isProtected ? protectedReason : "Wipe all data (keep company record)"}
-                          className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-amber-500 hover:text-amber-600"}
-                        >
-                          <Eraser className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => !isProtected && openDeleteDialog(company)}
-                          disabled={isProtected}
-                          title={isProtected ? protectedReason : "Permanently delete company and all data"}
-                          className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-destructive hover:text-destructive"}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {!isActivelyViewing && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => !isProtected && setConfirmWipe(company)}
+                              disabled={isProtected}
+                              title={isProtected ? "Primary company cannot be wiped" : "Wipe all data (keep company record)"}
+                              className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-amber-500 hover:text-amber-600"}
+                            >
+                              <Eraser className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => !isProtected && openDeleteDialog(company)}
+                              disabled={isProtected}
+                              title={isProtected ? "Primary company cannot be deleted" : "Permanently delete company and all data"}
+                              className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-destructive hover:text-destructive"}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
