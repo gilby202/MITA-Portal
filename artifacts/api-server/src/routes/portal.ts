@@ -2790,7 +2790,17 @@ router.get("/global/companies", requireGSA, async (req: AuthedRequest, res) => {
        order by c.created_at asc
     `),
   );
-  res.json({ companies: rows.rows.map((r) => ({ ...r, isActive: r.is_active, userCount: Number(r.user_count) })) });
+  res.json({
+    companies: rows.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      isActive: r.is_active,
+      createdAt: r.created_at,
+      ownerName: r.owner_name,
+      userCount: Number(r.user_count),
+    })),
+  });
 });
 
 // Regenerate the join code for a company.
