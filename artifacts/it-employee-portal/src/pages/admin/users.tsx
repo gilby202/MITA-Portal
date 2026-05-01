@@ -138,13 +138,18 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
     }
   }
 
+  const isSelfEdit = editTarget?.id === currentUserId;
+
   async function submitEdit() {
     if (!editTarget) return;
     try {
-      await updateUser.mutateAsync({ id: editTarget.id, data: { name: form.name, email: form.email, role: form.role as never, department: form.department, status: form.status as never } });
+      const data = isSelfEdit
+        ? { email: form.email }
+        : { name: form.name, email: form.email, role: form.role as never, department: form.department, status: form.status as never };
+      await updateUser.mutateAsync({ id: editTarget.id, data });
       qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       setEditTarget(null);
-      toast({ title: "User updated" });
+      toast({ title: isSelfEdit ? "Email updated" : "User updated" });
     } catch (err: any) {
       const msg = err?.response?.data?.message ?? err?.message ?? "Failed to update user";
       toast({ title: "Could not update user", description: msg, variant: "destructive" });
@@ -235,6 +240,9 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                         <span className="font-medium text-sm truncate">{u.name}</span>
                       </UserLink>
                       <RoleBadge role={u.role} />
+                      {u.id === currentUserId && (
+                        <span className="text-xs text-muted-foreground font-medium">(You)</span>
+                      )}
                       {u.status === "disabled" && (
                         <Badge variant="destructive" className="text-xs">Disabled</Badge>
                       )}
@@ -243,29 +251,35 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                   </div>
 
                   <div className="flex items-center gap-1 flex-shrink-0">
-                    <Select
-                      value={u.role}
-                      onValueChange={async (newRole) => {
-                        try {
-                          await updateUser.mutateAsync({ id: u.id, data: { role: newRole as never } });
-                          qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
-                          toast({ title: `${u.name} promoted to ${ROLE_LABELS[newRole] ?? newRole}` });
-                        } catch {
-                          toast({ title: "Failed to update role", variant: "destructive" });
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-7 text-xs w-32 border-dashed">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ROLES.map((r) => (
-                          <SelectItem key={r} value={r} className="text-xs">{ROLE_LABELS[r] ?? r}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {u.id === currentUserId ? (
+                      <span className="inline-flex items-center h-7 px-2 text-xs text-muted-foreground border border-dashed rounded-md w-32 justify-center select-none" title="You cannot change your own role">
+                        {ROLE_LABELS[u.role] ?? u.role}
+                      </span>
+                    ) : (
+                      <Select
+                        value={u.role}
+                        onValueChange={async (newRole) => {
+                          try {
+                            await updateUser.mutateAsync({ id: u.id, data: { role: newRole as never } });
+                            qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
+                            toast({ title: `${u.name} promoted to ${ROLE_LABELS[newRole] ?? newRole}` });
+                          } catch {
+                            toast({ title: "Failed to update role", variant: "destructive" });
+                          }
+                        }}
+                      >
+                        <SelectTrigger className="h-7 text-xs w-32 border-dashed">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {ROLES.map((r) => (
+                            <SelectItem key={r} value={r} className="text-xs">{ROLE_LABELS[r] ?? r}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
 
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title="Edit user">
+                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                     <Button
@@ -301,9 +315,21 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
 
       <Dialog open={!!editTarget} onOpenChange={(v) => !v && setEditTarget(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Edit User — {editTarget?.name}</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>{isSelfEdit ? "Update Your Email" : `Edit User — ${editTarget?.name}`}</DialogTitle>
+          </DialogHeader>
           <div className="space-y-4 py-2">
-            <UserFormFields form={form} setField={setField} showStatus={true} />
+            {isSelfEdit ? (
+              <>
+                <p className="text-sm text-muted-foreground">You can update your own email address. Other profile fields can only be changed by another admin.</p>
+                <div className="space-y-1.5">
+                  <Label>Email</Label>
+                  <Input type="email" value={form.email} onChange={(e) => setField("email", e.target.value)} placeholder="you@company.com" />
+                </div>
+              </>
+            ) : (
+              <UserFormFields form={form} setField={setField} showStatus={true} />
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditTarget(null)}>Cancel</Button>
