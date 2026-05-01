@@ -131,126 +131,128 @@ export default function Landing() {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-gradient-to-b from-gray-50 to-white px-4 py-10">
-      <div className="mx-auto max-w-xl space-y-8">
-        <div className="text-center">
-          <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
+    <div
+      className="min-h-[100dvh] bg-cover bg-center bg-no-repeat px-4 py-10"
+      style={{ backgroundImage: `url('${import.meta.env.BASE_URL}bg-tech.png')` }}
+    >
+      {/* Subtle dark overlay for contrast */}
+      <div className="fixed inset-0 bg-black/40 pointer-events-none" />
+
+      <div className="relative mx-auto max-w-xl space-y-6">
+        <div className="text-center pt-4">
+          <h1 className="text-3xl font-bold tracking-tight text-white drop-shadow-lg">
             My IT Assistance Employee Portal
           </h1>
-          <p className="mt-2 text-sm text-gray-500">
+          <p className="mt-2 text-sm text-blue-200">
             Enter your company code to sign in, or create a new account.
           </p>
         </div>
 
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-primary" />
-              <CardTitle>Sign in with a company code</CardTitle>
-            </div>
-            <CardDescription>
-              Your administrator will share a 6-character code with you.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={onFormSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <div className="flex-1 relative" ref={containerRef}>
-                <Label htmlFor="company-code">Company code</Label>
-                <Input
-                  ref={inputRef}
-                  id="company-code"
-                  value={code}
-                  onChange={(e) => {
-                    setCode(e.target.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, "").slice(0, 6));
-                    if (codeError) setCodeError(false);
-                    setDropdownOpen(true);
-                  }}
-                  onFocus={() => setDropdownOpen(true)}
-                  placeholder="e.g. MYTA3K"
-                  autoComplete="off"
-                  spellCheck={false}
-                  maxLength={6}
-                  data-testid="input-company-code"
-                  className={`transition-colors ${codeError ? "border-destructive focus-visible:ring-destructive" : ""} ${shaking ? "animate-shake" : ""}`}
-                />
+        {/* Sign-in card */}
+        <div className="rounded-xl border border-white/20 bg-white/10 backdrop-blur-md shadow-2xl p-6">
+          <div className="flex items-center gap-2 mb-1">
+            <KeyRound className="h-5 w-5 text-blue-300" />
+            <h2 className="text-base font-semibold text-white">Sign in with a company code</h2>
+          </div>
+          <p className="text-sm text-blue-200 mb-4">
+            Your administrator will share a 6-character code with you.
+          </p>
+          <form onSubmit={onFormSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1 relative" ref={containerRef}>
+              <Label htmlFor="company-code" className="text-white/90 mb-1 block text-sm">
+                Company code
+              </Label>
+              <Input
+                ref={inputRef}
+                id="company-code"
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, "").slice(0, 6));
+                  if (codeError) setCodeError(false);
+                  setDropdownOpen(true);
+                }}
+                onFocus={() => setDropdownOpen(true)}
+                placeholder="e.g. MYTA3K"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={6}
+                data-testid="input-company-code"
+                className={`bg-white text-gray-900 placeholder:text-gray-400 border-white/40 focus:border-blue-400 transition-colors ${codeError ? "border-red-400 focus-visible:ring-red-400" : ""} ${shaking ? "animate-shake" : ""}`}
+              />
 
-                {/* History dropdown */}
-                {showDropdown && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-md border border-gray-200 bg-white shadow-lg dark:bg-gray-900 dark:border-gray-700 overflow-hidden">
-                    <div className="px-3 py-1.5 border-b border-gray-100 dark:border-gray-800 flex items-center gap-1.5">
-                      <Clock className="h-3 w-3 text-gray-400" />
-                      <span className="text-[11px] font-medium text-gray-400 uppercase tracking-wider">Recent</span>
-                    </div>
-                    <ul>
-                      {filteredHistory.map((entry) => (
-                        <li key={entry.code}>
+              {/* History dropdown */}
+              {showDropdown && (
+                <div className="absolute left-0 right-0 top-full mt-1 z-50 rounded-md border border-white/20 bg-slate-900/95 backdrop-blur-md shadow-2xl overflow-hidden">
+                  <div className="px-3 py-1.5 border-b border-white/10 flex items-center gap-1.5">
+                    <Clock className="h-3 w-3 text-blue-400" />
+                    <span className="text-[11px] font-medium text-blue-300 uppercase tracking-wider">Recent</span>
+                  </div>
+                  <ul>
+                    {filteredHistory.map((entry) => (
+                      <li key={entry.code}>
+                        <button
+                          type="button"
+                          className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-white/10 transition-colors group"
+                          onPointerDown={(e) => e.preventDefault()}
+                          onClick={() => onSelectHistory(entry)}
+                        >
+                          <code className="font-mono text-sm font-semibold text-blue-300 tracking-widest min-w-[56px]">
+                            {entry.code}
+                          </code>
+                          <span className="flex-1 text-sm text-gray-300 truncate">
+                            {entry.name}
+                          </span>
                           <button
                             type="button"
-                            className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors group"
-                            onPointerDown={(e) => e.preventDefault()}
-                            onClick={() => onSelectHistory(entry)}
+                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-white/20 transition-all shrink-0"
+                            aria-label={`Remove ${entry.code}`}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => onDeleteHistory(e, entry)}
                           >
-                            <code className="font-mono text-sm font-semibold text-gray-900 dark:text-gray-100 tracking-widest min-w-[56px]">
-                              {entry.code}
-                            </code>
-                            <span className="flex-1 text-sm text-gray-500 dark:text-gray-400 truncate">
-                              {entry.name}
-                            </span>
-                            <button
-                              type="button"
-                              className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-gray-200 dark:hover:bg-gray-700 transition-all shrink-0"
-                              aria-label={`Remove ${entry.code}`}
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => onDeleteHistory(e, entry)}
-                            >
-                              <X className="h-3 w-3 text-gray-400" />
-                            </button>
+                            <X className="h-3 w-3 text-gray-400" />
                           </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-                {codeError && (
-                  <p className="mt-1.5 text-sm text-destructive">
-                    Code not recognized — please check and try again.
-                  </p>
-                )}
-              </div>
-              <Button
-                type="submit"
-                disabled={submitting || code.trim().length !== 6}
-                data-testid="button-submit-code"
-              >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Continue"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Plus className="h-5 w-5 text-primary" />
-              <CardTitle>Create a new company account</CardTitle>
+              {codeError && (
+                <p className="mt-1.5 text-sm text-red-300">
+                  Code not recognized — please check and try again.
+                </p>
+              )}
             </div>
-            <CardDescription>
-              Set up a brand-new workspace and become its administrator. You'll get a
-              6-character join code to share with your team.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
             <Button
-              variant="default"
-              className="w-full sm:w-auto"
-              onClick={() => setLocation("/create-company")}
-              data-testid="button-create-company"
+              type="submit"
+              disabled={submitting || code.trim().length !== 6}
+              className="bg-blue-600 hover:bg-blue-500 text-white border-0 shadow-lg"
+              data-testid="button-submit-code"
             >
-              Create company
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : "Continue"}
             </Button>
-          </CardContent>
-        </Card>
+          </form>
+        </div>
+
+        {/* Create company card */}
+        <div className="rounded-xl border border-white/20 bg-white/10 backdrop-blur-md shadow-2xl p-6">
+          <div className="flex items-center gap-2 mb-1">
+            <Plus className="h-5 w-5 text-blue-300" />
+            <h2 className="text-base font-semibold text-white">Create a new company account</h2>
+          </div>
+          <p className="text-sm text-blue-200 mb-4">
+            Set up a brand-new workspace and become its administrator. You'll get a
+            6-character join code to share with your team.
+          </p>
+          <Button
+            className="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white border-0 shadow-lg"
+            onClick={() => setLocation("/create-company")}
+            data-testid="button-create-company"
+          >
+            Create company
+          </Button>
+        </div>
       </div>
     </div>
   );

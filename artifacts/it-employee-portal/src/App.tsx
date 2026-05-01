@@ -206,8 +206,12 @@ function SignInPage() {
   if (!companyChecked) return null;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-6 bg-slate-900 px-4 py-8">
-      <div className="w-full max-w-md">
+    <div
+      className="flex min-h-[100dvh] flex-col items-center justify-center gap-6 bg-cover bg-center bg-no-repeat px-4 py-8"
+      style={{ backgroundImage: `url('${import.meta.env.BASE_URL}bg-tech.png')` }}
+    >
+      <div className="fixed inset-0 bg-black/40 pointer-events-none" />
+      <div className="relative w-full max-w-md">
         <Button
           variant="ghost"
           size="sm"
