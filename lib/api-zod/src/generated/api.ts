@@ -224,6 +224,8 @@ export const WipeCompanyResponse = zod.object({
   id: zod.string(),
   name: zod.string(),
   wiped: zod.boolean(),
+  clerkAccountsRemoved: zod.number(),
+  clerkAccountsFailed: zod.number(),
 });
 
 /**
@@ -237,6 +239,8 @@ export const DeleteCompanyResponse = zod.object({
   id: zod.string(),
   name: zod.string(),
   deleted: zod.boolean(),
+  clerkAccountsRemoved: zod.number(),
+  clerkAccountsFailed: zod.number(),
 });
 
 /**

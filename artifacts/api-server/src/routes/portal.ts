@@ -3097,7 +3097,7 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
       clerkAccountsRemoved: clerkCleanup.removed,
       clerkAccountsFailed: clerkCleanup.failed,
     });
-  res.json({ id: companyId, name: companyName, wiped: true });
+  res.json({ id: companyId, name: companyName, wiped: true, clerkAccountsRemoved: clerkCleanup.removed, clerkAccountsFailed: clerkCleanup.failed });
 });
 
 // Permanently delete a company and all its data.
@@ -3119,7 +3119,7 @@ router.delete("/global/companies/:id", requireGSA, async (req: AuthedRequest, re
       clerkAccountsRemoved: clerkCleanup.removed,
       clerkAccountsFailed: clerkCleanup.failed,
     });
-  res.json({ id: companyId, name: companyName, deleted: true });
+  res.json({ id: companyId, name: companyName, deleted: true, clerkAccountsRemoved: clerkCleanup.removed, clerkAccountsFailed: clerkCleanup.failed });
 });
 
 // Global audit log.

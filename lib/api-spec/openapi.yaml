@@ -3548,14 +3548,18 @@ components:
         id: { type: string }
         name: { type: string }
         wiped: { type: boolean }
-      required: [id, name, wiped]
+        clerkAccountsRemoved: { type: integer }
+        clerkAccountsFailed: { type: integer }
+      required: [id, name, wiped, clerkAccountsRemoved, clerkAccountsFailed]
     DeleteCompanyResult:
       type: object
       properties:
         id: { type: string }
         name: { type: string }
         deleted: { type: boolean }
-      required: [id, name, deleted]
+        clerkAccountsRemoved: { type: integer }
+        clerkAccountsFailed: { type: integer }
+      required: [id, name, deleted, clerkAccountsRemoved, clerkAccountsFailed]
     PublicCompany:
       type: object
       properties:

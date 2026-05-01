@@ -318,12 +318,16 @@ export interface WipeCompanyResult {
   id: string;
   name: string;
   wiped: boolean;
+  clerkAccountsRemoved: number;
+  clerkAccountsFailed: number;
 }
 
 export interface DeleteCompanyResult {
   id: string;
   name: string;
   deleted: boolean;
+  clerkAccountsRemoved: number;
+  clerkAccountsFailed: number;
 }
 
 export interface PublicCompany {

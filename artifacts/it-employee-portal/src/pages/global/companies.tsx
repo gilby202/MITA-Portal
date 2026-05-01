@@ -121,7 +121,20 @@ export default function GlobalCompaniesPage() {
   const wipeMutation = useWipeCompany({
     mutation: {
       onSuccess: (result) => {
-        toast({ title: `${result.name} wiped — all data erased, company record kept.` });
+        const clerkSummary = result.clerkAccountsRemoved === 1
+          ? "1 Clerk account removed."
+          : `${result.clerkAccountsRemoved} Clerk accounts removed.`;
+        toast({
+          title: `${result.name} wiped — all data erased, company record kept.`,
+          description: clerkSummary,
+        });
+        if (result.clerkAccountsFailed > 0) {
+          toast({
+            title: "Some Clerk accounts could not be removed",
+            description: `${result.clerkAccountsFailed} Clerk account${result.clerkAccountsFailed === 1 ? "" : "s"} failed to delete — manual cleanup may be needed.`,
+            variant: "destructive",
+          });
+        }
         queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
         setConfirmWipe(null);
       },
@@ -135,7 +148,20 @@ export default function GlobalCompaniesPage() {
   const deleteMutation = useDeleteCompany({
     mutation: {
       onSuccess: (result) => {
-        toast({ title: `${result.name} permanently deleted.` });
+        const clerkSummary = result.clerkAccountsRemoved === 1
+          ? "1 Clerk account removed."
+          : `${result.clerkAccountsRemoved} Clerk accounts removed.`;
+        toast({
+          title: `${result.name} permanently deleted.`,
+          description: clerkSummary,
+        });
+        if (result.clerkAccountsFailed > 0) {
+          toast({
+            title: "Some Clerk accounts could not be removed",
+            description: `${result.clerkAccountsFailed} Clerk account${result.clerkAccountsFailed === 1 ? "" : "s"} failed to delete — manual cleanup may be needed.`,
+            variant: "destructive",
+          });
+        }
         queryClient.invalidateQueries({ queryKey: getListGlobalCompaniesQueryKey() });
         setConfirmDelete(null);
         setDeleteNameInput("");

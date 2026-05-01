@@ -10,4 +10,6 @@ export interface WipeCompanyResult {
   id: string;
   name: string;
   wiped: boolean;
+  clerkAccountsRemoved: number;
+  clerkAccountsFailed: number;
 }

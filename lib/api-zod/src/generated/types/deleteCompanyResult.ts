@@ -10,4 +10,6 @@ export interface DeleteCompanyResult {
   id: string;
   name: string;
   deleted: boolean;
+  clerkAccountsRemoved: number;
+  clerkAccountsFailed: number;
 }
