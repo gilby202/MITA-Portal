@@ -134,7 +134,7 @@ function ticketRow(row: any) {
     assignedToId: row.assigned_to_id ?? null,
     assignedToName: row.assigned_to_name ?? null,
     createdById: row.created_by_id ?? null,
-    createdByName: row.created_by_name,
+    createdByName: row.created_by_name ?? "",
     billingStatus: row.billing_status ?? "Non-billable",
     dueDate: iso(row.due_date) ?? today(),
     updatedAt: iso(row.updated_at) ?? today(),
@@ -2205,7 +2205,7 @@ async function tickets(where = "", params: unknown[] = []) {
      from tickets t
      join clients c on c.id = t.client_id
      left join portal_users assignee on assignee.id = t.assigned_to_id
-     join portal_users creator on creator.id = t.created_by_id
+     left join portal_users creator on creator.id = t.created_by_id
      left join sla_levels sl on sl.id = t.sla_level_id
      ${where}
      order by t.updated_at desc`,
