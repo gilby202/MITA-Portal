@@ -244,6 +244,18 @@ export const DeleteCompanyResponse = zod.object({
 });
 
 /**
+ * @summary Count how many Clerk accounts from a cleanup audit entry still exist (Global Super Admin only)
+ */
+export const GetClerkOrphansParams = zod.object({
+  entryId: zod.coerce.string(),
+});
+
+export const GetClerkOrphansResponse = zod.object({
+  entryId: zod.string(),
+  orphanCount: zod.number(),
+});
+
+/**
  * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
  */
 export const RetryClerkCleanupParams = zod.object({

@@ -47,6 +47,7 @@ export * from "./checklistTemplate";
 export * from "./checklistTemplateItem";
 export * from "./checklistTemplateUpdateInput";
 export * from "./claimCompanyInput";
+export * from "./clerkOrphansResult";
 export * from "./client";
 export * from "./clientContact";
 export * from "./clientContactInput";

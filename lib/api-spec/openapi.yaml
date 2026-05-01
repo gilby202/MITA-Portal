@@ -265,6 +265,26 @@ paths:
         "400": { description: Protected company }
         "403": { description: Forbidden }
         "404": { description: Company not found }
+  /global/audit/{entryId}/clerk-orphans:
+    get:
+      operationId: getClerkOrphans
+      tags: [portal]
+      summary: Count how many Clerk accounts from a cleanup audit entry still exist (Global Super Admin only)
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Orphan count
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClerkOrphansResult"
+        "400": { description: Entry has no failedClerkIds }
+        "403": { description: Forbidden }
+        "404": { description: Audit entry not found }
   /global/audit/{entryId}/retry-clerk-cleanup:
     post:
       operationId: retryClerkCleanup
@@ -3562,6 +3582,12 @@ components:
         name: { type: string }
         isActive: { type: boolean }
       required: [id, name, isActive]
+    ClerkOrphansResult:
+      type: object
+      properties:
+        entryId: { type: string }
+        orphanCount: { type: integer }
+      required: [entryId, orphanCount]
     RetryClerkCleanupResult:
       type: object
       properties:

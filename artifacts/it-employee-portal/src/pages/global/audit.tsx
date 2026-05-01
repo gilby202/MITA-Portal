@@ -1,4 +1,4 @@
-import { useListGlobalAudit, useRetryClerkCleanup } from "@workspace/api-client-react";
+import { useListGlobalAudit, useRetryClerkCleanup, useGetClerkOrphans, getGetClerkOrphansQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,10 +26,16 @@ interface ClerkCleanupDetailsProps {
 function ClerkCleanupDetails({ metadata, entryId }: ClerkCleanupDetailsProps) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+
+  const hasFailedIdsEarly = Array.isArray(metadata?.failedClerkIds) && (metadata!.failedClerkIds as unknown[]).length > 0;
+  const orphanEntryId = hasFailedIdsEarly ? entryId : "";
+  const { data: orphanData, isLoading: orphanLoading } = useGetClerkOrphans(orphanEntryId);
+
   const retryMutation = useRetryClerkCleanup({
     mutation: {
       onSuccess: (result) => {
         queryClient.invalidateQueries({ queryKey: ["/api/global/audit"] });
+        queryClient.invalidateQueries({ queryKey: getGetClerkOrphansQueryKey(entryId) });
         const removed = result.removed;
         const failed = result.failed;
         const clerkSummary = removed === 1 ? "1 Clerk account removed." : `${removed} Clerk accounts removed.`;
@@ -53,11 +59,12 @@ function ClerkCleanupDetails({ metadata, entryId }: ClerkCleanupDetailsProps) {
 
   const removed = typeof metadata.clerkAccountsRemoved === "number" ? metadata.clerkAccountsRemoved : null;
   const failed = typeof metadata.clerkAccountsFailed === "number" ? metadata.clerkAccountsFailed : null;
-  const hasFailedIds = Array.isArray(metadata.failedClerkIds) && (metadata.failedClerkIds as unknown[]).length > 0;
+  const hasFailedIds = hasFailedIdsEarly;
 
   if (removed === null && failed === null) return null;
 
   const canRetry = failed !== null && failed > 0 && hasFailedIds;
+  const orphanCount = orphanData?.orphanCount ?? null;
 
   return (
     <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -87,7 +94,13 @@ function ClerkCleanupDetails({ metadata, entryId }: ClerkCleanupDetailsProps) {
           onClick={() => retryMutation.mutate({ entryId })}
         >
           <RotateCcw className={`h-3 w-3 ${retryMutation.isPending ? "animate-spin" : ""}`} />
-          {retryMutation.isPending ? "Retrying…" : "Retry Clerk cleanup"}
+          {retryMutation.isPending
+            ? "Retrying…"
+            : orphanLoading
+              ? "Retry Clerk cleanup"
+              : orphanCount !== null
+                ? `${orphanCount} orphaned account${orphanCount !== 1 ? "s" : ""} remaining · Retry Clerk cleanup`
+                : "Retry Clerk cleanup"}
         </Button>
       )}
     </div>

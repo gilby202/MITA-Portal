@@ -314,6 +314,11 @@ export interface CompanyStatusResult {
   isActive: boolean;
 }
 
+export interface ClerkOrphansResult {
+  entryId: string;
+  orphanCount: number;
+}
+
 export interface RetryClerkCleanupResult {
   entryId: string;
   removed: number;

@@ -3131,6 +3131,40 @@ router.delete("/global/companies/:id", requireGSA, async (req: AuthedRequest, re
   res.json({ id: companyId, name: companyName, deleted: true, clerkAccountsRemoved: clerkCleanup.removed, clerkAccountsFailed: clerkCleanup.failed });
 });
 
+// Return count of Clerk accounts (from an audit entry's failedClerkIds) that still exist in Clerk.
+router.get("/global/audit/:entryId/clerk-orphans", requireGSA, async (req: AuthedRequest, res) => {
+  const entryId = req.params.entryId as string;
+  const entryResult = await pool.query<{ id: string; metadata: Record<string, unknown> }>(
+    "select id, metadata from global_actions_log where id = $1",
+    [entryId],
+  );
+  const entry = entryResult.rows[0];
+  if (!entry) { res.status(404).json({ message: "Audit entry not found" }); return; }
+  const failedClerkIds = Array.isArray(entry.metadata?.failedClerkIds)
+    ? (entry.metadata.failedClerkIds as unknown[]).filter((id): id is string => typeof id === "string")
+    : [];
+  if (failedClerkIds.length === 0) {
+    res.status(400).json({ message: "Audit entry has no failed Clerk IDs" });
+    return;
+  }
+  const clerk = getClerkApiClient();
+  let orphanCount = 0;
+  for (const clerkId of failedClerkIds) {
+    try {
+      await clerk.users.getUser(clerkId);
+      orphanCount++;
+    } catch (err) {
+      // Only treat a true 404 (account gone) as "not an orphan"; any other error is unexpected
+      const status = (err as { status?: number })?.status;
+      if (status !== 404) {
+        req.log.warn({ clerkId, err }, "Unexpected error checking Clerk orphan status");
+        // Do not count this ID but continue; surface via orphanCount being conservative
+      }
+    }
+  }
+  res.json({ entryId, orphanCount });
+});
+
 // Retry Clerk account cleanup using the failed Clerk IDs stored in an audit log entry.
 // Works for both wipe_company and delete_company entries (even after the company is deleted)
 // because it reads the failedClerkIds directly from the audit entry metadata.

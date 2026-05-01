@@ -45,6 +45,7 @@ import type {
   ChecklistTemplate,
   ChecklistTemplateUpdateInput,
   ClaimCompanyInput,
+  ClerkOrphansResult,
   Client,
   ClientContact,
   ClientContactInput,
@@ -1497,6 +1498,94 @@ export const useDeleteCompany = <
 > => {
   return useMutation(getDeleteCompanyMutationOptions(options));
 };
+
+/**
+ * @summary Count how many Clerk accounts from a cleanup audit entry still exist (Global Super Admin only)
+ */
+export const getGetClerkOrphansUrl = (entryId: string) => {
+  return `/api/global/audit/${entryId}/clerk-orphans`;
+};
+
+export const getClerkOrphans = async (
+  entryId: string,
+  options?: RequestInit,
+): Promise<ClerkOrphansResult> => {
+  return customFetch<ClerkOrphansResult>(getGetClerkOrphansUrl(entryId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetClerkOrphansQueryKey = (entryId: string) => {
+  return [`/api/global/audit/${entryId}/clerk-orphans`] as const;
+};
+
+export const getGetClerkOrphansQueryOptions = <
+  TData = Awaited<ReturnType<typeof getClerkOrphans>>,
+  TError = ErrorType<void>,
+>(
+  entryId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getClerkOrphans>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetClerkOrphansQueryKey(entryId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getClerkOrphans>>> = ({
+    signal,
+  }) => getClerkOrphans(entryId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!entryId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getClerkOrphans>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetClerkOrphansQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getClerkOrphans>>
+>;
+export type GetClerkOrphansQueryError = ErrorType<void>;
+
+/**
+ * @summary Count how many Clerk accounts from a cleanup audit entry still exist (Global Super Admin only)
+ */
+
+export function useGetClerkOrphans<
+  TData = Awaited<ReturnType<typeof getClerkOrphans>>,
+  TError = ErrorType<void>,
+>(
+  entryId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getClerkOrphans>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetClerkOrphansQueryOptions(entryId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
