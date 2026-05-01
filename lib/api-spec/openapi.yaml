@@ -205,6 +205,26 @@ paths:
                 $ref: "#/components/schemas/CompanyStatusResult"
         "403": { description: Forbidden }
         "404": { description: Company not found }
+  /global/companies/{id}/export:
+    get:
+      operationId: exportCompanyData
+      tags: [portal]
+      summary: Export all tenant data as a ZIP of CSVs (Global Super Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: ZIP archive containing CSV exports of all major tenant tables
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "403": { description: Forbidden }
+        "404": { description: Company not found }
   /global/companies/{id}/wipe:
     post:
       operationId: wipeCompany

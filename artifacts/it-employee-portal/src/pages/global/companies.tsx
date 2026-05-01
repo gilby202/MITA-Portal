@@ -43,7 +43,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2, Eraser, Trash2, Lock } from "lucide-react";
+import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2, Eraser, Trash2, Lock, Download } from "lucide-react";
 import { format } from "date-fns";
 
 function copyToClipboard(text: string) {
@@ -78,6 +78,8 @@ export default function GlobalCompaniesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [createdCode, setCreatedCode] = useState<{ name: string; code: string } | null>(null);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [exportedIds, setExportedIds] = useState<Set<string>>(new Set());
 
   const regenerateMutation = useRegenerateCompanyCode({
     mutation: {
@@ -168,6 +170,34 @@ export default function GlobalCompaniesPage() {
   function openDeleteDialog(company: GlobalCompany) {
     setDeleteNameInput("");
     setConfirmDelete(company);
+  }
+
+  async function handleExport(company: GlobalCompany) {
+    if (exportingId) return;
+    setExportingId(company.id);
+    try {
+      const res = await fetch(`/api/global/companies/${company.id}/export`, {
+        credentials: "include",
+      });
+      if (!res.ok) {
+        throw new Error(`Export failed: ${res.status}`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const disposition = res.headers.get("content-disposition") ?? "";
+      const match = disposition.match(/filename="([^"]+)"/);
+      a.download = match?.[1] ?? `${company.name}_export.zip`;
+      a.href = url;
+      a.click();
+      URL.revokeObjectURL(url);
+      setExportedIds((prev) => new Set(prev).add(company.id));
+      toast({ title: `Export downloaded for ${company.name}` });
+    } catch {
+      toast({ title: "Export failed — please try again before proceeding", variant: "destructive" });
+    } finally {
+      setExportingId(null);
+    }
   }
 
   if (isLoading) {
@@ -554,21 +584,38 @@ export default function GlobalCompaniesPage() {
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={wipeMutation.isPending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (confirmWipe) {
-                  wipeMutation.mutate({ id: confirmWipe.id });
-                }
-              }}
-              disabled={wipeMutation.isPending}
-              className="bg-amber-600 hover:bg-amber-700 text-white"
+          <AlertDialogFooter className="flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              disabled={!!exportingId || wipeMutation.isPending}
+              onClick={() => confirmWipe && handleExport(confirmWipe)}
             >
-              {wipeMutation.isPending ? (
-                <><Loader2 className="h-4 w-4 animate-spin mr-2" />Wiping…</>
-              ) : "Yes, wipe all data"}
-            </AlertDialogAction>
+              {exportingId === confirmWipe?.id ? (
+                <><Loader2 className="h-3.5 w-3.5 animate-spin" />Exporting…</>
+              ) : confirmWipe && exportedIds.has(confirmWipe.id) ? (
+                <><CheckCircle2 className="h-3.5 w-3.5 text-green-600" />Export again</>
+              ) : (
+                <><Download className="h-3.5 w-3.5" />Export data first</>
+              )}
+            </Button>
+            <div className="flex gap-2 justify-end">
+              <AlertDialogCancel disabled={wipeMutation.isPending}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  if (confirmWipe) {
+                    wipeMutation.mutate({ id: confirmWipe.id });
+                  }
+                }}
+                disabled={wipeMutation.isPending || !confirmWipe || !exportedIds.has(confirmWipe.id)}
+                className="bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                {wipeMutation.isPending ? (
+                  <><Loader2 className="h-4 w-4 animate-spin mr-2" />Wiping…</>
+                ) : "Yes, wipe all data"}
+              </AlertDialogAction>
+            </div>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -613,27 +660,49 @@ export default function GlobalCompaniesPage() {
               autoComplete="off"
             />
           </div>
-          <DialogFooter>
+          <DialogFooter className="flex-col-reverse sm:flex-row sm:justify-between sm:items-center gap-2">
             <Button
               variant="outline"
-              onClick={() => { setConfirmDelete(null); setDeleteNameInput(""); }}
-              disabled={deleteMutation.isPending}
+              size="sm"
+              className="gap-1.5"
+              disabled={!!exportingId || deleteMutation.isPending}
+              onClick={() => confirmDelete && handleExport(confirmDelete)}
             >
-              Cancel
+              {exportingId === confirmDelete?.id ? (
+                <><Loader2 className="h-3.5 w-3.5 animate-spin" />Exporting…</>
+              ) : confirmDelete && exportedIds.has(confirmDelete.id) ? (
+                <><CheckCircle2 className="h-3.5 w-3.5 text-green-600" />Export again</>
+              ) : (
+                <><Download className="h-3.5 w-3.5" />Export data first</>
+              )}
             </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                if (confirmDelete) {
-                  deleteMutation.mutate({ id: confirmDelete.id });
+            <div className="flex gap-2 justify-end">
+              <Button
+                variant="outline"
+                onClick={() => { setConfirmDelete(null); setDeleteNameInput(""); }}
+                disabled={deleteMutation.isPending}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  if (confirmDelete) {
+                    deleteMutation.mutate({ id: confirmDelete.id });
+                  }
+                }}
+                disabled={
+                  deleteMutation.isPending ||
+                  deleteNameInput !== confirmDelete?.name ||
+                  !confirmDelete ||
+                  !exportedIds.has(confirmDelete.id)
                 }
-              }}
-              disabled={deleteMutation.isPending || deleteNameInput !== confirmDelete?.name}
-            >
-              {deleteMutation.isPending ? (
-                <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting…</>
-              ) : "Delete permanently"}
-            </Button>
+              >
+                {deleteMutation.isPending ? (
+                  <><Loader2 className="h-4 w-4 animate-spin mr-2" />Deleting…</>
+                ) : "Delete permanently"}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1243,6 +1243,93 @@ export const useUpdateCompanyStatus = <
 };
 
 /**
+ * @summary Export all tenant data as a ZIP of CSVs (Global Super Admin only)
+ */
+export const getExportCompanyDataUrl = (id: string) => {
+  return `/api/global/companies/${id}/export`;
+};
+
+export const exportCompanyData = async (
+  id: string,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getExportCompanyDataUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getExportCompanyDataQueryKey = (id: string) => {
+  return [`/api/global/companies/${id}/export`] as const;
+};
+
+export const getExportCompanyDataQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportCompanyData>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof exportCompanyData>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportCompanyDataQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof exportCompanyData>>
+  > = ({ signal }) => exportCompanyData(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportCompanyData>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ExportCompanyDataQueryResult = NonNullable<
+  Awaited<ReturnType<typeof exportCompanyData>>
+>;
+export type ExportCompanyDataQueryError = ErrorType<void>;
+
+/**
+ * @summary Export all tenant data as a ZIP of CSVs (Global Super Admin only)
+ */
+
+export function useExportCompanyData<
+  TData = Awaited<ReturnType<typeof exportCompanyData>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof exportCompanyData>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getExportCompanyDataQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary Wipe all tenant data for a company, keeping the company record (Global Super Admin only)
  */
 export const getWipeCompanyUrl = (id: string) => {

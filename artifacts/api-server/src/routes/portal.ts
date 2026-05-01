@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { Readable } from "node:stream";
+import archiver from "archiver";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getAuth, createClerkClient } from "@clerk/express";
 import { pool } from "@workspace/db";
@@ -2924,6 +2926,116 @@ async function deleteCompanyClerkAccounts(
   }
   return { removed, failed };
 }
+
+// ---------------------------------------------------------------------------
+// Export tenant data as a ZIP of CSVs
+// ---------------------------------------------------------------------------
+
+/** Convert an array of row objects to a RFC-4180 CSV string. */
+function rowsToCsv(rows: Record<string, unknown>[]): string {
+  if (rows.length === 0) return "";
+  const headers = Object.keys(rows[0]);
+  const escape = (v: unknown): string => {
+    if (v === null || v === undefined) return "";
+    const s = v instanceof Date ? v.toISOString() : String(v);
+    if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  };
+  const header = headers.map(escape).join(",");
+  const body = rows.map((row) => headers.map((h) => escape(row[h])).join(",")).join("\n");
+  return `${header}\n${body}`;
+}
+
+// Major tenant tables to include in the export (order doesn't matter for reads).
+const EXPORT_TABLES = [
+  "portal_users",
+  "clients",
+  "client_contacts",
+  "client_notes",
+  "tickets",
+  "ticket_comments",
+  "assets",
+  "asset_assignment_history",
+  "sops",
+  "sop_revisions",
+  "announcements",
+  "time_entries",
+  "pto_requests",
+  "tasks",
+  "activity_logs",
+  "vault_items",
+  "badge_definitions",
+  "user_badges",
+] as const;
+
+// Export all tenant data for a company as a ZIP archive containing CSVs.
+router.get("/global/companies/:id/export", requireGSA, async (req: AuthedRequest, res) => {
+  const companyId = req.params.id as string;
+  const co = await pool.query<{ id: string; name: string }>(
+    "select id, name from companies where id = $1",
+    [companyId],
+  );
+  if (!co.rows[0]) {
+    res.status(404).json({ message: "Company not found" });
+    return;
+  }
+  const companyName = co.rows[0].name.replace(/[^a-z0-9_\-]/gi, "_");
+  const timestamp = new Date().toISOString().slice(0, 10);
+  const filename = `${companyName}_export_${timestamp}.zip`;
+
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+
+  const archive = archiver("zip", { zlib: { level: 6 } });
+  archive.on("error", (err) => {
+    req.log.error({ err }, "Error creating company data export archive");
+    if (!res.headersSent) res.status(500).end();
+  });
+  archive.pipe(res);
+
+  const succeeded: string[] = [];
+  const failed: Array<{ table: string; error: string }> = [];
+
+  for (const table of EXPORT_TABLES) {
+    try {
+      const result = await withAdminContext(() =>
+        pool.query(`select * from ${table} where company_id = $1`, [companyId]),
+      );
+      const csv = rowsToCsv(result.rows as Record<string, unknown>[]);
+      const buf = Buffer.from(csv, "utf8");
+      archive.append(Readable.from(buf), { name: `${table}.csv` });
+      succeeded.push(table);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      req.log.warn({ err, table }, "Table export failed; recording in manifest");
+      failed.push({ table, error: msg });
+    }
+  }
+
+  // Always include a manifest so the recipient knows what is and isn't in the ZIP.
+  const manifest = {
+    exportedAt: new Date().toISOString(),
+    companyId,
+    companyName: co.rows[0].name,
+    succeeded,
+    failed,
+  };
+  archive.append(Readable.from(Buffer.from(JSON.stringify(manifest, null, 2), "utf8")), {
+    name: "_manifest.json",
+  });
+
+  await archive.finalize();
+  await logGlobalAction(
+    req.portalUser!.id,
+    "export_company_data",
+    "company",
+    companyId,
+    `Exported data for ${co.rows[0].name}; ${succeeded.length} table(s) exported${failed.length > 0 ? `, ${failed.length} table(s) failed` : ""}`,
+    { succeeded: succeeded.length, failed: failed.length },
+  );
+});
 
 // Wipe all tenant data for a company (keeps the companies row).
 router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest, res) => {

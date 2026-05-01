@@ -207,6 +207,13 @@ export const UpdateCompanyStatusResponse = zod.object({
 });
 
 /**
+ * @summary Export all tenant data as a ZIP of CSVs (Global Super Admin only)
+ */
+export const ExportCompanyDataParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+/**
  * @summary Wipe all tenant data for a company, keeping the company record (Global Super Admin only)
  */
 export const WipeCompanyParams = zod.object({
