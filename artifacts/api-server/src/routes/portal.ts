@@ -2113,6 +2113,19 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
       }
     }
 
+    // Company suspension check: block non-GSA users whose company has been
+    // deactivated. GSAs are always allowed through so they can view and
+    // reactivate the company from the Global Admin panel.
+    if (!user.globalSuperAdmin) {
+      const activeCheck = await pool.query<{ is_active: boolean }>(
+        "select is_active from companies where id = $1",
+        [user.companyId],
+      );
+      if (activeCheck.rows[0] && !activeCheck.rows[0].is_active) {
+        return { type: "bail", status: 403, message: "Your company account has been suspended. Please contact support." };
+      }
+    }
+
     // Inactivity timeout: skip for users who just authenticated via Clerk.
     // Pass user.companyId so the settings read is scoped to this tenant —
     // we're inside withAdminContext which has no tenant GUC set.
@@ -2777,7 +2790,7 @@ router.get("/global/companies", requireGSA, async (req: AuthedRequest, res) => {
        order by c.created_at asc
     `),
   );
-  res.json({ companies: rows.rows.map((r) => ({ ...r, userCount: Number(r.user_count) })) });
+  res.json({ companies: rows.rows.map((r) => ({ ...r, isActive: r.is_active, userCount: Number(r.user_count) })) });
 });
 
 // Regenerate the join code for a company.
