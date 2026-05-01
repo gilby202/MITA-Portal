@@ -1,14 +1,48 @@
 import { useListGlobalAudit } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ClipboardList, RefreshCw } from "lucide-react";
+import { ClipboardList, RefreshCw, AlertTriangle, UserMinus } from "lucide-react";
 import { useDateFormat } from "@/hooks/use-date-format";
 
 const ACTION_COLORS: Record<string, string> = {
   regenerate_code: "bg-amber-100 text-amber-800 border-amber-200",
   deactivate: "bg-red-100 text-red-800 border-red-200",
   activate: "bg-green-100 text-green-800 border-green-200",
+  wipe_company: "bg-orange-100 text-orange-800 border-orange-200",
+  delete_company: "bg-red-100 text-red-800 border-red-200",
 };
+
+const CLERK_CLEANUP_ACTIONS = new Set(["wipe_company", "delete_company"]);
+
+interface ClerkCleanupDetailsProps {
+  metadata: Record<string, unknown> | undefined;
+}
+
+function ClerkCleanupDetails({ metadata }: ClerkCleanupDetailsProps) {
+  if (!metadata) return null;
+
+  const removed = typeof metadata.clerkAccountsRemoved === "number" ? metadata.clerkAccountsRemoved : null;
+  const failed = typeof metadata.clerkAccountsFailed === "number" ? metadata.clerkAccountsFailed : null;
+
+  if (removed === null && failed === null) return null;
+
+  return (
+    <div className="flex items-center gap-2 mt-1 flex-wrap">
+      {removed !== null && (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <UserMinus className="h-3 w-3" />
+          {removed} Clerk account{removed !== 1 ? "s" : ""} removed
+        </span>
+      )}
+      {failed !== null && failed > 0 && (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+          <AlertTriangle className="h-3 w-3" />
+          {failed} account{failed !== 1 ? "s" : ""} failed to remove
+        </span>
+      )}
+    </div>
+  );
+}
 
 export default function GlobalAuditPage() {
   const { fmtDateTime } = useDateFormat();
@@ -75,6 +109,9 @@ export default function GlobalAuditPage() {
                     <> · target <code className="font-mono text-[11px]">{entry.targetId}</code></>
                   )}
                 </p>
+                {CLERK_CLEANUP_ACTIONS.has(entry.action) && (
+                  <ClerkCleanupDetails metadata={entry.metadata} />
+                )}
               </div>
               <div className="shrink-0 text-xs text-muted-foreground tabular-nums">
                 {fmtDateTime(entry.createdAt)}
