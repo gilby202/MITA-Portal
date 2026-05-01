@@ -39,6 +39,7 @@ import Landing from "@/pages/landing";
 import CreateCompany from "@/pages/create-company";
 import GlobalCompaniesPage from "@/pages/global/companies";
 import GlobalAuditPage from "@/pages/global/audit";
+import { Button } from "@/components/ui/button";
 
 const clerkPubKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const clerkProxyUrl = import.meta.env.VITE_CLERK_PROXY_URL;
@@ -206,6 +207,11 @@ function SignInPage() {
 
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-gray-50 px-4 py-8">
+      <div className="w-full max-w-md">
+        <Button variant="ghost" size="sm" onClick={() => setLocation("/", { replace: true })}>
+          Back
+        </Button>
+      </div>
       {companyName && (
         <div className="text-sm text-muted-foreground" data-testid="text-signing-into">
           Signing in to <span className="font-medium text-foreground">{companyName}</span>
