@@ -2813,14 +2813,17 @@ router.patch("/global/companies/:id/status", requireGSA, async (req: AuthedReque
 // Mirrors the TENANT_TABLES list in doSeed but ordered to respect FK constraints:
 //   - user_permission_overrides.user_id → portal_users  (must come first)
 //   - client_contacts.client_id → clients               (must come before clients)
+// Authoritative list kept in sync with the DB: SELECT table_name FROM
+// information_schema.columns WHERE column_name='company_id' AND table_schema='public'.
 const TENANT_WIPE_ORDER = [
-  "user_permission_overrides",
-  "client_contacts",
+  "user_permission_overrides",  // FK → portal_users
+  "client_contacts",            // FK → clients
   "client_notes",
   "user_profile_overrides",
   "profile_audit_log",
   "notification_preferences",
   "push_subscriptions",
+  "support_presences",
   "notifications",
   "badge_audit_log",
   "user_badges",
@@ -2877,14 +2880,45 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
     res.status(400).json({ message: "The primary My IT Assistance company cannot be wiped" });
     return;
   }
-  const co = await pool.query<{ id: string; name: string }>("select id, name from companies where id = $1", [companyId]);
+  const co = await pool.query<{ id: string; name: string; owner_user_id: string | null }>(
+    "select id, name, owner_user_id from companies where id = $1", [companyId]);
   if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
   const companyName = co.rows[0].name;
+  const ownerId = co.rows[0].owner_user_id;
+
+  // Save owner details before wiping so they can be re-created afterwards.
+  // The owner needs a valid portal_users row to log back in after the wipe.
+  type OwnerRow = {
+    id: string; clerk_id: string | null; name: string; email: string;
+    role: string; department: string; status: string;
+  };
+  const ownerResult = ownerId
+    ? await withAdminContext(() =>
+        pool.query<OwnerRow>(
+          "select id, clerk_id, name, email, role, department, status from portal_users where id = $1",
+          [ownerId],
+        ))
+    : null;
+  const owner = ownerResult?.rows[0] ?? null;
+
   await wipeTenantData(companyId);
+
+  // Re-create the owner portal_user so they can sign back in and re-provision the company.
+  if (owner) {
+    await withTenantContext(companyId, async () => {
+      await pool.query(
+        `insert into portal_users (id, clerk_id, name, email, role, department, status, company_id)
+         values ($1, $2, $3, $4, 'super_admin', $5, 'active', $6)
+         on conflict (id) do nothing`,
+        [owner.id, owner.clerk_id, owner.name, owner.email, owner.department || "Executive", companyId],
+      );
+    });
+  }
+
   // Re-seed defaults so the company has a usable baseline (PTO policy, SLA levels, etc.)
   await seedCompanyDefaults(companyId);
   await logGlobalAction(req.portalUser!.id, "wipe_company", "company", companyId,
-    `Wiped all tenant data for ${companyName}`, { companyName });
+    `Wiped all tenant data for ${companyName}`, { companyName, ownerRestored: Boolean(owner) });
   res.json({ id: companyId, name: companyName, wiped: true });
 });
 

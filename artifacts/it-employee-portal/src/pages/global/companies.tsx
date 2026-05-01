@@ -8,6 +8,7 @@ import {
   useCreateCompany,
   useWipeCompany,
   useDeleteCompany,
+  useGetSession,
   GlobalCompany,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,11 @@ export default function GlobalCompaniesPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useListGlobalCompanies();
+  const { data: session } = useGetSession();
   const companies = data?.companies ?? [];
+  // The GSA may be cross-company viewing: disable destructive actions on the
+  // company they are currently supporting to prevent accidental self-wipe.
+  const gsaViewingId = session?.gsaViewingCompany?.id ?? null;
 
   const [confirmRegen, setConfirmRegen] = useState<GlobalCompany | null>(null);
   const [confirmStatus, setConfirmStatus] = useState<GlobalCompany | null>(null);
@@ -221,7 +226,12 @@ export default function GlobalCompaniesPage() {
             </TableHeader>
             <TableBody>
               {companies.map((company) => {
-                const isProtected = company.id === PROTECTED_ID;
+                const isProtected = company.id === PROTECTED_ID || company.id === gsaViewingId;
+                const protectedReason = company.id === PROTECTED_ID
+                  ? "Primary company cannot be wiped or deleted"
+                  : company.id === gsaViewingId
+                    ? "Cannot wipe or delete the company you are currently supporting"
+                    : undefined;
                 return (
                   <TableRow key={company.id}>
                     <TableCell>
@@ -303,7 +313,7 @@ export default function GlobalCompaniesPage() {
                           variant="outline"
                           onClick={() => !isProtected && setConfirmWipe(company)}
                           disabled={isProtected}
-                          title={isProtected ? "Primary company cannot be wiped" : "Wipe all data (keep company record)"}
+                          title={isProtected ? protectedReason : "Wipe all data (keep company record)"}
                           className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-amber-500 hover:text-amber-600"}
                         >
                           <Eraser className="h-3.5 w-3.5" />
@@ -313,7 +323,7 @@ export default function GlobalCompaniesPage() {
                           variant="outline"
                           onClick={() => !isProtected && openDeleteDialog(company)}
                           disabled={isProtected}
-                          title={isProtected ? "Primary company cannot be deleted" : "Permanently delete company and all data"}
+                          title={isProtected ? protectedReason : "Permanently delete company and all data"}
                           className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-destructive hover:text-destructive"}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
