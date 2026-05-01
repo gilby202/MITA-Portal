@@ -9,6 +9,8 @@ import {
   useWipeCompany,
   useDeleteCompany,
   useGetSession,
+  useListGlobalAudit,
+  useRetryClerkCleanup,
   GlobalCompany,
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -43,7 +45,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2, Eraser, Trash2, Lock, Download } from "lucide-react";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { RefreshCw, Globe, Copy, ToggleLeft, ToggleRight, Eye, Plus, CheckCircle2, Loader2, Eraser, Trash2, Lock, Download, History, ClipboardList, AlertTriangle, UserMinus, RotateCcw } from "lucide-react";
 import { format } from "date-fns";
 
 function copyToClipboard(text: string) {
@@ -60,16 +63,107 @@ function formatCompanyDate(value: string | null | undefined) {
 const emptyForm = { name: "", email: "", firstName: "", lastName: "", position: "" };
 const PROTECTED_ID = "co-demo";
 
+const AUDIT_ACTION_COLORS: Record<string, string> = {
+  regenerate_code: "bg-amber-100 text-amber-800 border-amber-200",
+  deactivate: "bg-red-100 text-red-800 border-red-200",
+  activate: "bg-green-100 text-green-800 border-green-200",
+  wipe_company: "bg-orange-100 text-orange-800 border-orange-200",
+  delete_company: "bg-red-100 text-red-800 border-red-200",
+  retry_clerk_cleanup: "bg-blue-100 text-blue-800 border-blue-200",
+};
+
+const CLERK_CLEANUP_ACTIONS = new Set(["wipe_company", "delete_company", "retry_clerk_cleanup"]);
+
+interface ClerkCleanupDetailsProps {
+  metadata: Record<string, unknown> | undefined;
+  entryId: string;
+}
+
+function ClerkCleanupDetails({ metadata, entryId }: ClerkCleanupDetailsProps) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const retryMutation = useRetryClerkCleanup({
+    mutation: {
+      onSuccess: (result) => {
+        queryClient.invalidateQueries({ queryKey: ["/api/global/audit"] });
+        const removed = result.removed;
+        const failed = result.failed;
+        const clerkSummary = removed === 1 ? "1 Clerk account removed." : `${removed} Clerk accounts removed.`;
+        if (failed > 0) {
+          toast({
+            title: "Clerk cleanup partially succeeded",
+            description: `${clerkSummary} ${failed} account${failed === 1 ? "" : "s"} still failed — manual cleanup may be needed.`,
+            variant: "destructive",
+          });
+        } else {
+          toast({ title: "Clerk cleanup succeeded", description: clerkSummary });
+        }
+      },
+      onError: () => {
+        toast({ title: "Clerk cleanup retry failed", variant: "destructive" });
+      },
+    },
+  });
+
+  if (!metadata) return null;
+
+  const removed = typeof metadata.clerkAccountsRemoved === "number" ? metadata.clerkAccountsRemoved : null;
+  const failed = typeof metadata.clerkAccountsFailed === "number" ? metadata.clerkAccountsFailed : null;
+  const hasFailedIds = Array.isArray(metadata.failedClerkIds) && (metadata.failedClerkIds as unknown[]).length > 0;
+
+  if (removed === null && failed === null) return null;
+
+  const canRetry = failed !== null && failed > 0 && hasFailedIds;
+
+  return (
+    <div className="flex items-center gap-2 mt-1 flex-wrap">
+      {removed !== null && (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <UserMinus className="h-3 w-3" />
+          {removed} Clerk account{removed !== 1 ? "s" : ""} removed
+        </span>
+      )}
+      {failed !== null && failed > 0 && (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+          <AlertTriangle className="h-3 w-3" />
+          {failed} account{failed !== 1 ? "s" : ""} failed to remove
+        </span>
+      )}
+      {failed !== null && failed > 0 && !hasFailedIds && (
+        <span className="text-xs text-muted-foreground italic">
+          Manual cleanup required — retry unavailable for older entries
+        </span>
+      )}
+      {canRetry && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 px-2 text-xs gap-1"
+          disabled={retryMutation.isPending}
+          onClick={() => retryMutation.mutate({ entryId })}
+        >
+          <RotateCcw className={`h-3 w-3 ${retryMutation.isPending ? "animate-spin" : ""}`} />
+          {retryMutation.isPending ? "Retrying…" : "Retry Clerk cleanup"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export default function GlobalCompaniesPage() {
   const { toast } = useToast();
+  const { fmtDateTime } = useDateFormat();
   const queryClient = useQueryClient();
   const { data, isLoading, error } = useListGlobalCompanies();
   const { data: session } = useGetSession();
+  const { data: auditData } = useListGlobalAudit();
   const companies = data?.companies ?? [];
+  const allAuditEntries = auditData?.entries ?? [];
   // The GSA may be cross-company viewing: disable destructive actions on the
   // company they are currently supporting to prevent accidental self-wipe.
   const gsaViewingId = session?.gsaViewingCompany?.id ?? null;
 
+  const [historyCompany, setHistoryCompany] = useState<GlobalCompany | null>(null);
   const [confirmRegen, setConfirmRegen] = useState<GlobalCompany | null>(null);
   const [confirmStatus, setConfirmStatus] = useState<GlobalCompany | null>(null);
   const [confirmWipe, setConfirmWipe] = useState<GlobalCompany | null>(null);
@@ -335,6 +429,14 @@ export default function GlobalCompaniesPage() {
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setHistoryCompany(company)}
+                          title="View action history"
+                        >
+                          <History className="h-3.5 w-3.5" />
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
@@ -645,6 +747,67 @@ export default function GlobalCompaniesPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Per-company audit history dialog */}
+      <Dialog open={!!historyCompany} onOpenChange={(open) => { if (!open) setHistoryCompany(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[80vh] flex flex-col">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <ClipboardList className="h-5 w-5 text-violet-600" />
+              <DialogTitle>Action History — {historyCompany?.name}</DialogTitle>
+            </div>
+            <DialogDescription>
+              All Global Admin actions recorded for this company.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="overflow-y-auto flex-1 divide-y divide-border -mx-6 px-6">
+            {(() => {
+              const companyEntries = allAuditEntries.filter(
+                (e) => e.targetId === historyCompany?.id
+              );
+              if (companyEntries.length === 0) {
+                return (
+                  <p className="py-8 text-center text-muted-foreground text-sm">
+                    No actions recorded for this company yet.
+                  </p>
+                );
+              }
+              return companyEntries.map((entry) => (
+                <div key={entry.id} className="py-3 flex items-start gap-4">
+                  <div className="shrink-0 pt-0.5">
+                    <Badge
+                      variant="outline"
+                      className={`text-xs font-mono ${AUDIT_ACTION_COLORS[entry.action] ?? "bg-muted text-muted-foreground"}`}
+                    >
+                      {entry.action.replace(/_/g, " ")}
+                    </Badge>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm">{entry.summary}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      By <span className="font-medium">{entry.actorName}</span>
+                    </p>
+                    {CLERK_CLEANUP_ACTIONS.has(entry.action) && (
+                      <ClerkCleanupDetails
+                        metadata={entry.metadata}
+                        entryId={entry.id}
+                      />
+                    )}
+                  </div>
+                  <div className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {fmtDateTime(entry.createdAt)}
+                  </div>
+                </div>
+              ));
+            })()}
+          </div>
+          <DialogFooter className="pt-2">
+            <Button variant="outline" onClick={() => setHistoryCompany(null)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete company confirmation dialog — requires typing the company name */}
       <Dialog
