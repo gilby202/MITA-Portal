@@ -77,7 +77,7 @@ const clerkAppearance = {
   elements: {
     rootBox: "w-full",
     cardBox: "rounded-lg w-full overflow-hidden shadow-lg border border-gray-200",
-    card: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    card: "!shadow-none !border-0 !bg-white !rounded-none",
     footer: "!shadow-none !border-0 !bg-transparent !rounded-none",
     headerTitle: { color: "hsl(222, 47%, 11%)" },
     headerSubtitle: { color: "hsl(215.4, 16.3%, 46.9%)" },
@@ -94,7 +94,7 @@ const clerkAppearance = {
     socialButtonsBlockButton: "border border-gray-200 hover:bg-gray-50",
     socialButtonsBlockButton__google: { display: "none" },
     formButtonPrimary: "bg-primary hover:bg-primary/90 text-white",
-    formFieldInput: "border border-black bg-white text-black placeholder:text-gray-500",
+    formFieldInput: "border border-gray-300 bg-gray-100 text-gray-900 placeholder:text-gray-400 focus:border-blue-500",
     footerAction: { display: "none" },
     dividerLine: "bg-gray-200",
     dividerRow: { display: "none" },
@@ -206,15 +206,20 @@ function SignInPage() {
   if (!companyChecked) return null;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 bg-gray-50 px-4 py-8">
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-6 bg-slate-900 px-4 py-8">
       <div className="w-full max-w-md">
-        <Button variant="ghost" size="sm" onClick={() => setLocation("/", { replace: true })}>
-          Back
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-slate-300 hover:text-white hover:bg-slate-700"
+          onClick={() => setLocation("/", { replace: true })}
+        >
+          ← Back
         </Button>
       </div>
       {companyName && (
-        <div className="text-sm text-muted-foreground" data-testid="text-signing-into">
-          Signing in to <span className="font-medium text-foreground">{companyName}</span>
+        <div className="text-sm text-slate-300" data-testid="text-signing-into">
+          Signing in to <span className="font-semibold text-white">{companyName}</span>
         </div>
       )}
       <SignIn
