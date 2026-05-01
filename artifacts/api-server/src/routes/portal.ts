@@ -2913,46 +2913,52 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
     "select id, name, owner_user_id from companies where id = $1", [companyId]);
   if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
   const companyName = co.rows[0].name;
-  const ownerId = co.rows[0].owner_user_id;
 
-  // Save owner details before wiping so they can be re-created afterwards.
-  // The owner needs a valid portal_users row to log back in after the wipe.
-  type OwnerRow = {
+  // Save ALL super_admin users before wiping so they can log back in and re-provision.
+  // Exclude global super admins (Kyle etc.) — seedCompanyDefaults re-seeds them automatically.
+  type SuperAdminRow = {
     id: string; clerk_id: string | null; name: string; email: string;
-    role: string; department: string; status: string;
+    department: string | null; status: string;
   };
-  const ownerResult = ownerId
-    ? await withAdminContext(() =>
-        pool.query<OwnerRow>(
-          "select id, clerk_id, name, email, role, department, status from portal_users where id = $1",
-          [ownerId],
-        ))
-    : null;
-  const owner = ownerResult?.rows[0] ?? null;
+  const superAdminResult = await withAdminContext(() =>
+    pool.query<SuperAdminRow>(
+      `select id, clerk_id, name, email, department, status
+       from portal_users
+       where company_id = $1 and role = 'super_admin'
+         and (global_super_admin is null or global_super_admin = false)`,
+      [companyId],
+    ),
+  );
+  const superAdmins = superAdminResult.rows;
 
-  const ownerClerkIds = owner?.clerk_id ? [owner.clerk_id] : [];
-  const clerkCleanup = await deleteCompanyClerkAccounts(companyId, ownerClerkIds);
+  // Preserve all super admin Clerk accounts so they can still log in after the wipe.
+  const superAdminClerkIds = superAdmins
+    .map((u) => u.clerk_id)
+    .filter((id): id is string => id !== null);
+  const clerkCleanup = await deleteCompanyClerkAccounts(companyId, superAdminClerkIds);
 
   await wipeTenantData(companyId);
 
-  // Re-create the owner portal_user so they can sign back in and re-provision the company.
-  if (owner) {
+  // Re-create all super_admin users so they can sign back in and re-provision the company.
+  if (superAdmins.length > 0) {
     await withTenantContext(companyId, async () => {
-      await pool.query(
-        `insert into portal_users (id, clerk_id, name, email, role, department, status, company_id)
-         values ($1, $2, $3, $4, 'super_admin', $5, 'active', $6)
-         on conflict (id) do nothing`,
-        [owner.id, owner.clerk_id, owner.name, owner.email, owner.department || "Executive", companyId],
-      );
+      for (const admin of superAdmins) {
+        await pool.query(
+          `insert into portal_users (id, clerk_id, name, email, role, department, status, company_id)
+           values ($1, $2, $3, $4, 'super_admin', $5, 'active', $6)
+           on conflict (id) do nothing`,
+          [admin.id, admin.clerk_id, admin.name, admin.email, admin.department || "Executive", companyId],
+        );
+      }
     });
   }
 
   // Re-seed defaults so the company has a usable baseline (PTO policy, SLA levels, etc.)
   await seedCompanyDefaults(companyId);
   await logGlobalAction(req.portalUser!.id, "wipe_company", "company", companyId,
-    `Wiped all tenant data for ${companyName}; removed ${clerkCleanup.removed} Clerk account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`, {
+    `Wiped all tenant data for ${companyName}; preserved ${superAdmins.length} super admin(s); removed ${clerkCleanup.removed} Clerk account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`, {
       companyName,
-      ownerRestored: Boolean(owner),
+      superAdminsPreserved: superAdmins.length,
       clerkAccountsRemoved: clerkCleanup.removed,
       clerkAccountsFailed: clerkCleanup.failed,
     });
