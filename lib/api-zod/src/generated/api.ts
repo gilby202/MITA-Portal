@@ -244,6 +244,19 @@ export const DeleteCompanyResponse = zod.object({
 });
 
 /**
+ * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
+ */
+export const RetryClerkCleanupParams = zod.object({
+  entryId: zod.coerce.string(),
+});
+
+export const RetryClerkCleanupResponse = zod.object({
+  entryId: zod.string(),
+  removed: zod.number(),
+  failed: zod.number(),
+});
+
+/**
  * @summary Global admin audit log (Global Super Admin only)
  */
 export const ListGlobalAuditResponse = zod.object({

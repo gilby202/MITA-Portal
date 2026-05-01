@@ -206,6 +206,7 @@ export * from "./reportTasks";
 export * from "./reportTickets";
 export * from "./reportTime";
 export * from "./reportType";
+export * from "./retryClerkCleanupResult";
 export * from "./roleProfilePermissions";
 export * from "./roleProfilePermissionsInput";
 export * from "./roleQueryParameter";

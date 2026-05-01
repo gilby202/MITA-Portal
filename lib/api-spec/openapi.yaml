@@ -265,6 +265,26 @@ paths:
         "400": { description: Protected company }
         "403": { description: Forbidden }
         "404": { description: Company not found }
+  /global/audit/{entryId}/retry-clerk-cleanup:
+    post:
+      operationId: retryClerkCleanup
+      tags: [portal]
+      summary: Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Retry result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RetryClerkCleanupResult"
+        "400": { description: Entry has no failed Clerk IDs or is not a cleanup action }
+        "403": { description: Forbidden }
+        "404": { description: Audit entry not found }
   /global/audit:
     get:
       operationId: listGlobalAudit
@@ -3542,6 +3562,13 @@ components:
         name: { type: string }
         isActive: { type: boolean }
       required: [id, name, isActive]
+    RetryClerkCleanupResult:
+      type: object
+      properties:
+        entryId: { type: string }
+        removed: { type: integer }
+        failed: { type: integer }
+      required: [entryId, removed, failed]
     WipeCompanyResult:
       type: object
       properties:

@@ -1,8 +1,11 @@
-import { useListGlobalAudit } from "@workspace/api-client-react";
+import { useListGlobalAudit, useRetryClerkCleanup } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ClipboardList, RefreshCw, AlertTriangle, UserMinus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ClipboardList, RefreshCw, AlertTriangle, UserMinus, RotateCcw } from "lucide-react";
 import { useDateFormat } from "@/hooks/use-date-format";
+import { useToast } from "@/hooks/use-toast";
+import { useQueryClient } from "@tanstack/react-query";
 
 const ACTION_COLORS: Record<string, string> = {
   regenerate_code: "bg-amber-100 text-amber-800 border-amber-200",
@@ -10,21 +13,51 @@ const ACTION_COLORS: Record<string, string> = {
   activate: "bg-green-100 text-green-800 border-green-200",
   wipe_company: "bg-orange-100 text-orange-800 border-orange-200",
   delete_company: "bg-red-100 text-red-800 border-red-200",
+  retry_clerk_cleanup: "bg-blue-100 text-blue-800 border-blue-200",
 };
 
-const CLERK_CLEANUP_ACTIONS = new Set(["wipe_company", "delete_company"]);
+const CLERK_CLEANUP_ACTIONS = new Set(["wipe_company", "delete_company", "retry_clerk_cleanup"]);
 
 interface ClerkCleanupDetailsProps {
   metadata: Record<string, unknown> | undefined;
+  entryId: string;
 }
 
-function ClerkCleanupDetails({ metadata }: ClerkCleanupDetailsProps) {
+function ClerkCleanupDetails({ metadata, entryId }: ClerkCleanupDetailsProps) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const retryMutation = useRetryClerkCleanup({
+    mutation: {
+      onSuccess: (result) => {
+        queryClient.invalidateQueries({ queryKey: ["/api/global/audit"] });
+        const removed = result.removed;
+        const failed = result.failed;
+        const clerkSummary = removed === 1 ? "1 Clerk account removed." : `${removed} Clerk accounts removed.`;
+        if (failed > 0) {
+          toast({
+            title: "Clerk cleanup partially succeeded",
+            description: `${clerkSummary} ${failed} account${failed === 1 ? "" : "s"} still failed — manual cleanup may be needed.`,
+            variant: "destructive",
+          });
+        } else {
+          toast({ title: "Clerk cleanup succeeded", description: clerkSummary });
+        }
+      },
+      onError: () => {
+        toast({ title: "Clerk cleanup retry failed", variant: "destructive" });
+      },
+    },
+  });
+
   if (!metadata) return null;
 
   const removed = typeof metadata.clerkAccountsRemoved === "number" ? metadata.clerkAccountsRemoved : null;
   const failed = typeof metadata.clerkAccountsFailed === "number" ? metadata.clerkAccountsFailed : null;
+  const hasFailedIds = Array.isArray(metadata.failedClerkIds) && (metadata.failedClerkIds as unknown[]).length > 0;
 
   if (removed === null && failed === null) return null;
+
+  const canRetry = failed !== null && failed > 0 && hasFailedIds;
 
   return (
     <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -39,6 +72,23 @@ function ClerkCleanupDetails({ metadata }: ClerkCleanupDetailsProps) {
           <AlertTriangle className="h-3 w-3" />
           {failed} account{failed !== 1 ? "s" : ""} failed to remove
         </span>
+      )}
+      {failed !== null && failed > 0 && !hasFailedIds && (
+        <span className="text-xs text-muted-foreground italic">
+          Manual cleanup required — retry unavailable for older entries
+        </span>
+      )}
+      {canRetry && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 px-2 text-xs gap-1"
+          disabled={retryMutation.isPending}
+          onClick={() => retryMutation.mutate({ entryId })}
+        >
+          <RotateCcw className={`h-3 w-3 ${retryMutation.isPending ? "animate-spin" : ""}`} />
+          {retryMutation.isPending ? "Retrying…" : "Retry Clerk cleanup"}
+        </Button>
       )}
     </div>
   );
@@ -110,7 +160,10 @@ export default function GlobalAuditPage() {
                   )}
                 </p>
                 {CLERK_CLEANUP_ACTIONS.has(entry.action) && (
-                  <ClerkCleanupDetails metadata={entry.metadata} />
+                  <ClerkCleanupDetails
+                    metadata={entry.metadata}
+                    entryId={entry.id}
+                  />
                 )}
               </div>
               <div className="shrink-0 text-xs text-muted-foreground tabular-nums">

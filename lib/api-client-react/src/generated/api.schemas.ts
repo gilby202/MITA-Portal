@@ -314,6 +314,12 @@ export interface CompanyStatusResult {
   isActive: boolean;
 }
 
+export interface RetryClerkCleanupResult {
+  entryId: string;
+  removed: number;
+  failed: number;
+}
+
 export interface WipeCompanyResult {
   id: string;
   name: string;

@@ -138,6 +138,7 @@ import type {
   ReportTickets,
   ReportTime,
   ReportsOverview,
+  RetryClerkCleanupResult,
   RoleProfilePermissions,
   RoleProfilePermissionsInput,
   SearchResult,
@@ -1495,6 +1496,93 @@ export const useDeleteCompany = <
   TContext
 > => {
   return useMutation(getDeleteCompanyMutationOptions(options));
+};
+
+/**
+ * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
+ */
+export const getRetryClerkCleanupUrl = (entryId: string) => {
+  return `/api/global/audit/${entryId}/retry-clerk-cleanup`;
+};
+
+export const retryClerkCleanup = async (
+  entryId: string,
+  options?: RequestInit,
+): Promise<RetryClerkCleanupResult> => {
+  return customFetch<RetryClerkCleanupResult>(
+    getRetryClerkCleanupUrl(entryId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getRetryClerkCleanupMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retryClerkCleanup>>,
+    TError,
+    { entryId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof retryClerkCleanup>>,
+  TError,
+  { entryId: string },
+  TContext
+> => {
+  const mutationKey = ["retryClerkCleanup"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof retryClerkCleanup>>,
+    { entryId: string }
+  > = (props) => {
+    const { entryId } = props ?? {};
+
+    return retryClerkCleanup(entryId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RetryClerkCleanupMutationResult = NonNullable<
+  Awaited<ReturnType<typeof retryClerkCleanup>>
+>;
+
+export type RetryClerkCleanupMutationError = ErrorType<void>;
+
+/**
+ * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
+ */
+export const useRetryClerkCleanup = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retryClerkCleanup>>,
+    TError,
+    { entryId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof retryClerkCleanup>>,
+  TError,
+  { entryId: string },
+  TContext
+> => {
+  return useMutation(getRetryClerkCleanupMutationOptions(options));
 };
 
 /**

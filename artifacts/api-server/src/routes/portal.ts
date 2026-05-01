@@ -2901,7 +2901,7 @@ async function wipeTenantData(companyId: string): Promise<void> {
 async function deleteCompanyClerkAccounts(
   companyId: string,
   excludeClerkIds: string[] = [],
-): Promise<{ removed: number; failed: number }> {
+): Promise<{ removed: number; failed: number; failedClerkIds: string[] }> {
   const result = await withAdminContext(() =>
     pool.query<{ clerk_id: string }>(
       "select clerk_id from portal_users where company_id = $1 and clerk_id is not null",
@@ -2911,9 +2911,15 @@ async function deleteCompanyClerkAccounts(
   const clerkIds = [...new Set(
     result.rows.map((r) => r.clerk_id).filter((id) => !excludeClerkIds.includes(id)),
   )];
+  return deleteSpecificClerkAccounts(clerkIds);
+}
 
+async function deleteSpecificClerkAccounts(
+  clerkIds: string[],
+): Promise<{ removed: number; failed: number; failedClerkIds: string[] }> {
   let removed = 0;
   let failed = 0;
+  const failedClerkIds: string[] = [];
   const clerk = getClerkApiClient();
   for (const clerkId of clerkIds) {
     try {
@@ -2921,10 +2927,11 @@ async function deleteCompanyClerkAccounts(
       removed++;
     } catch (err) {
       failed++;
+      failedClerkIds.push(clerkId);
       logger.warn({ clerkId, err }, "Failed to delete Clerk account during company cleanup");
     }
   }
-  return { removed, failed };
+  return { removed, failed, failedClerkIds };
 }
 
 // ---------------------------------------------------------------------------
@@ -3096,6 +3103,7 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
       superAdminsPreserved: superAdmins.length,
       clerkAccountsRemoved: clerkCleanup.removed,
       clerkAccountsFailed: clerkCleanup.failed,
+      failedClerkIds: clerkCleanup.failedClerkIds,
     });
   res.json({ id: companyId, name: companyName, wiped: true, clerkAccountsRemoved: clerkCleanup.removed, clerkAccountsFailed: clerkCleanup.failed });
 });
@@ -3118,8 +3126,55 @@ router.delete("/global/companies/:id", requireGSA, async (req: AuthedRequest, re
       companyName,
       clerkAccountsRemoved: clerkCleanup.removed,
       clerkAccountsFailed: clerkCleanup.failed,
+      failedClerkIds: clerkCleanup.failedClerkIds,
     });
   res.json({ id: companyId, name: companyName, deleted: true, clerkAccountsRemoved: clerkCleanup.removed, clerkAccountsFailed: clerkCleanup.failed });
+});
+
+// Retry Clerk account cleanup using the failed Clerk IDs stored in an audit log entry.
+// Works for both wipe_company and delete_company entries (even after the company is deleted)
+// because it reads the failedClerkIds directly from the audit entry metadata.
+router.post("/global/audit/:entryId/retry-clerk-cleanup", requireGSA, async (req: AuthedRequest, res) => {
+  const entryId = req.params.entryId as string;
+  const entryResult = await pool.query<{
+    id: string; action: string; target_id: string | null;
+    metadata: Record<string, unknown>;
+  }>(
+    "select id, action, target_id, metadata from global_actions_log where id = $1",
+    [entryId],
+  );
+  const entry = entryResult.rows[0];
+  if (!entry) { res.status(404).json({ message: "Audit entry not found" }); return; }
+  const allowedActions = new Set(["wipe_company", "delete_company", "retry_clerk_cleanup"]);
+  if (!allowedActions.has(entry.action)) {
+    res.status(400).json({ message: "Audit entry is not a Clerk cleanup action" });
+    return;
+  }
+  const failedClerkIds = Array.isArray(entry.metadata.failedClerkIds)
+    ? (entry.metadata.failedClerkIds as string[]).filter((id) => typeof id === "string")
+    : [];
+  if (failedClerkIds.length === 0) {
+    res.status(400).json({ message: "No failed Clerk IDs recorded in this audit entry" });
+    return;
+  }
+  const clerkCleanup = await deleteSpecificClerkAccounts(failedClerkIds);
+  const companyId = entry.target_id ?? "unknown";
+  const companyName = typeof entry.metadata.companyName === "string" ? entry.metadata.companyName : companyId;
+  await logGlobalAction(
+    req.portalUser!.id,
+    "retry_clerk_cleanup",
+    "company",
+    companyId,
+    `Retried Clerk cleanup for ${companyName}; removed ${clerkCleanup.removed} account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`,
+    {
+      companyName,
+      clerkAccountsRemoved: clerkCleanup.removed,
+      clerkAccountsFailed: clerkCleanup.failed,
+      failedClerkIds: clerkCleanup.failedClerkIds,
+      retriedEntryId: entryId,
+    },
+  );
+  res.json({ entryId, removed: clerkCleanup.removed, failed: clerkCleanup.failed });
 });
 
 // Global audit log.
