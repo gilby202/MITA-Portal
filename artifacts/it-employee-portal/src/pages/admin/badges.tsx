@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useDateFormat } from "@/hooks/use-date-format";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { customFetch } from "@workspace/api-client-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -177,6 +178,7 @@ const EMPTY_EDIT: EditState = {
 };
 
 export function BadgesAdminCard() {
+  const { fmtDate, fmtDateTime } = useDateFormat();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const definitionsKey = ["badge-definitions-admin"];
@@ -595,7 +597,7 @@ export function BadgesAdminCard() {
                             )}
                           </div>
                           <div className="text-[11px] text-muted-foreground">
-                            {new Date(b.earnedAt).toLocaleDateString()}
+                            {fmtDate(b.earnedAt)}
                           </div>
                         </div>
                         <Button
@@ -642,7 +644,7 @@ export function BadgesAdminCard() {
                           <span className="text-muted-foreground">by {entry.actorName}</span>
                         )}
                         <span className="text-muted-foreground ml-auto">
-                          {new Date(entry.createdAt).toLocaleString()}
+                          {fmtDateTime(entry.createdAt)}
                         </span>
                         {entry.reason && (
                           <span className="basis-full text-muted-foreground italic pl-1">
@@ -694,7 +696,7 @@ export function BadgesAdminCard() {
                     <span className="text-muted-foreground">by {entry.actorName}</span>
                   )}
                   <span className="text-muted-foreground ml-auto">
-                    {new Date(entry.createdAt).toLocaleString()}
+                    {fmtDateTime(entry.createdAt)}
                   </span>
                   {entry.reason && (
                     <span className="basis-full text-muted-foreground italic pl-1">"{entry.reason}"</span>

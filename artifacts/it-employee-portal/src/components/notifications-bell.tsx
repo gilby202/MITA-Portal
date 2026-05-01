@@ -4,6 +4,7 @@ import { Bell, CheckCircle2, AlertCircle, Info, AtSign } from "lucide-react";
 import { MentionText } from "@/components/mention-text";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
+import { useDateFormat } from "@/hooks/use-date-format";
 import {
   useListNotifications,
   useMarkNotificationRead,
@@ -37,6 +38,7 @@ function iconFor(type: string, category?: string) {
 }
 
 export function NotificationsBell() {
+  const { fmtDateTime } = useDateFormat();
   const [open, setOpen] = useState(false);
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
@@ -165,7 +167,7 @@ export function NotificationsBell() {
                       )}
                     </div>
                     <p className="text-xs text-gray-500 mt-0.5 whitespace-pre-line line-clamp-2"><MentionText body={notif.body} /></p>
-                    <p className="text-[11px] text-gray-400 mt-1">
+                    <p className="text-[11px] text-gray-400 mt-1" title={fmtDateTime(new Date(notif.createdAt))}>
                       {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
                     </p>
                   </div>

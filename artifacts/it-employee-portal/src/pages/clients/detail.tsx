@@ -15,6 +15,7 @@ import {
 import { useCanPermission } from "@/hooks/use-can-permission";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -66,6 +67,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { VaultTab } from "./vault-tab";
 import { useQueryClient } from "@tanstack/react-query";
+import { useDateFormat } from "@/hooks/use-date-format";
 
 const STATUS_COLORS: Record<string, string> = {
   active: "bg-green-100 text-green-700 border-green-200",
@@ -190,6 +192,7 @@ function ContactDialog({
 }
 
 export default function ClientDetail() {
+  const { fmtDate, fmtDateTime } = useDateFormat();
   const { id } = useParams<{ id: string }>();
   const { data: session } = useGetSession();
   const { data: client, isLoading } = useGetClient(id || "");
@@ -645,7 +648,7 @@ export default function ClientDetail() {
                       <span>·</span>
                       <Badge variant="outline" className="text-xs capitalize">{note.visibility.replace(/_/g, " ")}</Badge>
                       <span>·</span>
-                      <span>{new Date(note.updatedAt).toLocaleDateString()}</span>
+                      <span>{fmtDate(note.updatedAt)}</span>
                     </div>
                   </CardContent>
                 </Card>
@@ -735,7 +738,7 @@ export default function ClientDetail() {
                             >
                               <Calendar className="h-3 w-3" />
                               {isOverdue ? "Overdue · " : "Due "}
-                              {dueDate.toLocaleDateString()}
+                              {fmtDate(dueDate)}
                             </span>
                           )}
                           {typeof t.totalWorkedMinutes === "number" && t.totalWorkedMinutes > 0 && (
@@ -756,9 +759,16 @@ export default function ClientDetail() {
                             </span>
                           )}
                           {updatedAt && (
-                            <span className="ml-auto text-[11px]">
-                              Updated {formatDistanceToNow(updatedAt, { addSuffix: true })}
-                            </span>
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span className="ml-auto text-[11px] cursor-default">
+                                    Updated {formatDistanceToNow(updatedAt, { addSuffix: true })}
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">{fmtDateTime(updatedAt)}</TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
                           )}
                         </div>
                       </div>

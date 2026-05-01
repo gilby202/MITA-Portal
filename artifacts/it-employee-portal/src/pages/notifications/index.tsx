@@ -7,6 +7,8 @@ import { CheckCircle2, Bell, AlertCircle, Info, Megaphone, Settings, AtSign } fr
 import { MentionText } from "@/components/mention-text";
 import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 function hrefForNotification(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
   if (!entityType || !entityId) return null;
@@ -23,6 +25,7 @@ function hrefForNotification(entityType: string | null | undefined, entityId: st
 }
 
 export default function Notifications() {
+  const { fmtDateTime } = useDateFormat();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
   const { data: notifications, isLoading } = useListNotifications({ query: { refetchInterval: 15000 } });
@@ -104,9 +107,18 @@ export default function Notifications() {
                         )}
                       </div>
                       <p className="text-sm text-gray-500 mt-1"><MentionText body={notif.body} /></p>
-                      <p className="text-xs text-gray-400 mt-2">
-                        {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
-                      </p>
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <p className="text-xs text-gray-400 mt-2 cursor-default w-fit">
+                              {formatDistanceToNow(new Date(notif.createdAt), { addSuffix: true })}
+                            </p>
+                          </TooltipTrigger>
+                          <TooltipContent side="bottom">
+                            {fmtDateTime(new Date(notif.createdAt))}
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
                     </div>
                     {!notif.read && (
                       <Button

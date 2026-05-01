@@ -1,4 +1,5 @@
 import { useGetDashboard, useClockIn, useClockOut, useGetTimeClockStatus, getGetTimeClockStatusQueryKey, getGetDashboardQueryKey } from "@workspace/api-client-react";
+import { useDateFormat } from "@/hooks/use-date-format";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { Clock, Play, Square, CheckCircle2, AlertCircle, Ticket, Calendar as Cal
 import { Link } from "wouter";
 
 export default function Portal() {
+  const { fmtDate } = useDateFormat();
   const queryClient = useQueryClient();
   const { data: dashboard, isLoading: dashboardLoading } = useGetDashboard();
   const { data: clockStatus, isLoading: clockLoading } = useGetTimeClockStatus();
@@ -157,7 +159,7 @@ export default function Portal() {
                           {task.clientName && <span>•</span>}
                           <span className="flex items-center gap-1">
                             <CalendarIcon className="h-3 w-3" /> 
-                            {new Date(task.dueDate).toLocaleDateString()}
+                            {fmtDate(task.dueDate)}
                           </span>
                         </div>
                       </div>
@@ -186,7 +188,7 @@ export default function Portal() {
                       <div className="font-medium text-sm mb-1">{ann.title}</div>
                       <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-2">{ann.body}</p>
                       <div className="text-[10px] text-gray-500 mt-2">
-                        {ann.publishedByName} • {new Date(ann.publishedAt).toLocaleDateString()}
+                        {ann.publishedByName} • {fmtDate(ann.publishedAt)}
                       </div>
                     </div>
                   ))}

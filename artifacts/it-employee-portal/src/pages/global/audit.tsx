@@ -2,7 +2,7 @@ import { useListGlobalAudit } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ClipboardList, RefreshCw } from "lucide-react";
-import { format } from "date-fns";
+import { useDateFormat } from "@/hooks/use-date-format";
 
 const ACTION_COLORS: Record<string, string> = {
   regenerate_code: "bg-amber-100 text-amber-800 border-amber-200",
@@ -11,6 +11,7 @@ const ACTION_COLORS: Record<string, string> = {
 };
 
 export default function GlobalAuditPage() {
+  const { fmtDateTime } = useDateFormat();
   const { data, isLoading, error } = useListGlobalAudit();
   const entries = data?.entries ?? [];
 
@@ -76,7 +77,7 @@ export default function GlobalAuditPage() {
                 </p>
               </div>
               <div className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {format(new Date(entry.createdAt), "MMM d, h:mm a")}
+                {fmtDateTime(entry.createdAt)}
               </div>
             </div>
           ))}

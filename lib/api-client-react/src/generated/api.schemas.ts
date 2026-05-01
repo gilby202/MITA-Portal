@@ -60,6 +60,34 @@ export interface NotificationSweepStatus {
   lifetimeForgotClockOutCount: number;
 }
 
+export type DateTimeFormatSettingsTimeFormat =
+  (typeof DateTimeFormatSettingsTimeFormat)[keyof typeof DateTimeFormatSettingsTimeFormat];
+
+export const DateTimeFormatSettingsTimeFormat = {
+  "12h": "12h",
+  "24h": "24h",
+} as const;
+
+/**
+ * 0 = Sunday, 1 = Monday
+ */
+export type DateTimeFormatSettingsWeekStartDay =
+  (typeof DateTimeFormatSettingsWeekStartDay)[keyof typeof DateTimeFormatSettingsWeekStartDay];
+
+export const DateTimeFormatSettingsWeekStartDay = {
+  NUMBER_0: 0,
+  NUMBER_1: 1,
+} as const;
+
+export interface DateTimeFormatSettings {
+  /** date-fns format token, e.g. MM/dd/yyyy or dd/MM/yyyy */
+  datePattern: string;
+  timeFormat: DateTimeFormatSettingsTimeFormat;
+  showSeconds: boolean;
+  /** 0 = Sunday, 1 = Monday */
+  weekStartDay: DateTimeFormatSettingsWeekStartDay;
+}
+
 export interface TimeClockSettings {
   activityChecksEnabled: boolean;
   intervalMinutes: number;

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
+import { useDateFormat } from "@/hooks/use-date-format";
 import { UserLink } from "@/components/user-link";
 import {
   useListAdminTimesheets,
@@ -49,28 +50,6 @@ function startOfDay(d: Date): Date {
   return x;
 }
 
-function fmtDateTime(d: string | Date | null | undefined): string {
-  if (!d) return "—";
-  return new Date(d as string).toLocaleString();
-}
-
-function fmtTime(d: string | Date): string {
-  return new Date(d as string).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function formatDayHeader(ymdStr: string): string {
-  const [y, m, d] = ymdStr.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  const today = ymd(new Date());
-  const yesterday = ymd(new Date(Date.now() - 86_400_000));
-  let prefix = "";
-  if (ymdStr === today) prefix = "Today · ";
-  else if (ymdStr === yesterday) prefix = "Yesterday · ";
-  return prefix + date.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
-}
 
 function durationSince(d: Date, nowMs: number): string {
   const ms = Math.max(0, nowMs - d.getTime());
@@ -97,26 +76,26 @@ const PRESET_OPTIONS: { value: Preset; label: string }[] = [
   { value: "custom", label: "Custom" },
 ];
 
-function presetRange(p: Preset, current: { from: string; to: string }): { from: string; to: string } {
+function presetRange(p: Preset, current: { from: string; to: string }, weekStartDay = 0): { from: string; to: string } {
   const today = startOfDay(new Date());
   switch (p) {
     case "today":
       return { from: ymd(today), to: ymd(today) };
     case "this_week": {
       const day = today.getDay();
-      const diff = day === 0 ? 6 : day - 1;
-      const monday = new Date(today);
-      monday.setDate(today.getDate() - diff);
-      return { from: ymd(monday), to: ymd(today) };
+      const diff = (day - weekStartDay + 7) % 7;
+      const weekStart = new Date(today);
+      weekStart.setDate(today.getDate() - diff);
+      return { from: ymd(weekStart), to: ymd(today) };
     }
     case "last_week": {
       const day = today.getDay();
-      const diff = day === 0 ? 6 : day - 1;
-      const lastMonday = new Date(today);
-      lastMonday.setDate(today.getDate() - diff - 7);
-      const lastSunday = new Date(lastMonday);
-      lastSunday.setDate(lastMonday.getDate() + 6);
-      return { from: ymd(lastMonday), to: ymd(lastSunday) };
+      const diff = (day - weekStartDay + 7) % 7;
+      const lastWeekStart = new Date(today);
+      lastWeekStart.setDate(today.getDate() - diff - 7);
+      const lastWeekEnd = new Date(lastWeekStart);
+      lastWeekEnd.setDate(lastWeekStart.getDate() + 6);
+      return { from: ymd(lastWeekStart), to: ymd(lastWeekEnd) };
     }
     case "last_14": {
       const start = new Date(today);
@@ -169,11 +148,18 @@ function isFlagged(e: TimeEntry, nowMs: number): boolean {
 }
 
 export function AdminTimesheetsCard() {
+  const { fmt, fmtDateTime, fmtTime, fmtDayHeader } = useDateFormat();
+
+  const formatDayHeader = useCallback((ymdStr: string) => {
+    const [y, m, d] = ymdStr.split("-").map(Number);
+    return fmtDayHeader(new Date(y, m - 1, d));
+  }, [fmtDayHeader]);
+
   const { data: users } = useListUsers();
   const [userId, setUserId] = useState<string>("all");
   const [nameSearch, setNameSearch] = useState<string>("");
   const [preset, setPreset] = useState<Preset>("this_week");
-  const initialRange = useMemo(() => presetRange("this_week", { from: "", to: "" }), []);
+  const initialRange = useMemo(() => presetRange("this_week", { from: "", to: "" }, fmt.weekStartDay ?? 0), [fmt.weekStartDay]);
   const [from, setFrom] = useState<string>(initialRange.from);
   const [to, setTo] = useState<string>(initialRange.to);
   const [statusChip, setStatusChip] = useState<StatusChip>("all");
@@ -370,7 +356,7 @@ export function AdminTimesheetsCard() {
   const applyPreset = (p: Preset) => {
     setPreset(p);
     if (p !== "custom") {
-      const r = presetRange(p, { from, to });
+      const r = presetRange(p, { from, to }, fmt.weekStartDay ?? 0);
       setFrom(r.from);
       setTo(r.to);
     }
@@ -798,6 +784,7 @@ function EntryRow({
   onEdit: (e: TimeEntry) => void;
   onDelete: (e: TimeEntry) => void;
 }) {
+  const { fmtTime } = useDateFormat();
   const inProgress = !entry.clockOutAt;
   return (
     <div

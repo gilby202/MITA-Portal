@@ -149,7 +149,7 @@ export default function Landing() {
         </div>
 
         {/* Sign-in card */}
-        <div className="rounded-xl border border-white/20 bg-white/10 backdrop-blur-md shadow-2xl p-6">
+        <div className="relative z-10 rounded-xl border border-white/20 bg-white/10 backdrop-blur-md shadow-2xl p-6">
           <div className="flex items-center gap-2 mb-1">
             <KeyRound className="h-5 w-5 text-blue-300" />
             <h2 className="text-base font-semibold text-white">Sign in with a company code</h2>

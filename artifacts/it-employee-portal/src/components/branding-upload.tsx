@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useDateFormat } from "@/hooks/use-date-format";
 import {
   getGetBrandingQueryKey,
   useGetBranding,
@@ -13,6 +14,7 @@ import { Upload, Trash2, ImageIcon } from "lucide-react";
 const MAX_BYTES = 15 * 1024 * 1024;
 
 export function BrandingUpload() {
+  const { fmtDateTime } = useDateFormat();
   const { data, isLoading } = useGetBranding();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -106,7 +108,7 @@ export function BrandingUpload() {
             </div>
             {data?.updatedAt && (
               <p className="text-xs text-muted-foreground">
-                Last updated {new Date(data.updatedAt).toLocaleString()}
+                Last updated {fmtDateTime(new Date(data.updatedAt))}
               </p>
             )}
           </div>

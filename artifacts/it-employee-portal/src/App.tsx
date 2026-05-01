@@ -33,6 +33,7 @@ import {
   setAuthTokenGetter,
   lookupCompanyByCode,
 } from "@workspace/api-client-react";
+import { DateTimeFormatProvider } from "@/providers/date-time-format-provider";
 import Search from "@/pages/search";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/landing";
@@ -306,6 +307,7 @@ function ClerkProviderWithRoutes() {
     >
       <ClerkTokenSetup />
       <QueryClientProvider client={queryClient}>
+        <DateTimeFormatProvider>
         <NotificationsRealtimeProvider />
         <Switch>
           <Route path="/" component={HomeRedirect} />
@@ -341,6 +343,7 @@ function ClerkProviderWithRoutes() {
           <Route component={NotFound} />
         </Switch>
         <Toaster />
+        </DateTimeFormatProvider>
       </QueryClientProvider>
     </ClerkProvider>
   );

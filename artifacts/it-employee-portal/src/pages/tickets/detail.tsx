@@ -24,7 +24,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, Timer, StopCircle, Clock, MessageSquare, Activity, DollarSign, User, CalendarDays, Tag, Zap, Save, RotateCcw, Trash2, ShieldCheck, Lock } from "lucide-react";
-import { formatDistanceToNow, format } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
+import { useDateFormat } from "@/hooks/use-date-format";
 
 const PRIORITY_COLORS: Record<string, string> = {
   Critical: "bg-red-100 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400",
@@ -78,6 +79,7 @@ function ElapsedTimer({ startedAt }: { startedAt: string }) {
 }
 
 export default function TicketDetail() {
+  const { fmtDate, fmtTime, fmtDateTime } = useDateFormat();
   const { id } = useParams<{ id: string }>();
   const { data: session } = useGetSession();
   const { data: ticket, isLoading, error, refetch } = useGetTicket(id || "");
@@ -461,9 +463,16 @@ export default function TicketDetail() {
                           <UserLink userId={c.actorId} name={c.actorName ?? "Unknown"}>
                             <span className="text-sm font-medium truncate">{c.actorName}</span>
                           </UserLink>
-                          <span className="text-xs text-gray-400">
-                            {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
-                          </span>
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="text-xs text-gray-400 cursor-default">
+                                  {formatDistanceToNow(new Date(c.createdAt), { addSuffix: true })}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">{fmtDateTime(c.createdAt)}</TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
                         </div>
                         <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3 text-sm text-gray-700 dark:text-gray-300 break-words">
                           <MentionText body={c.summary} />
@@ -527,8 +536,8 @@ export default function TicketDetail() {
                           </span>
                         </div>
                         <div className="text-xs text-gray-500 ml-8">
-                          {format(new Date(s.startedAt), "MMM d, h:mma")}
-                          {s.stoppedAt && ` – ${format(new Date(s.stoppedAt), "h:mma")}`}
+                          {fmtDateTime(s.startedAt)}
+                          {s.stoppedAt && ` – ${fmtTime(s.stoppedAt)}`}
                         </div>
                         {s.notes && <p className="text-xs text-gray-600 dark:text-gray-400 ml-8 mt-1 italic">"{s.notes}"</p>}
                       </div>
@@ -548,7 +557,16 @@ export default function TicketDetail() {
                         <div>
                           <UserLink userId={h.actorId} name={h.actorName} className="font-medium" />
                           <span className="text-gray-500"> — {h.summary}</span>
-                          <span className="text-xs text-gray-400 block">{formatDistanceToNow(new Date(h.createdAt), { addSuffix: true })}</span>
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="text-xs text-gray-400 block cursor-default">
+                                  {formatDistanceToNow(new Date(h.createdAt), { addSuffix: true })}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">{fmtDateTime(h.createdAt)}</TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
                         </div>
                       </div>
                     ))}
@@ -658,7 +676,7 @@ export default function TicketDetail() {
 
               <div className="flex justify-between">
                 <span className="text-gray-500 flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" /> Due</span>
-                <span className="font-medium">{format(new Date(ticket.dueDate), "MMM d, yyyy")}</span>
+                <span className="font-medium">{fmtDate(ticket.dueDate)}</span>
               </div>
 
               <div className="flex justify-between">
@@ -838,7 +856,17 @@ export default function TicketDetail() {
             <h3 className="font-semibold mb-1">Stop Timer</h3>
             {myActiveSession && (
               <p className="text-sm text-gray-500 mb-4">
-                Session started {formatDistanceToNow(new Date(myActiveSession.startedAt), { addSuffix: true })}
+                Session started{" "}
+                <TooltipProvider>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="cursor-default">
+                        {formatDistanceToNow(new Date(myActiveSession.startedAt), { addSuffix: true })}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="top">{fmtDateTime(myActiveSession.startedAt)}</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
               </p>
             )}
             <div className="space-y-2 mb-4">

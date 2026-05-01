@@ -1,7 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useDateFormat } from "@/hooks/use-date-format";
+import {
+  formatDate as fmtDateUtil,
+  DEFAULT_DATE_TIME_FORMAT,
+  type DateTimeFormatSettings,
+} from "@/lib/date-format";
 import { useRoute, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
-import { formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow, format as dateFnsFormat } from "date-fns";
 import {
   useGetSession,
   getGetSessionQueryKey,
@@ -33,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { UserAvatar } from "@/components/user-avatar";
@@ -448,17 +455,6 @@ function formatStat(key: string, value: number | null | undefined): string {
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function formatDateTime(d: string | Date | null | undefined): string {
-  if (!d) return "—";
-  const date = typeof d === "string" ? new Date(d) : d;
-  return date.toLocaleString();
-}
-
-function formatTimeOnly(d: string | Date | null | undefined): string {
-  if (!d) return "—";
-  const date = typeof d === "string" ? new Date(d) : d;
-  return date.toLocaleTimeString();
-}
 
 function isSameLocalDay(a: string | Date, b: string | Date): boolean {
   const da = typeof a === "string" ? new Date(a) : a;
@@ -472,15 +468,18 @@ function isSameLocalDay(a: string | Date, b: string | Date): boolean {
 
 // The timesheet API returns weekStart/weekEnd as ISO strings pinned to UTC
 // midnight (e.g. "2026-04-27T00:00:00.000Z"). Render them as short dates in
-// UTC so the displayed weekday doesn't drift across timezones.
-function formatWeekRange(start: string, end: string): string {
-  const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone: "UTC" };
-  const fmt = (s: string) => new Date(s).toLocaleDateString(undefined, opts);
-  return `${fmt(start)} → ${fmt(end)}`;
+// Parse a YYYY-MM-DD string as a local date to avoid timezone drift.
+function parseDateStr(s: string): Date {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
 }
 
-function formatShortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+function formatWeekRange(start: string, end: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
+  return `${fmtDateUtil(parseDateStr(start), fmt)} → ${fmtDateUtil(parseDateStr(end), fmt)}`;
+}
+
+function formatShortDate(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
+  return fmtDateUtil(parseDateStr(iso), fmt);
 }
 
 function formatHours(h: number): string {
@@ -551,6 +550,7 @@ const TICKET_PRIORITY_COLORS: Record<string, string> = {
 };
 
 function MyTicketsCard({ tickets, isLoading }: { tickets: Ticket[] | undefined; isLoading: boolean }) {
+  const { fmtDateTime } = useDateFormat();
   const active = (tickets ?? []).filter((t) =>
     TICKET_STATUS_GROUPS.some((g) => g.statuses.includes(t.status))
   );
@@ -621,10 +621,17 @@ function MyTicketsCard({ tickets, isLoading }: { tickets: Ticket[] | undefined; 
                               {t.updatedAt && (
                                 <>
                                   <span>·</span>
-                                  <span className="flex items-center gap-1">
-                                    <Clock className="h-3 w-3" />
-                                    {formatDistanceToNow(new Date(t.updatedAt), { addSuffix: true })}
-                                  </span>
+                                  <TooltipProvider>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <span className="flex items-center gap-1 cursor-default">
+                                          <Clock className="h-3 w-3" />
+                                          {formatDistanceToNow(new Date(t.updatedAt), { addSuffix: true })}
+                                        </span>
+                                      </TooltipTrigger>
+                                      <TooltipContent side="top">{fmtDateTime(t.updatedAt)}</TooltipContent>
+                                    </Tooltip>
+                                  </TooltipProvider>
                                 </>
                               )}
                             </div>
@@ -784,6 +791,9 @@ function AvatarEditOverlay({
 // schedule, my tickets, and editable weekly timesheet (super_admin can edit
 // rows). This was previously the entire `/profile` page.
 function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
+  const { fmt, fmtDateTime: fmtDT, fmtTime: fmtT } = useDateFormat();
+  const fmtDtLocal = (d: string | Date | null | undefined) => fmtDT(d);
+  const fmtTimeLocal = (d: string | Date | null | undefined) => fmtT(d);
   const { data: schedule } = useGetMySchedule();
   const { data: timesheet, isLoading } = useGetMyTimesheet();
   const { todayHours: liveTodayHours, weekHours: liveWeekHours, isClockedIn } = useLiveHours();
@@ -809,7 +819,7 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
   const handleDelete = async (e: TimeEntry) => {
     if (!isSuperAdmin) return;
     const inProgress = !e.clockOutAt;
-    const range = `${formatDateTime(e.clockInAt)} → ${e.clockOutAt ? formatDateTime(e.clockOutAt) : "in progress"}`;
+    const range = `${fmtDtLocal(e.clockInAt)} → ${e.clockOutAt ? fmtDtLocal(e.clockOutAt) : "in progress"}`;
     if (!confirm(`Delete this time entry?\n\n${range}${inProgress ? "\n\n⚠ This entry is still in progress and the user is currently clocked in." : ""}\n\nThis cannot be undone.`)) return;
     const r = prompt("Reason for deleting (required, will be logged):");
     if (!r || !r.trim()) {
@@ -937,7 +947,7 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Clock className="h-4 w-4" /> Weekly timesheet</CardTitle>
           <CardDescription>
-            {timesheet ? `Week of ${formatWeekRange(timesheet.weekStart, timesheet.weekEnd)}` : "Loading..."}
+            {timesheet ? `Week of ${formatWeekRange(timesheet.weekStart, timesheet.weekEnd, fmt)}` : "Loading..."}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -950,7 +960,7 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
               <div key={day.date}>
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-semibold text-sm">
-                    {DAYS[day.dayOfWeek]} · {formatShortDate(day.date)}
+                    {DAYS[day.dayOfWeek]} · {formatShortDate(day.date, fmt)}
                   </h3>
                   <span className="text-sm tabular-nums text-muted-foreground">{formatHours(day.hours)}</span>
                 </div>
@@ -959,10 +969,10 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
                     <div key={e.id} className="flex items-center justify-between p-3 text-sm" data-testid={`row-entry-${e.id}`}>
                       <div className="flex-1 min-w-0">
                         <div className="font-mono">
-                          {formatDateTime(e.clockInAt)} → {e.clockOutAt
+                          {fmtDtLocal(e.clockInAt)} → {e.clockOutAt
                             ? (isSameLocalDay(e.clockInAt, e.clockOutAt)
-                                ? formatTimeOnly(e.clockOutAt)
-                                : formatDateTime(e.clockOutAt))
+                                ? fmtTimeLocal(e.clockOutAt)
+                                : fmtDtLocal(e.clockOutAt))
                             : <span className="text-emerald-600">in progress</span>
                           }
                         </div>
@@ -1055,6 +1065,7 @@ function ProfileHeader({
   isSelf: boolean;
   onAvatarUpdated: () => void;
 }) {
+  const { fmtDate } = useDateFormat();
   return (
     <Card>
       <CardContent className="p-6">
@@ -1091,7 +1102,7 @@ function ProfileHeader({
                   Online now
                 </Badge>
               ) : profile.lastSeenAt ? (
-                <Badge variant="outline">Last seen {new Date(profile.lastSeenAt).toLocaleDateString()}</Badge>
+                <Badge variant="outline">Last seen {fmtDate(profile.lastSeenAt)}</Badge>
               ) : null}
             </div>
           </div>
@@ -1375,6 +1386,7 @@ function formatMins(minutes: number | null | undefined): string {
 }
 
 function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
+  const { fmtDate } = useDateFormat();
   const active = profile.activeAssignedTickets ?? [];
   const recent = profile.recentWorkSessions ?? [];
   const tasks = profile.assignedTasks ?? [];
@@ -1465,7 +1477,7 @@ function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
                     <span className="flex-1 truncate">{task.title}</span>
                     {task.dueDate && (
                       <span className={`text-xs shrink-0 ${overdue ? "text-red-600 dark:text-red-400 font-medium" : "text-muted-foreground"}`}>
-                        {new Date(task.dueDate).toLocaleDateString()}
+                        {fmtDate(task.dueDate)}
                       </span>
                     )}
                     <span className="text-xs text-muted-foreground shrink-0">{task.status}</span>
@@ -1502,7 +1514,7 @@ function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
                 >
                   <span className="flex-1 truncate">{s.ticketTitle}</span>
                   <span className="text-xs text-muted-foreground shrink-0">
-                    {new Date(s.startedAt).toLocaleDateString()}
+                    {fmtDate(s.startedAt)}
                   </span>
                   <span className="text-xs font-medium tabular-nums shrink-0 w-16 text-right">
                     {s.stoppedAt ? formatMins(s.durationMinutes ?? null) : <span className="text-emerald-600 dark:text-emerald-400">active</span>}
@@ -1518,6 +1530,7 @@ function InternalWorkloadCard({ profile }: { profile: PublicProfile }) {
 }
 
 function AuditCard({ userId }: { userId: string }) {
+  const { fmtDateTime } = useDateFormat();
   const { data, isLoading } = useQuery<ProfileAuditEntry[]>({
     queryKey: ["/api/users", userId, "profile/audit"],
     queryFn: () => customFetch<ProfileAuditEntry[]>(`/api/users/${userId}/profile/audit`),
@@ -1542,7 +1555,7 @@ function AuditCard({ userId }: { userId: string }) {
               <li key={it.id} className="border-b last:border-0 pb-2">
                 <div>{it.summary}</div>
                 <div className="text-xs text-muted-foreground">
-                  {new Date(it.createdAt).toLocaleString()} • {it.actorName ?? it.actorId} • {it.scope}
+                  {fmtDateTime(it.createdAt)} • {it.actorName ?? it.actorId} • {it.scope}
                 </div>
               </li>
             ))}
@@ -1637,6 +1650,7 @@ function presetDateRange(preset: ActivityRangePreset): { from: string; to: strin
 }
 
 function ActivityTab({ userId }: { userId: string }) {
+  const { fmtDateTime } = useDateFormat();
   const [from, setFrom] = useState<string>("");
   const [to, setTo] = useState<string>("");
   const [selectedTypes, setSelectedTypes] = useState<Set<ProfileActivityType>>(new Set());
@@ -1844,7 +1858,7 @@ function ActivityTab({ userId }: { userId: string }) {
                       <Badge variant="outline" className="mr-1.5 text-[10px] py-0 px-1.5 font-normal">
                         {ACTIVITY_TYPE_LABELS[item.type]}
                       </Badge>
-                      {ts.toLocaleString()}
+                      {fmtDateTime(ts)}
                     </div>
                   </div>
                 </div>
@@ -1897,10 +1911,10 @@ const BUCKET_LABELS: Record<TrendBucket, string> = {
 function formatPeriodLabel(iso: string, bucket: TrendBucket): string {
   const d = new Date(iso);
   if (bucket === "week") {
-    return `Wk ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+    return `Wk ${dateFnsFormat(d, "MMM d")}`;
   }
   if (bucket === "month") {
-    return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
+    return dateFnsFormat(d, "MMM ''yy");
   }
   if (bucket === "quarter") {
     const q = Math.floor(d.getUTCMonth() / 3) + 1;
@@ -2100,6 +2114,7 @@ type BadgeAuditDto = {
 };
 
 function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boolean; viewerRole: string }) {
+  const { fmtDate } = useDateFormat();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin";
@@ -2238,8 +2253,8 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                       <p className="text-xs text-muted-foreground line-clamp-2">{b.description}</p>
                       <p className="text-[11px] text-muted-foreground mt-1" data-testid={`text-badge-earned-${b.badgeKey}`}>
                         {b.source === "manual" && b.awardedByName
-                          ? `Awarded by ${b.awardedByName} on ${new Date(b.earnedAt).toLocaleDateString()}`
-                          : `Earned ${new Date(b.earnedAt).toLocaleDateString()}`}
+                          ? `Awarded by ${b.awardedByName} on ${fmtDate(b.earnedAt)}`
+                          : `Earned ${fmtDate(b.earnedAt)}`}
                       </p>
                       {b.reason && (
                         <p className="text-[11px] italic text-muted-foreground mt-0.5" data-testid={`text-badge-reason-${b.badgeKey}`}>
@@ -2336,7 +2351,7 @@ function BadgesTab({ userId, isSelf, viewerRole }: { userId: string; isSelf: boo
                       <span className="text-muted-foreground">by {entry.actorName}</span>
                     )}
                     <span className="text-muted-foreground ml-auto">
-                      {new Date(entry.createdAt).toLocaleString()}
+                      {fmtDate(entry.createdAt)}
                     </span>
                     {entry.reason && (
                       <span className="basis-full text-muted-foreground italic pl-1">
@@ -2503,6 +2518,7 @@ function TrendsTab({ userId }: { userId: string }) {
 }
 
 export default function PublicProfilePage() {
+  const { fmtDate, fmtTime, fmtDateTime } = useDateFormat();
   const [, params] = useRoute("/users/:userId");
   const userId = params?.userId ?? "";
   const { data: session } = useGetSession();

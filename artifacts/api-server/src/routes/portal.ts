@@ -3392,6 +3392,67 @@ function invalidateSettingsCache() {
   _settingsCache.delete(companyId);
 }
 
+// ─── Date & time format settings ─────────────────────────────────────────────
+
+const DEFAULT_DATE_TIME_FORMAT = {
+  datePattern: "MM/dd/yyyy",
+  timeFormat: "12h" as "12h" | "24h",
+  showSeconds: false,
+  weekStartDay: 0,
+};
+
+async function getDateTimeFormatSettings() {
+  const result = await pool.query("select value from system_settings where key = 'date_time_format'");
+  const stored = result.rows[0]?.value ?? {};
+  return { ...DEFAULT_DATE_TIME_FORMAT, ...stored } as typeof DEFAULT_DATE_TIME_FORMAT;
+}
+
+const _dtfCache = new Map<string, { value: Awaited<ReturnType<typeof getDateTimeFormatSettings>>; at: number }>();
+
+export async function getCachedDateTimeFormat(explicitCompanyId?: string) {
+  const companyId = explicitCompanyId ?? tenantCtx.getStore()?.companyId ?? "__none__";
+  const entry = _dtfCache.get(companyId);
+  if (!entry || Date.now() - entry.at > 60_000) {
+    const value = explicitCompanyId
+      ? await withTenantContext(explicitCompanyId, getDateTimeFormatSettings)
+      : await getDateTimeFormatSettings();
+    _dtfCache.set(companyId, { value, at: Date.now() });
+    return value;
+  }
+  return entry.value;
+}
+
+function invalidateDtfCache() {
+  const companyId = tenantCtx.getStore()?.companyId ?? "__none__";
+  _dtfCache.delete(companyId);
+}
+
+router.get("/date-time-format", async (_req, res) => {
+  res.json(api.GetDateTimeFormatResponse.parse(await getCachedDateTimeFormat()));
+});
+
+router.put("/date-time-format", async (req: AuthedRequest, res) => {
+  const role = req.portalUser!.role;
+  if (role !== "super_admin" && role !== "admin") { res.status(403).json({ message: "Forbidden" }); return; }
+  const body = api.UpdateDateTimeFormatBody.parse(req.body);
+  const prev = await getDateTimeFormatSettings();
+  await pool.query(
+    "insert into system_settings (key, value, updated_at) values ('date_time_format', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
+    [body],
+  );
+  invalidateDtfCache();
+  await audit(
+    req.portalUser!.id,
+    "settings_update",
+    "settings",
+    "date_time_format",
+    `${req.portalUser!.name} updated date/time format: ${JSON.stringify(prev)} → ${JSON.stringify(body)}`,
+  );
+  res.json(api.UpdateDateTimeFormatResponse.parse(body));
+});
+
+// ─── Time clock settings ──────────────────────────────────────────────────────
+
 router.get("/time-clock/settings", async (_req, res) => {
   res.json(api.GetTimeClockSettingsResponse.parse(await getTimeClockSettings()));
 });
@@ -3462,10 +3523,12 @@ router.put("/admin/schedules/:id", async (req: AuthedRequest, res) => {
 router.get("/time-clock/timesheet", async (req: AuthedRequest, res) => {
   const parsed = api.GetMyTimesheetQueryParams.parse(req.query);
   const user = req.portalUser!;
+  const dtf = await getCachedDateTimeFormat();
+  const weekStartDay = dtf.weekStartDay ?? 0; // 0=Sun, 1=Mon, …
   const weekStart = parsed.weekStart ? new Date(parsed.weekStart) : (() => {
     const d = new Date();
     const day = d.getDay();
-    const diff = (day + 6) % 7; // monday-start
+    const diff = (day - weekStartDay + 7) % 7;
     d.setDate(d.getDate() - diff);
     d.setHours(0, 0, 0, 0);
     return d;
@@ -3481,7 +3544,7 @@ router.get("/time-clock/timesheet", async (req: AuthedRequest, res) => {
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart);
     d.setDate(d.getDate() + i);
-    return { date: d.toISOString().slice(0, 10), dayOfWeek: ((i + 1) % 7), hours: 0, entries: [] as ReturnType<typeof timeEntryRow>[] };
+    return { date: d.toISOString().slice(0, 10), dayOfWeek: d.getDay(), hours: 0, entries: [] as ReturnType<typeof timeEntryRow>[] };
   });
   for (const row of entries.rows) {
     const e = timeEntryRow(row);

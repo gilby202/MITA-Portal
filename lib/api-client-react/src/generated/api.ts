@@ -62,6 +62,7 @@ import type {
   CreatedCompany,
   DailyChecklist,
   DashboardResponse,
+  DateTimeFormatSettings,
   DeleteCompanyResult,
   ExportAssetsCsvParams,
   ExportLogInput,
@@ -12624,6 +12625,167 @@ export const useDeleteUser = <
   TContext
 > => {
   return useMutation(getDeleteUserMutationOptions(options));
+};
+
+/**
+ * @summary Get the global date & time display format (any authenticated user)
+ */
+export const getGetDateTimeFormatUrl = () => {
+  return `/api/date-time-format`;
+};
+
+export const getDateTimeFormat = async (
+  options?: RequestInit,
+): Promise<DateTimeFormatSettings> => {
+  return customFetch<DateTimeFormatSettings>(getGetDateTimeFormatUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetDateTimeFormatQueryKey = () => {
+  return [`/api/date-time-format`] as const;
+};
+
+export const getGetDateTimeFormatQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDateTimeFormat>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getDateTimeFormat>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetDateTimeFormatQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getDateTimeFormat>>
+  > = ({ signal }) => getDateTimeFormat({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getDateTimeFormat>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetDateTimeFormatQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDateTimeFormat>>
+>;
+export type GetDateTimeFormatQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the global date & time display format (any authenticated user)
+ */
+
+export function useGetDateTimeFormat<
+  TData = Awaited<ReturnType<typeof getDateTimeFormat>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getDateTimeFormat>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetDateTimeFormatQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update the global date & time display format (admin and super_admin)
+ */
+export const getUpdateDateTimeFormatUrl = () => {
+  return `/api/date-time-format`;
+};
+
+export const updateDateTimeFormat = async (
+  dateTimeFormatSettings: DateTimeFormatSettings,
+  options?: RequestInit,
+): Promise<DateTimeFormatSettings> => {
+  return customFetch<DateTimeFormatSettings>(getUpdateDateTimeFormatUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(dateTimeFormatSettings),
+  });
+};
+
+export const getUpdateDateTimeFormatMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateDateTimeFormat>>,
+    TError,
+    { data: BodyType<DateTimeFormatSettings> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateDateTimeFormat>>,
+  TError,
+  { data: BodyType<DateTimeFormatSettings> },
+  TContext
+> => {
+  const mutationKey = ["updateDateTimeFormat"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateDateTimeFormat>>,
+    { data: BodyType<DateTimeFormatSettings> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateDateTimeFormat(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateDateTimeFormatMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateDateTimeFormat>>
+>;
+export type UpdateDateTimeFormatMutationBody = BodyType<DateTimeFormatSettings>;
+export type UpdateDateTimeFormatMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update the global date & time display format (admin and super_admin)
+ */
+export const useUpdateDateTimeFormat = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateDateTimeFormat>>,
+    TError,
+    { data: BodyType<DateTimeFormatSettings> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateDateTimeFormat>>,
+  TError,
+  { data: BodyType<DateTimeFormatSettings> },
+  TContext
+> => {
+  return useMutation(getUpdateDateTimeFormatMutationOptions(options));
 };
 
 /**

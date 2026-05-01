@@ -17,6 +17,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { useToast } from "@/hooks/use-toast";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDateTime as libFmtDateTime, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
+import type { DateTimeFormatSettings } from "@/lib/date-format";
 import {
   AlertCircle,
   CheckCircle2,
@@ -37,10 +40,10 @@ function formatRelative(iso: string | null): string {
   }
 }
 
-function formatAbsolute(iso: string | null): string {
+function formatAbsolute(iso: string | null, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleString();
+    return libFmtDateTime(iso, fmt);
   } catch {
     return iso;
   }
@@ -58,6 +61,7 @@ function formatInterval(ms: number): string {
 }
 
 export function NotificationSweepStatusCard() {
+  const { fmt } = useDateFormat();
   const { data, isLoading, error } = useGetNotificationSweepStatus({
     query: { refetchInterval: 30_000 },
   });
@@ -195,7 +199,7 @@ export function NotificationSweepStatusCard() {
               {formatRelative(data.lastRunAt)}
             </div>
             <div className="text-[11px] text-muted-foreground mt-0.5">
-              {formatAbsolute(data.lastRunAt)}
+              {formatAbsolute(data.lastRunAt, fmt)}
             </div>
           </div>
           <div
@@ -287,7 +291,7 @@ export function NotificationSweepStatusCard() {
             <AlertDescription>
               <div className="text-xs mt-1">
                 {formatRelative(data.lastErrorAt)} ·{" "}
-                {formatAbsolute(data.lastErrorAt)}
+                {formatAbsolute(data.lastErrorAt, fmt)}
               </div>
               {data.lastErrorMessage && (
                 <pre className="mt-2 text-xs whitespace-pre-wrap break-words font-mono bg-muted/50 rounded p-2 max-h-32 overflow-auto">

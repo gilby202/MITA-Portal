@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDateTime as fmtDateTimeUtil, formatDate as fmtDateUtil, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
 import {
   useListAnnouncements,
   useCreateAnnouncement,
@@ -9,7 +11,7 @@ import {
   deleteAnnouncement,
   getListAnnouncementsQueryKey,
 } from "@workspace/api-client-react";
-import type { Announcement, AnnouncementEdit, UserRole, AnnouncementInput } from "@workspace/api-client-react";
+import type { Announcement, AnnouncementEdit, UserRole, AnnouncementInput, DateTimeFormatSettings } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -55,7 +57,7 @@ const ROLE_OPTIONS: UserRole[] = [
   "super_admin", "admin", "manager", "technician", "dispatcher", "sales", "billing", "read_only",
 ];
 
-function formatPublished(iso: string) {
+function formatPublished(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
   const now = new Date();
@@ -67,14 +69,10 @@ function formatPublished(iso: string) {
   if (diffH < 24) return `${diffH}h ago`;
   const diffD = Math.round(diffH / 24);
   if (diffD < 7) return `${diffD}d ago`;
-  return d.toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-    year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
-  });
+  return fmtDateUtil(d, fmt);
 }
 
-function formatAutoArchive(iso: string) {
+function formatAutoArchive(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
   const now = new Date();
@@ -86,7 +84,7 @@ function formatAutoArchive(iso: string) {
   if (diffH < 24) return `in ${diffH}h`;
   const diffD = Math.round(diffH / 24);
   if (diffD < 14) return `in ${diffD}d`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return fmtDateUtil(d, fmt);
 }
 
 function toLocalDatetimeInput(iso: string | null) {
@@ -115,6 +113,7 @@ interface AnnouncementCardProps {
 }
 
 function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete, onEdit, onViewHistory }: AnnouncementCardProps) {
+  const { fmt, fmtDateTime } = useDateFormat();
   const accent = a.archived
     ? "border-l-gray-300"
     : a.pinned
@@ -208,7 +207,7 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
               className="text-gray-600 dark:text-gray-400"
             />
             <span className="text-gray-400">·</span>
-            <span className="text-gray-500">{formatPublished(a.publishedAt)}</span>
+            <span className="text-gray-500">{formatPublished(a.publishedAt, fmt)}</span>
             {a.updatedAt && (
               <>
                 <span className="text-gray-400">·</span>
@@ -217,16 +216,16 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
                     type="button"
                     onClick={(e) => { e.stopPropagation(); onViewHistory(a); }}
                     className="text-gray-500 italic hover:text-blue-600 hover:underline focus:outline-none focus-visible:underline"
-                    title={`Last edited ${new Date(a.updatedAt).toLocaleString()} — click for history`}
+                    title={`Last edited ${fmtDateTime(a.updatedAt)} — click for history`}
                   >
-                    edited {formatPublished(a.updatedAt)}
+                    edited {formatPublished(a.updatedAt, fmt)}
                   </button>
                 ) : (
                   <span
                     className="text-gray-500 italic"
-                    title={`Last edited ${new Date(a.updatedAt).toLocaleString()}`}
+                    title={`Last edited ${fmtDateTime(a.updatedAt)}`}
                   >
-                    edited {formatPublished(a.updatedAt)}
+                    edited {formatPublished(a.updatedAt, fmt)}
                   </span>
                 )}
               </>
@@ -246,7 +245,7 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
           {a.autoArchiveAt && !a.archived && (
             <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400">
               <Clock className="h-3 w-3" />
-              Auto-archives {formatAutoArchive(a.autoArchiveAt)}
+              Auto-archives {formatAutoArchive(a.autoArchiveAt, fmt)}
             </span>
           )}
         </div>
@@ -522,7 +521,7 @@ const HISTORY_FIELD_LABELS: Record<string, string> = {
   autoArchiveAt: "Auto-archive",
 };
 
-function formatHistoryValue(field: string, value: string | null): string {
+function formatHistoryValue(field: string, value: string | null, fmt?: DateTimeFormatSettings): string {
   if (value === null || value === "") return "—";
   if (field === "targetRoles") {
     try {
@@ -538,7 +537,7 @@ function formatHistoryValue(field: string, value: string | null): string {
   }
   if (field === "autoArchiveAt") {
     const d = new Date(value);
-    if (!isNaN(d.getTime())) return d.toLocaleString();
+    if (!isNaN(d.getTime())) return fmtDateTimeUtil(d, fmt ?? DEFAULT_DATE_TIME_FORMAT);
     return value;
   }
   return value;
@@ -550,6 +549,7 @@ interface HistoryDialogProps {
 }
 
 function HistoryDialog({ announcement, onClose }: HistoryDialogProps) {
+  const { fmt, fmtDateTime } = useDateFormat();
   const { data, isLoading, isError, refetch } = useListAnnouncementHistory(
     announcement?.id ?? "",
     { query: { enabled: !!announcement } },
@@ -615,22 +615,22 @@ function HistoryDialog({ announcement, onClose }: HistoryDialogProps) {
                     </div>
                     <span
                       className="text-xs text-gray-500 shrink-0"
-                      title={new Date(edit.editedAt).toLocaleString()}
+                      title={fmtDateTime(edit.editedAt)}
                     >
-                      {formatPublished(edit.editedAt)}
+                      {formatPublished(edit.editedAt, fmt)}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div className="rounded border bg-red-50/50 dark:bg-red-950/10 p-2">
                       <div className="font-semibold text-red-700 dark:text-red-400 mb-1">From</div>
                       <div className="whitespace-pre-wrap break-words text-gray-700 dark:text-gray-300">
-                        {formatHistoryValue(edit.field, edit.oldValue)}
+                        {formatHistoryValue(edit.field, edit.oldValue, fmt)}
                       </div>
                     </div>
                     <div className="rounded border bg-green-50/50 dark:bg-green-950/10 p-2">
                       <div className="font-semibold text-green-700 dark:text-green-400 mb-1">To</div>
                       <div className="whitespace-pre-wrap break-words text-gray-700 dark:text-gray-300">
-                        {formatHistoryValue(edit.field, edit.newValue)}
+                        {formatHistoryValue(edit.field, edit.newValue, fmt)}
                       </div>
                     </div>
                   </div>

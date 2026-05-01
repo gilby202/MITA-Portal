@@ -12,6 +12,7 @@ import {
 } from "@workspace/api-client-react";
 import { useCanPermission } from "@/hooks/use-can-permission";
 import { useToast } from "@/hooks/use-toast";
+import { useDateFormat } from "@/hooks/use-date-format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -111,6 +112,7 @@ type RevealState = {
 };
 
 export function VaultTab({ clientId }: { clientId: string }) {
+  const { fmtDateTime } = useDateFormat();
   const canView = useCanPermission("vault", "view");
   const canAdd = useCanPermission("vault", "add");
   const canEdit = useCanPermission("vault", "edit");
@@ -397,7 +399,7 @@ export function VaultTab({ clientId }: { clientId: string }) {
                     <p className="text-xs text-muted-foreground mt-1">
                       Last revealed by {item.lastAccessedBy}
                       {item.lastAccessedAt
-                        ? ` on ${new Date(item.lastAccessedAt).toLocaleString()}`
+                        ? ` on ${fmtDateTime(new Date(item.lastAccessedAt))}`
                         : ""}
                     </p>
                   )}

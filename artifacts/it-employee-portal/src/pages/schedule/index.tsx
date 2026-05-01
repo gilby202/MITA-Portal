@@ -12,6 +12,10 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ChevronLeft, ChevronRight, Plus, Calendar as CalendarIcon, Clock, CalendarOff } from "lucide-react";
 import { RequestTimeOffDialog } from "@/components/request-time-off-dialog";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDate as libFmtDate, formatTime as libFmtTime, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
+import { format as dateFnsFormat } from "date-fns";
+import type { DateTimeFormatSettings } from "@/lib/date-format";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -67,6 +71,7 @@ function statusColor(status: string): string {
 }
 
 function TodayView({ schedule, requests }: { schedule: UserSchedule; requests: PtoRequest[] | undefined }) {
+  const { fmt } = useDateFormat();
   const now = new Date();
   const todayKey = toKey(now);
   const dow = now.getDay();
@@ -86,7 +91,7 @@ function TodayView({ schedule, requests }: { schedule: UserSchedule; requests: P
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           <CalendarIcon className="h-4 w-4" />
-          {now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
+          {dateFnsFormat(now, "EEEE")} · {libFmtDate(now, fmt)}
           {pto && (
             <Badge variant="outline" className={`text-white ${statusColor(pto.status)}`} data-testid="badge-today-pto">
               {pto.status === "Approved" ? "Approved" : pto.status} {pto.type}
@@ -122,7 +127,7 @@ function TodayView({ schedule, requests }: { schedule: UserSchedule; requests: P
                 <span>{fmtTime(schedule.startTime)}</span>
                 <span className="flex items-center gap-1 text-muted-foreground">
                   <Clock className="h-3 w-3" />
-                  {now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                  {libFmtTime(now, fmt)}
                 </span>
                 <span>{fmtTime(schedule.endTime)}</span>
               </div>
@@ -147,6 +152,7 @@ function WeekView({
   anchor: Date;
   setAnchor: (d: Date) => void;
 }) {
+  const { fmt } = useDateFormat();
   const start = startOfWeek(anchor);
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(start);
@@ -159,7 +165,7 @@ function WeekView({
     <Card data-testid="card-schedule-week">
       <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
-          <CardTitle>Week of {start.toLocaleDateString(undefined, { month: "short", day: "numeric" })}</CardTitle>
+          <CardTitle>Week of {libFmtDate(start, fmt)}</CardTitle>
           <CardDescription>Working days, hours, and any time off.</CardDescription>
         </div>
         <div className="flex items-center gap-1">
@@ -221,6 +227,7 @@ function MonthView({
   anchor: Date;
   setAnchor: (d: Date) => void;
 }) {
+  const { fmt } = useDateFormat();
   const monthStart = startOfMonth(anchor);
   const gridStart = startOfWeek(monthStart);
   const cells = Array.from({ length: 42 }, (_, i) => {
@@ -229,7 +236,7 @@ function MonthView({
     return d;
   });
   const todayKey = toKey(new Date());
-  const monthLabel = anchor.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const monthLabel = dateFnsFormat(anchor, "MMMM yyyy");
 
   return (
     <Card data-testid="card-schedule-month">

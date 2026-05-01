@@ -41,6 +41,9 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
 import { UserAvatar } from "@/components/user-avatar";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDate as libFmtDate, formatDateTime as libFmtDateTime, formatTime as libFmtTime, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
+import type { DateTimeFormatSettings } from "@/lib/date-format";
 
 type TaskView = "dueToday" | "newlyAssigned" | "overdue" | "all" | "recurring";
 
@@ -85,7 +88,7 @@ const ROLE_OPTIONS = ["technician", "dispatcher", "manager", "sales", "billing",
 
 function startOfToday() { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }
 
-function describeDue(dueIso: string, status: string) {
+function describeDue(dueIso: string, status: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
   const due = new Date(dueIso);
   const now = new Date();
   const isDone = status === "Completed" || status === "Cancelled";
@@ -93,7 +96,7 @@ function describeDue(dueIso: string, status: string) {
   const sameDay = due.toDateString() === now.toDateString();
   let text: string;
   if (sameDay) {
-    text = `Due today ${due.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+    text = `Due today ${libFmtTime(due, fmt)}`;
   } else {
     const diffMs = due.getTime() - now.getTime();
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
@@ -101,7 +104,7 @@ function describeDue(dueIso: string, status: string) {
     else if (diffDays === -1) text = "Yesterday";
     else if (diffDays > 1 && diffDays < 7) text = `Due in ${diffDays} days`;
     else if (diffDays < 0 && diffDays > -7) text = `${Math.abs(diffDays)} days ago`;
-    else text = due.toLocaleDateString([], { month: "short", day: "numeric", year: due.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+    else text = libFmtDate(due, fmt);
   }
   return { text, overdue };
 }
@@ -745,7 +748,7 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
   );
 }
 
-function describeRelative(iso: string): string {
+function describeRelative(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
   const diffMs = Date.now() - d.getTime();
@@ -756,7 +759,7 @@ function describeRelative(iso: string): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
   if (days < 30) return `${days}d ago`;
-  return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+  return libFmtDate(d, fmt);
 }
 
 type GeneratedTasksFilter = "all" | "open" | "completed";
@@ -769,6 +772,7 @@ interface GeneratedTasksListProps {
 }
 
 function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
+  const { fmt } = useDateFormat();
   const { data: tasks, isLoading } = useListTasks({ sourceRuleId: ruleId });
   const [filter, setFilter] = useState<GeneratedTasksFilter>("all");
   if (isLoading) {
@@ -830,7 +834,7 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
       <ul className="divide-y divide-gray-100 dark:divide-gray-800">
         {filtered.map(t => {
           const due = new Date(t.dueDate);
-          const dueLabel = due.toLocaleDateString([], { month: "short", day: "numeric", year: due.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+          const dueLabel = libFmtDate(due, fmt);
           const assigneeLabel = t.assignedToName ?? (t.assignedRole ? (ROLE_LABELS[t.assignedRole] ?? t.assignedRole) : "Unassigned");
           return (
             <li key={t.id}>
@@ -871,6 +875,7 @@ interface RunHistoryPopoverProps {
 // Recurring tab for the global activity feed. The list is loaded lazily on
 // first open to avoid fanning out one extra request per rule on page load.
 function RunHistoryPopover({ ruleId, ruleTitle }: RunHistoryPopoverProps) {
+  const { fmt } = useDateFormat();
   const [open, setOpen] = useState(false);
   const { data: runs, isLoading } = useListRecurringRuleRuns(ruleId, {
     query: { enabled: open },
@@ -909,11 +914,7 @@ function RunHistoryPopover({ ruleId, ruleTitle }: RunHistoryPopoverProps) {
             {runs.map(run => {
               const isManual = run.source === "manual";
               const when = new Date(run.at);
-              const absolute = when.toLocaleString([], {
-                month: "short", day: "numeric",
-                hour: "numeric", minute: "2-digit",
-                year: when.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-              });
+              const absolute = libFmtDateTime(when, fmt);
               return (
                 <li key={run.taskId} className="px-3 py-2 text-xs">
                   <div className="flex items-center gap-2">
@@ -926,8 +927,8 @@ function RunHistoryPopover({ ruleId, ruleTitle }: RunHistoryPopoverProps) {
                     >
                       {isManual ? (<><Zap className="h-3 w-3" /> Manual</>) : (<><CalendarIcon className="h-3 w-3" /> Scheduled</>)}
                     </span>
-                    <span className="text-gray-500" title={when.toISOString()}>
-                      {describeRelative(run.at)}
+                    <span className="text-gray-500" title={absolute}>
+                      {describeRelative(run.at, fmt)}
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-1 text-gray-600 dark:text-gray-300">
@@ -953,6 +954,7 @@ interface RecurringTabProps {
 }
 
 function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabProps) {
+  const { fmt } = useDateFormat();
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data: rules, isLoading } = useListRecurringRules();
@@ -1047,7 +1049,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
           const generatedCount = r.generatedCount ?? 0;
           const openCount = r.openCount ?? 0;
           const completedCount = r.completedCount ?? 0;
-          const lastRunLabel = r.lastRunAt ? `Last run ${describeRelative(r.lastRunAt)}` : "Never run";
+          const lastRunLabel = r.lastRunAt ? `Last run ${describeRelative(r.lastRunAt, fmt)}` : "Never run";
           const lastRunIsManual = r.lastRunSource === "manual";
           const lastRunByLabel = lastRunIsManual ? (r.lastRunByName ?? "a teammate") : null;
           const generatedLabel = generatedCount === 0
@@ -1103,7 +1105,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                       </>
                     )}
                     <span>·</span>
-                    <span>Next run {new Date(r.nextRunAt).toLocaleDateString([], { month: "short", day: "numeric" })}</span>
+                    <span>Next run {libFmtDate(new Date(r.nextRunAt), fmt)}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 mt-1 pl-5">
                     <span className="inline-flex items-center gap-1">
@@ -1239,6 +1241,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
 }
 
 export default function Tasks() {
+  const { fmt } = useDateFormat();
   const [view, setView] = useState<TaskView>("dueToday");
   const [search, setSearch] = useState("");
   const [newOpen, setNewOpen] = useState(false);
@@ -1491,7 +1494,7 @@ export default function Tasks() {
           ) : (
             <div className="divide-y divide-gray-100 dark:divide-gray-800">
               {filtered.map(t => {
-                const due = describeDue(t.dueDate, t.status);
+                const due = describeDue(t.dueDate, t.status, fmt);
                 const isDone = t.status === "Completed" || t.status === "Cancelled";
                 const editable = canEditTask(t);
                 return (

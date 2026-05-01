@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useDateFormat } from "@/hooks/use-date-format";
 import {
   useGetProfileSettings,
   useUpdateProfileSettings,
@@ -333,6 +334,7 @@ function PerUserOverrideCard() {
 }
 
 function GlobalAuditCard() {
+  const { fmtDateTime } = useDateFormat();
   const { data: globalAudit } = useQuery<ProfileAuditEntry[]>({
     queryKey: ["/api/profile/audit/global"],
     queryFn: async () => {
@@ -359,7 +361,7 @@ function GlobalAuditCard() {
               <li key={it.id} className="border-b last:border-0 pb-2">
                 <div>{it.summary}</div>
                 <div className="text-xs text-muted-foreground">
-                  {new Date(it.createdAt).toLocaleString()} • {it.actorName ?? it.actorId}
+                  {fmtDateTime(it.createdAt)} • {it.actorName ?? it.actorId}
                 </div>
               </li>
             ))}

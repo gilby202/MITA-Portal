@@ -4798,6 +4798,45 @@ export const DeleteUserParams = zod.object({
 });
 
 /**
+ * @summary Get the global date & time display format (any authenticated user)
+ */
+export const GetDateTimeFormatResponse = zod.object({
+  datePattern: zod
+    .string()
+    .describe("date-fns format token, e.g. MM\/dd\/yyyy or dd\/MM\/yyyy"),
+  timeFormat: zod.enum(["12h", "24h"]),
+  showSeconds: zod.boolean(),
+  weekStartDay: zod
+    .union([zod.literal(0), zod.literal(1)])
+    .describe("0 = Sunday, 1 = Monday"),
+});
+
+/**
+ * @summary Update the global date & time display format (admin and super_admin)
+ */
+export const UpdateDateTimeFormatBody = zod.object({
+  datePattern: zod
+    .string()
+    .describe("date-fns format token, e.g. MM\/dd\/yyyy or dd\/MM\/yyyy"),
+  timeFormat: zod.enum(["12h", "24h"]),
+  showSeconds: zod.boolean(),
+  weekStartDay: zod
+    .union([zod.literal(0), zod.literal(1)])
+    .describe("0 = Sunday, 1 = Monday"),
+});
+
+export const UpdateDateTimeFormatResponse = zod.object({
+  datePattern: zod
+    .string()
+    .describe("date-fns format token, e.g. MM\/dd\/yyyy or dd\/MM\/yyyy"),
+  timeFormat: zod.enum(["12h", "24h"]),
+  showSeconds: zod.boolean(),
+  weekStartDay: zod
+    .union([zod.literal(0), zod.literal(1)])
+    .describe("0 = Sunday, 1 = Monday"),
+});
+
+/**
  * @summary Get time clock settings (activity checks, banner)
  */
 export const GetTimeClockSettingsResponse = zod.object({

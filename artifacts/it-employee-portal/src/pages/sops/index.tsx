@@ -40,6 +40,9 @@ import {
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { UserAvatar } from "@/components/user-avatar";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDate as libFmtDate, formatDateTime as libFmtDateTime, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
+import type { DateTimeFormatSettings } from "@/lib/date-format";
 
 const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: "Super Admin",
@@ -58,7 +61,7 @@ const ROLE_OPTIONS: UserRole[] = [
 
 const RECENTLY_UPDATED_DAYS = 14;
 
-function formatDate(iso: string) {
+function formatDate(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "";
   const now = new Date();
@@ -67,11 +70,7 @@ function formatDate(iso: string) {
   if (diffDay < 1) return "Today";
   if (diffDay < 2) return "Yesterday";
   if (diffDay < 7) return `${diffDay}d ago`;
-  return d.toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-    year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
-  });
+  return libFmtDate(d, fmt);
 }
 
 function isRecent(iso: string) {
@@ -86,6 +85,7 @@ interface SopCardProps {
 }
 
 function SopCard({ sop, onOpen }: SopCardProps) {
+  const { fmt } = useDateFormat();
   const recent = isRecent(sop.lastUpdatedAt);
   return (
     <Card
@@ -132,7 +132,7 @@ function SopCard({ sop, onOpen }: SopCardProps) {
             <span className="text-gray-600 dark:text-gray-400">{sop.ownerName}</span>
             <span className="text-gray-400">·</span>
             <span className="text-gray-500 inline-flex items-center gap-1">
-              <Clock className="h-3 w-3" /> Updated {formatDate(sop.lastUpdatedAt)}
+              <Clock className="h-3 w-3" /> Updated {formatDate(sop.lastUpdatedAt, fmt)}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1">
@@ -366,19 +366,12 @@ const CHANGED_FIELD_LABELS: Record<string, string> = {
   allowedRoles: "Allowed roles",
 };
 
-function formatDateTime(iso: string) {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "";
-  return d.toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+function formatDateTime(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
+  return libFmtDateTime(iso, fmt);
 }
 
 function HistoryTab({ sopId, canManage }: { sopId: string; canManage: boolean }) {
+  const { fmt } = useDateFormat();
   const { toast } = useToast();
   const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useListSopRevisions(sopId);
@@ -488,7 +481,7 @@ function HistoryTab({ sopId, canManage }: { sopId: string; canManage: boolean })
         </div>
         <div className="text-xs text-gray-500">
           Edited by <span className="font-medium text-gray-700 dark:text-gray-300">{viewing.editedByName}</span>{" "}
-          · {formatDateTime(viewing.editedAt)}
+          · {formatDateTime(viewing.editedAt, fmt)}
         </div>
         {viewing.changedFields.length > 0 && (
           <div className="flex flex-wrap gap-1">
@@ -540,7 +533,7 @@ function HistoryTab({ sopId, canManage }: { sopId: string; canManage: boolean })
                     )}
                   </div>
                   <span className="text-xs text-gray-500 whitespace-nowrap">
-                    {formatDateTime(rev.editedAt)}
+                    {formatDateTime(rev.editedAt, fmt)}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 mb-1.5">
@@ -567,6 +560,7 @@ function HistoryTab({ sopId, canManage }: { sopId: string; canManage: boolean })
 }
 
 function SopReader({ sop, onClose, onEdit, onDelete }: SopReaderProps) {
+  const { fmt } = useDateFormat();
   const [tab, setTab] = useState("content");
   useEffect(() => {
     if (sop) setTab("content");
@@ -651,11 +645,11 @@ function SopReader({ sop, onClose, onEdit, onDelete }: SopReaderProps) {
                 <div className="grid grid-cols-2 gap-4 pt-2 border-t">
                   <div>
                     <div className="text-xs text-gray-500">Last updated</div>
-                    <div>{formatDate(sop.lastUpdatedAt)}</div>
+                    <div>{formatDate(sop.lastUpdatedAt, fmt)}</div>
                   </div>
                   <div>
                     <div className="text-xs text-gray-500">Created</div>
-                    <div>{formatDate(sop.createdAt)}</div>
+                    <div>{formatDate(sop.createdAt, fmt)}</div>
                   </div>
                 </div>
                 <div className="pt-2 border-t">

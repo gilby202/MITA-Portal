@@ -10,6 +10,7 @@ import { TicketVisibilitySettingsCard } from "./ticket-visibility-settings";
 import PermissionsAdmin from "./permissions";
 import { ChecklistTemplatesCard } from "./checklist-templates";
 import { AdminProfileSettings } from "./profile-settings";
+import { DateTimeFormatSettingsCard } from "./date-time-format-settings";
 import { BadgesAdminCard } from "./badges";
 import { NotificationSweepStatusCard } from "./notification-sweep-status";
 import { PtoPolicyCard } from "./pto-policy";
@@ -226,6 +227,13 @@ export default function Admin() {
           <TabsContent value="system" className="space-y-6 mt-4">
             <div>
               <SectionHeader
+                title="Date & Time Format"
+                description="Set the global date format, time format, seconds display, and week start day for all users."
+              />
+              <DateTimeFormatSettingsCard />
+            </div>
+            <div>
+              <SectionHeader
                 title="Company code"
                 description="Share this private code with new team members so they can sign in to your workspace."
               />
@@ -353,6 +361,13 @@ export default function Admin() {
 
           {isAdmin && (
             <TabsContent value="system" className="space-y-6 mt-4">
+              <div>
+                <SectionHeader
+                  title="Date & Time Format"
+                  description="Set the global date format, time format, seconds display, and week start day for all users."
+                />
+                <DateTimeFormatSettingsCard />
+              </div>
               <div>
                 <SectionHeader
                   title="Background sweeps"

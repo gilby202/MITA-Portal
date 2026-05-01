@@ -24,6 +24,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Search, Plus, Clock, Timer, AlertTriangle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 type TicketView = "open" | "all" | "unassigned" | "mine" | "overdue" | "highPriority";
 
@@ -403,6 +405,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
 }
 
 export default function Tickets() {
+  const { fmtDateTime } = useDateFormat();
   const [view, setView] = useState<TicketView>("open");
   const [search, setSearch] = useState("");
   const [newTicketOpen, setNewTicketOpen] = useState(false);
@@ -521,10 +524,19 @@ export default function Tickets() {
                           <span>·</span>
                           <span>{ticket.assignedToName ?? "Unassigned"}</span>
                           <span>·</span>
-                          <span className="flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            {formatDistanceToNow(new Date(ticket.updatedAt), { addSuffix: true })}
-                          </span>
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <span className="flex items-center gap-1 cursor-default">
+                                  <Clock className="h-3 w-3" />
+                                  {formatDistanceToNow(new Date(ticket.updatedAt), { addSuffix: true })}
+                                </span>
+                              </TooltipTrigger>
+                              <TooltipContent side="top">
+                                {fmtDateTime(new Date(ticket.updatedAt))}
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
                           {ticket.totalWorkedMinutes > 0 && (
                             <>
                               <span>·</span>

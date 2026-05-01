@@ -38,6 +38,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDate as libFmtDate, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
+import { format as dateFnsFormat } from "date-fns";
+import type { DateTimeFormatSettings } from "@/lib/date-format";
 
 const ROLE_LABELS: Record<UserRole | string, string> = {
   super_admin: "Super Admin",
@@ -68,22 +72,23 @@ const CADENCE_DONE: Record<ChecklistCadence, string> = {
   monthly: "All done for the month — nice work!",
 };
 
-function formatDate(d: string) {
+function formatDate(d: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
   try {
     const date = new Date(`${d}T00:00:00`);
-    return date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    const weekday = dateFnsFormat(date, "EEE");
+    return `${weekday}, ${libFmtDate(date, fmt)}`;
   } catch {
     return d;
   }
 }
 
-function formatPeriod(cl: DailyChecklist) {
+function formatPeriod(cl: DailyChecklist, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT) {
   if (cl.cadence === "weekly" && cl.periodKey?.includes("-W")) return `Week of ${cl.periodKey}`;
   if (cl.cadence === "monthly" && /^\d{4}-\d{2}$/.test(cl.periodKey)) {
     const [y, m] = cl.periodKey.split("-").map(Number);
-    return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    return dateFnsFormat(new Date(y, m - 1, 1), "MMMM yyyy");
   }
-  return formatDate(cl.date);
+  return formatDate(cl.date, fmt);
 }
 
 function ChecklistItemRow({
@@ -328,6 +333,7 @@ function AddItemForm({ checklistId, onAdded }: { checklistId: string; onAdded: (
 }
 
 function ChecklistPanel({ cadence, canManage }: { cadence: ChecklistCadence; canManage: boolean }) {
+  const { fmt } = useDateFormat();
   const { data: serverChecklist, isLoading, refetch } = useGetCurrentChecklist({ cadence });
   const queryClient = useQueryClient();
   const queryKey = getGetCurrentChecklistQueryKey({ cadence });
@@ -391,7 +397,7 @@ function ChecklistPanel({ cadence, canManage }: { cadence: ChecklistCadence; can
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
               <CalendarDays className="h-4 w-4 text-primary" />
-              {formatPeriod(checklist)}
+              {formatPeriod(checklist, fmt)}
             </CardTitle>
             <div className="text-xs text-muted-foreground mt-1">
               {ROLE_LABELS[checklist.role] ?? checklist.role} {cadence} checklist
@@ -439,6 +445,7 @@ function ChecklistPanel({ cadence, canManage }: { cadence: ChecklistCadence; can
 }
 
 function HistoryRow({ cl }: { cl: DailyChecklist }) {
+  const { fmt } = useDateFormat();
   const [open, setOpen] = useState(false);
   const done = cl.items.filter((i) => i.completed).length;
   const total = cl.items.length;
@@ -462,7 +469,7 @@ function HistoryRow({ cl }: { cl: DailyChecklist }) {
                   ) : (
                     <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" aria-hidden="true" />
                   )}
-                  <CardTitle className="text-sm font-semibold">{formatPeriod(cl)}</CardTitle>
+                  <CardTitle className="text-sm font-semibold">{formatPeriod(cl, fmt)}</CardTitle>
                   <Badge variant="outline" className="ml-1 capitalize">
                     {cl.cadence}
                   </Badge>

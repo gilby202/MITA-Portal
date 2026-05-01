@@ -2512,6 +2512,35 @@ paths:
       responses:
         "204":
           description: Deleted
+  /date-time-format:
+    get:
+      operationId: getDateTimeFormat
+      tags: [portal]
+      summary: Get the global date & time display format (any authenticated user)
+      responses:
+        "200":
+          description: Current format settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DateTimeFormatSettings"
+    put:
+      operationId: updateDateTimeFormat
+      tags: [portal]
+      summary: Update the global date & time display format (admin and super_admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DateTimeFormatSettings"
+      responses:
+        "200":
+          description: Updated format settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DateTimeFormatSettings"
   /time-clock/settings:
     get:
       operationId: getTimeClockSettings
@@ -3174,6 +3203,22 @@ components:
         - lifetimeDueSoonCount
         - lifetimeOverdueCount
         - lifetimeForgotClockOutCount
+    DateTimeFormatSettings:
+      type: object
+      properties:
+        datePattern:
+          type: string
+          description: "date-fns format token, e.g. MM/dd/yyyy or dd/MM/yyyy"
+        timeFormat:
+          type: string
+          enum: ["12h", "24h"]
+        showSeconds:
+          type: boolean
+        weekStartDay:
+          type: integer
+          enum: [0, 1]
+          description: "0 = Sunday, 1 = Monday"
+      required: [datePattern, timeFormat, showSeconds, weekStartDay]
     TimeClockSettings:
       type: object
       properties:

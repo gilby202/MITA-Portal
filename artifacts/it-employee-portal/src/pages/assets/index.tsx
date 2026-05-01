@@ -23,6 +23,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useCanPermission } from "@/hooks/use-can-permission";
 import { useToast } from "@/hooks/use-toast";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDate as libFmtDate, formatDateTime as libFmtDateTime, DEFAULT_DATE_TIME_FORMAT, type DateTimeFormatSettings } from "@/lib/date-format";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -130,11 +132,8 @@ const STATUS_COLORS: Record<string, string> = {
   Retired: "bg-gray-100 text-gray-500 border-gray-200 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-800",
 };
 
-function formatDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function formatDate(value: string | null | undefined, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
+  return libFmtDate(value, fmt) || "—";
 }
 
 function dateInputValue(value: string | null | undefined): string {
@@ -144,7 +143,7 @@ function dateInputValue(value: string | null | undefined): string {
   return d.toISOString().slice(0, 10);
 }
 
-function warrantyHealth(value: string | null | undefined): {
+function warrantyHealth(value: string | null | undefined, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): {
   label: string;
   className: string;
 } {
@@ -153,7 +152,7 @@ function warrantyHealth(value: string | null | undefined): {
   if (Number.isNaN(d.getTime())) return { label: "—", className: "text-muted-foreground" };
   const now = new Date();
   const days = Math.round((d.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-  if (days < 0) return { label: `Expired ${formatDate(value)}`, className: "text-red-600 dark:text-red-400 font-medium" };
+  if (days < 0) return { label: `Expired ${formatDate(value, fmt)}`, className: "text-red-600 dark:text-red-400 font-medium" };
   if (days < 30) return { label: `Expires in ${days}d`, className: "text-red-600 dark:text-red-400 font-medium" };
   if (days <= 90) return { label: `Expires in ${Math.round(days / 30)} mo`, className: "text-amber-600 dark:text-amber-400 font-medium" };
   if (days < 365) return { label: `Expires in ${Math.round(days / 30)} mo`, className: "text-green-600 dark:text-green-400" };
@@ -520,8 +519,9 @@ function AssetDetailSheet({
   onEdit: (a: Asset) => void;
   onDelete: (a: Asset) => void;
 }) {
+  const { fmt, fmtDate } = useDateFormat();
   if (!asset) return null;
-  const warranty = warrantyHealth(asset.warrantyDate);
+  const warranty = warrantyHealth(asset.warrantyDate, fmt);
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="sm:max-w-md overflow-y-auto">
@@ -551,8 +551,8 @@ function AssetDetailSheet({
                   : "Unassigned"
             }
           />
-          <DetailRow label="Purchase Date" value={formatDate(asset.purchaseDate)} />
-          <DetailRow label="Warranty Expires" value={formatDate(asset.warrantyDate)} />
+          <DetailRow label="Purchase Date" value={fmtDate(asset.purchaseDate)} />
+          <DetailRow label="Warranty Expires" value={fmtDate(asset.warrantyDate)} />
           {asset.notes && (
             <div>
               <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
@@ -616,20 +616,12 @@ function summarizeAssignmentChange(entry: AssetAssignmentHistory): string {
   return `Reassigned from ${describePrev(entry)} to ${describeNext(entry)}`;
 }
 
-function formatHistoryDate(value: string | null | undefined): string {
-  if (!value) return "";
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+function formatHistoryDate(value: string | null | undefined, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
+  return libFmtDateTime(value, fmt);
 }
 
 function AssignmentHistorySection({ assetId, open }: { assetId: string; open: boolean }) {
+  const { fmtDateTime } = useDateFormat();
   // Only fetch while the sheet is actually open so we don't hammer the API
   // when the user just hovers over the assets list.
   const { data, isLoading, isError } = useListAssetAssignmentHistory(assetId, {
@@ -658,7 +650,7 @@ function AssignmentHistorySection({ assetId, open }: { assetId: string; open: bo
               data-testid={`asset-assignment-history-row-${entry.id}`}
             >
               <div className="text-xs text-muted-foreground">
-                {formatHistoryDate(entry.changedAt)}
+                {fmtDateTime(entry.changedAt)}
                 {entry.changedByName ? ` • by ${entry.changedByName}` : ""}
               </div>
               <div>{summarizeAssignmentChange(entry)}</div>
@@ -1071,16 +1063,8 @@ function AssetImportDialog({
   );
 }
 
-function formatBatchTimestamp(value: string): string {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return value;
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+function formatBatchTimestamp(value: string, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
+  return libFmtDateTime(value, fmt);
 }
 
 function batchSourceLabel(batch: AssetImportBatch): string {
@@ -1272,6 +1256,7 @@ function ImportHistorySheet({
   initialBatchId?: string | null;
   canUndo: boolean;
 }) {
+  const { fmtDateTime } = useDateFormat();
   const { data: batches, isLoading, isError } = useListAssetImportBatches({
     query: { enabled: open },
   });
@@ -1337,7 +1322,7 @@ function ImportHistorySheet({
                       {b.actorName ?? "Someone"} imported {b.importedCount}{" "}
                       {b.importedCount === 1 ? "asset" : "assets"}
                       {b.skippedCount > 0 ? ` (${b.skippedCount} skipped)` : ""} •{" "}
-                      {formatBatchTimestamp(b.createdAt)}
+                      {fmtDateTime(b.createdAt)}
                     </p>
                   </div>
                   <Badge variant="secondary" className="shrink-0 tabular-nums">
@@ -1365,6 +1350,7 @@ function ImportHistorySheet({
 }
 
 export default function Assets() {
+  const { fmt } = useDateFormat();
   const { data: assets, isLoading } = useListAssets();
   const { data: users } = useListUsers();
   const { data: clients } = useListClients();
@@ -1722,7 +1708,7 @@ export default function Assets() {
               </thead>
               <tbody className="divide-y">
                 {filtered.map((a) => {
-                  const warranty = warrantyHealth(a.warrantyDate);
+                  const warranty = warrantyHealth(a.warrantyDate, fmt);
                   return (
                     <tr
                       key={a.id}
@@ -1772,7 +1758,7 @@ export default function Assets() {
           {/* Mobile card list */}
           <div className="md:hidden space-y-3">
             {filtered.map((a) => {
-              const warranty = warrantyHealth(a.warrantyDate);
+              const warranty = warrantyHealth(a.warrantyDate, fmt);
               return (
                 <Card
                   key={a.id}

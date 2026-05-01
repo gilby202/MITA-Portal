@@ -5,6 +5,7 @@ import { Users, Clock, MousePointer, Timer, Briefcase, ShieldCheck } from "lucid
 import { useEffect, useRef, useState } from "react";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserLink } from "@/components/user-link";
+import { useDateFormat } from "@/hooks/use-date-format";
 
 interface PresenceUser {
   id: string;
@@ -77,6 +78,7 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
   showTimers: boolean;
 }) {
   useTick();
+  const { fmtDateTime } = useDateFormat();
   const now = Date.now();
   const status = getStatus(user, idleMs, inactiveMs);
   const cfg = STATUS_CONFIG[status];
@@ -175,7 +177,7 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
 
         {!user.isOnline && user.lastSeenAt && (
           <p className="text-xs text-gray-400 mt-1">
-            Last seen {new Date(user.lastSeenAt).toLocaleString()}
+            Last seen {fmtDateTime(user.lastSeenAt)}
           </p>
         )}
       </div>
@@ -185,6 +187,7 @@ function UserRow({ user, idleMs, inactiveMs, sessionTimeoutMs, showTimers }: {
 
 function SupportRow({ user }: { user: PresenceUser }) {
   useTick();
+  const { fmtDateTime } = useDateFormat();
   const now = Date.now();
   const seenMs = user.lastSeenAt ? now - new Date(user.lastSeenAt).getTime() : null;
 
@@ -228,7 +231,7 @@ function SupportRow({ user }: { user: PresenceUser }) {
         )}
         {!user.isOnline && user.lastSeenAt && (
           <p className="text-xs text-gray-400 mt-1">
-            Last seen {new Date(user.lastSeenAt).toLocaleString()}
+            Last seen {fmtDateTime(user.lastSeenAt)}
           </p>
         )}
       </div>

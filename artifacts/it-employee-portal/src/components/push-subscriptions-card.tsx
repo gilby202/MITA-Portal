@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { BellOff, Loader2, Send, Trash2, AlertTriangle, Info, Bell } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDate as libFmtDate, DEFAULT_DATE_TIME_FORMAT, type DateTimeFormatSettings } from "@/lib/date-format";
 
 /** Convert the URL-safe base64 VAPID public key into the Uint8Array PushManager wants. */
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
@@ -65,7 +67,7 @@ function shortLabel(userAgent: string | null | undefined): string {
   return userAgent.slice(0, 60);
 }
 
-function formatRelative(iso: string | null | undefined): string {
+function formatRelative(iso: string | null | undefined, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
   if (!iso) return "—";
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return "—";
@@ -78,13 +80,14 @@ function formatRelative(iso: string | null | undefined): string {
   if (hr < 24) return `${hr}h ago`;
   const day = Math.round(hr / 24);
   if (day < 30) return `${day}d ago`;
-  return new Date(iso).toLocaleDateString();
+  return libFmtDate(new Date(iso), fmt);
 }
 
 const SW_PATH = `${import.meta.env.BASE_URL}sw.js`;
 const SW_SCOPE = import.meta.env.BASE_URL;
 
 export function PushSubscriptionsCard() {
+  const { fmt } = useDateFormat();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const support = useMemo(() => detectSupport(), []);
@@ -384,9 +387,9 @@ export function PushSubscriptionsCard() {
                       {isCurrent && <Badge variant="secondary" className="text-xs">This device</Badge>}
                     </div>
                     <div className="text-xs text-gray-500">
-                      Added {formatRelative(sub.createdAt)} · Last delivery {formatRelative(sub.lastSuccessAt)}
+                      Added {formatRelative(sub.createdAt, fmt)} · Last delivery {formatRelative(sub.lastSuccessAt, fmt)}
                       {sub.lastErrorAt && (
-                        <span className="text-amber-600 dark:text-amber-400"> · Last error {formatRelative(sub.lastErrorAt)}</span>
+                        <span className="text-amber-600 dark:text-amber-400"> · Last error {formatRelative(sub.lastErrorAt, fmt)}</span>
                       )}
                     </div>
                   </div>

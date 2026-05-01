@@ -23,7 +23,10 @@ import { ChevronDown } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserLink } from "@/components/user-link";
 import { MentionText } from "@/components/mention-text";
-import { formatDistanceToNow, format, isToday, isYesterday, startOfDay, subDays } from "date-fns";
+import { formatDistanceToNow, startOfDay, subDays, format as dfnsFormat } from "date-fns";
+import { useDateFormat } from "@/hooks/use-date-format";
+import { formatDateTime as fmtDateTimeRaw } from "@/lib/date-format";
+import type { DateTimeFormatSettings } from "@workspace/api-client-react";
 import {
   Activity as ActivityIcon,
   Ticket as TicketIcon,
@@ -147,11 +150,6 @@ function colorForAction(action: string): string {
   return "text-gray-600 bg-gray-100 dark:text-gray-300 dark:bg-gray-800";
 }
 
-function dayHeader(date: Date): string {
-  if (isToday(date)) return "Today";
-  if (isYesterday(date)) return "Yesterday";
-  return format(date, "EEEE, MMM d, yyyy");
-}
 
 function dateLowerBound(range: DateRangeKey): Date | null {
   const now = new Date();
@@ -206,12 +204,13 @@ function csvField(v: unknown): string {
  * The result is prefixed with a UTF-8 BOM (so Excel detects the encoding)
  * and uses CRLF line endings (the RFC 4180 default).
  */
-export function serializeActivityCsv(headers: string[], items: ActivityItem[]): string {
+export function serializeActivityCsv(headers: string[], items: ActivityItem[], fmt?: DateTimeFormatSettings): string {
   const lines = [
     headers.join(","),
     ...items.map((i) =>
       [
         i.createdAt,
+        fmt ? fmtDateTimeRaw(i.createdAt, fmt) : i.createdAt,
         i.actorName,
         i.action,
         i.entityType ?? "",
@@ -241,6 +240,7 @@ function entityHref(item: ActivityItem): string | null {
 }
 
 export default function Activity() {
+  const { fmt, fmtDayHeader, fmtDateTime } = useDateFormat();
   const { data: session } = useGetSession();
   const role = session?.user.role ?? "";
   const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
@@ -326,7 +326,7 @@ export default function Activity() {
     const groups = new Map<string, { date: Date; items: ActivityItem[] }>();
     for (const i of filtered) {
       const localDay = startOfDay(new Date(i.createdAt));
-      const key = format(localDay, "yyyy-MM-dd");
+      const key = dfnsFormat(localDay, "yyyy-MM-dd");
       const bucket = groups.get(key);
       if (bucket) {
         bucket.items.push(i);
@@ -376,13 +376,13 @@ export default function Activity() {
   // tooltip so the operator knows to "Load older events" first.
   const handleExportCsv = () => {
     if (filtered.length === 0) return;
-    const headers = ["timestamp", "actor", "action", "entity_type", "entity_id", "summary"];
-    const csv = serializeActivityCsv(headers, filtered);
+    const headers = ["timestamp_iso", "timestamp_local", "actor", "action", "entity_type", "entity_id", "summary"];
+    const csv = serializeActivityCsv(headers, filtered, fmt);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `activity-log-${format(new Date(), "yyyy-MM-dd-HHmm")}.csv`;
+    a.download = `activity-log-${dfnsFormat(new Date(), "yyyy-MM-dd-HHmm")}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -638,7 +638,7 @@ export default function Activity() {
             {grouped.map(group => (
               <div key={group.key}>
                 <h2 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-3">
-                  {dayHeader(group.date)}
+                  {fmtDayHeader(group.date)}
                 </h2>
                 <Card>
                   <CardContent className="p-0">
@@ -676,7 +676,7 @@ export default function Activity() {
                                   {formatDistanceToNow(created, { addSuffix: true })}
                                 </span>
                               </TooltipTrigger>
-                              <TooltipContent>{format(created, "PPpp")}</TooltipContent>
+                              <TooltipContent>{fmtDateTime(created)}</TooltipContent>
                             </Tooltip>
                           </div>
                         );

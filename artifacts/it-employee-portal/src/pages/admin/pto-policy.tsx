@@ -13,8 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Trash2 } from "lucide-react";
+import { useDateFormat } from "@/hooks/use-date-format";
 
 export function PtoPolicyCard() {
+  const { fmtDateTime } = useDateFormat();
   const { data: policy, isLoading } = useGetPtoPolicy();
   const update = useUpdatePtoPolicy();
   const qc = useQueryClient();
@@ -78,7 +80,7 @@ export function PtoPolicyCard() {
         <CardDescription>
           Rules applied when employees request time off. Saved values take effect immediately.
           {policy?.updatedAt && (
-            <span className="block mt-1 text-xs">Last updated {new Date(policy.updatedAt).toLocaleString()}{policy.updatedByName ? ` by ${policy.updatedByName}` : ""}.</span>
+            <span className="block mt-1 text-xs">Last updated {fmtDateTime(policy.updatedAt)}{policy.updatedByName ? ` by ${policy.updatedByName}` : ""}.</span>
           )}
         </CardDescription>
       </CardHeader>
