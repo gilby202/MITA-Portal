@@ -9978,7 +9978,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
         const startStr = toDateString(iso(existingRow.start_date) ?? "");
         const endStr = toDateString(iso(existingRow.end_date) ?? "");
         await updateClient.query(
-          "select pg_advisory_xact_lock($1::int, hashtext($2)::int)",
+          "select pg_advisory_xact_lock($1::int, hashtext($2::text)::int)",
           [PTO_DEPT_LOCK_NAMESPACE, department ?? ""],
         );
         const violation = await findPtoOverlapViolation(updateClient, {
@@ -9995,7 +9995,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
       }
       if (!selfApproval && !overlapViolation) {
         const updated = await updateClient.query<PtoRow>(
-          "update pto_requests set status = $1, notes = concat(notes, $2), approver_id = $3, updated_at = now() where id = $4 returning *",
+          "update pto_requests set status = $1, notes = concat(notes, $2::text), approver_id = $3, updated_at = now() where id = $4 returning *",
           [body.status, body.notes ? ` ${body.notes}` : "", req.portalUser!.id, params.id],
         );
         updateRow = updated.rows[0] ?? null;

@@ -133,7 +133,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
       setCreateOpen(false);
       toast({ title: "User created", description: `${fullName} has been added to the portal.` });
     } catch (err: any) {
-      const msg = err?.response?.data?.message ?? err?.message ?? "Failed to create user";
+      const msg = err?.data?.message ?? err?.message ?? "Failed to create user";
       toast({ title: "Could not create user", description: msg, variant: "destructive" });
     }
   }
@@ -151,7 +151,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
       setEditTarget(null);
       toast({ title: isSelfEdit ? "Email updated" : "User updated" });
     } catch (err: any) {
-      const msg = err?.response?.data?.message ?? err?.message ?? "Failed to update user";
+      const msg = err?.data?.message ?? err?.message ?? "Failed to update user";
       toast({ title: "Could not update user", description: msg, variant: "destructive" });
     }
   }
@@ -163,8 +163,9 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
       qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       setDeleteTarget(null);
       toast({ title: "User deleted", description: `${deleteTarget.name} has been removed.` });
-    } catch {
-      toast({ title: "Failed to delete user", variant: "destructive" });
+    } catch (err: any) {
+      const msg = err?.data?.message ?? err?.message ?? "Failed to delete user";
+      toast({ title: "Could not delete user", description: msg, variant: "destructive" });
     }
   }
 
@@ -262,9 +263,10 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                           try {
                             await updateUser.mutateAsync({ id: u.id, data: { role: newRole as never } });
                             qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
-                            toast({ title: `${u.name} promoted to ${ROLE_LABELS[newRole] ?? newRole}` });
-                          } catch {
-                            toast({ title: "Failed to update role", variant: "destructive" });
+                            toast({ title: `${u.name}'s role updated to ${ROLE_LABELS[newRole] ?? newRole}` });
+                          } catch (err: unknown) {
+                            const apiMsg = (err as any)?.data?.message ?? (err as any)?.message;
+                            toast({ title: apiMsg ?? "Failed to update role", variant: "destructive" });
                           }
                         }}
                       >
