@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useDateFormat } from "@/hooks/use-date-format";
+import { useCanPermission } from "@/hooks/use-can-permission";
 import {
   formatDate as fmtDateUtil,
   DEFAULT_DATE_TIME_FORMAT,
@@ -2931,11 +2932,16 @@ export default function PublicProfilePage() {
   const isAdminish = viewerRole === "super_admin" || viewerRole === "admin" || viewerRole === "manager";
   const isSuperAdmin = viewerRole === "super_admin";
   const isSelf = session?.user.id === userId;
-  // Screenshots tab is admin/super_admin only when viewing someone else.
-  // Managers can't see screenshots — that's tied to the
-  // `view_user_screenshots` permission, which we only grant to admins.
-  const canViewScreenshots =
-    !isSelf && (viewerRole === "super_admin" || viewerRole === "admin");
+  // Screenshots tab visibility is gated on the EFFECTIVE
+  // `view_user_screenshots` permission — i.e. the same DB-aware path the
+  // backend uses (canDbWithOverride). Out of the box only admin/super_admin
+  // carry it, but admins can grant it via per-user overrides to a
+  // delegated viewer; this hook re-checks once that override lands so the
+  // tab appears without a code change. We still suppress on self because
+  // it's intended as an admin-of-someone-else surface, not a self-monitor
+  // dashboard.
+  const canViewScreenshotsPerm = useCanPermission("view_user_screenshots", "view");
+  const canViewScreenshots = !isSelf && canViewScreenshotsPerm;
   // Internal mode is admin/manager-only by design — it surfaces the full
   // privileged record (manager id, status, admin notes for admins). Self users
   // already see their own editable profile via the public view; they do not

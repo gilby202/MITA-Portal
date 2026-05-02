@@ -3152,35 +3152,38 @@ export async function runActivityRetentionSweep(): Promise<void> {
           },
           "activity_retention.swept",
         );
-        // Per-tenant audit trail row for the retention sweep so admins can
-        // confirm the sweep ran (and how much it removed) from the same
-        // global activity_logs view they already use. We pick the company's
-        // first super_admin (deterministic, always exists for an active
-        // tenant) as the actor since this runs without a request context.
+        // Platform-wide audit trail row for the retention sweep. The sweep
+        // is a SYSTEM action that crosses tenant boundaries, so it belongs
+        // in `global_actions_log` (the platform/super-admin audit trail
+        // surfaced under /global), NOT a tenant's `activity_logs` (which is
+        // for per-tenant user actions). We pick the tenant's first
+        // super_admin as the actor of record because the schema requires
+        // an actor FK to portal_users and we have no request context here;
+        // the metadata clearly marks it as system-originated.
         try {
-          await withTenantContext(t.company_id, async () => {
-            const actor = await pool.query<{ id: string }>(
-              "select id from portal_users where role = 'super_admin' order by created_at asc limit 1",
+          const actor = await withAdminContext(() =>
+            pool.query<{ id: string }>(
+              "select id from portal_users where company_id = $1 and role = 'super_admin' order by created_at asc limit 1",
+              [t.company_id],
+            ),
+          );
+          const actorId = actor.rows[0]?.id;
+          if (actorId) {
+            await logGlobalAction(
+              actorId,
+              "activity_retention_sweep",
+              "company",
+              t.company_id,
+              `Retention sweep removed ${removableRowIds.length} screenshot${removableRowIds.length === 1 ? "" : "s"} older than ${effectiveDays}d`,
+              {
+                companyId: t.company_id,
+                removed: removableRowIds.length,
+                skipped: expired.rows.length - removableRowIds.length,
+                retentionDays: effectiveDays,
+                origin: "system",
+              },
             );
-            const actorId = actor.rows[0]?.id;
-            if (!actorId) return;
-            await pool.query(
-              "insert into activity_logs (id, actor_id, action, entity_type, entity_id, summary, metadata) values ($1,$2,$3,$4,$5,$6,$7)",
-              [
-                id("act"),
-                actorId,
-                "activity_retention_sweep",
-                "system",
-                "activity_monitoring",
-                `Retention sweep removed ${removableRowIds.length} screenshot${removableRowIds.length === 1 ? "" : "s"} older than ${effectiveDays}d`,
-                {
-                  removed: removableRowIds.length,
-                  skipped: expired.rows.length - removableRowIds.length,
-                  retentionDays: effectiveDays,
-                },
-              ],
-            );
-          });
+          }
         } catch (err) {
           logger.warn(
             { err, companyId: t.company_id },
@@ -4534,11 +4537,13 @@ router.post("/activity-events", async (req: AuthedRequest, res) => {
 router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   // Spec (Task #190): screenshot bytes require the `view_user_screenshots`
-  // permission. Out of the box only `admin` and `super_admin` carry it (super
-  // via `*`), but this gate is permission-based so future role grants /
-  // per-user overrides flow through the same code path. Tenant scoping is
-  // already enforced via RLS on the SELECT below.
-  if (!can(user.role, "view_user_screenshots")) {
+  // permission. We resolve via `canDbWithOverride` so per-user permission
+  // overrides AND DB-driven role policy both flow through the same code
+  // path — admins can grant the permission to a delegated viewer (e.g. a
+  // manager) without changing the role baseline. Falls back to the
+  // in-memory `can()` map when no DB row exists. Tenant scoping is
+  // enforced via RLS on the SELECT below.
+  if (!(await canDbWithOverride(user.id, user.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -4578,7 +4583,10 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
 });
 
 router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res) => {
-  if (!can(req.portalUser!.role, "view_user_screenshots")) {
+  // Permission-aware gate: see the comment on /activity-screenshots/:id/file
+  // — same rationale (override → DB → in-memory `can()`).
+  const viewer = req.portalUser!;
+  if (!(await canDbWithOverride(viewer.id, viewer.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -4629,7 +4637,10 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
 });
 
 router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => {
-  if (!can(req.portalUser!.role, "view_user_screenshots")) {
+  // Permission-aware gate: see the comment on /activity-screenshots/:id/file
+  // — same rationale (override → DB → in-memory `can()`).
+  const viewer = req.portalUser!;
+  if (!(await canDbWithOverride(viewer.id, viewer.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
