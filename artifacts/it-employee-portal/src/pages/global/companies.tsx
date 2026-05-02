@@ -12,7 +12,7 @@ import {
   useListGlobalAudit,
   GlobalCompany,
 } from "@workspace/api-client-react";
-import { ClerkCleanupDetails } from "@/components/clerk-cleanup-details";
+import { ClerkCleanupDetails, ACTION_COLORS, CLERK_CLEANUP_ACTIONS } from "@/components/clerk-cleanup-details";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -62,17 +62,6 @@ function formatCompanyDate(value: string | null | undefined) {
 
 const emptyForm = { name: "", email: "", firstName: "", lastName: "", position: "" };
 const PROTECTED_ID = "co-demo";
-
-const AUDIT_ACTION_COLORS: Record<string, string> = {
-  regenerate_code: "bg-amber-100 text-amber-800 border-amber-200",
-  deactivate: "bg-red-100 text-red-800 border-red-200",
-  activate: "bg-green-100 text-green-800 border-green-200",
-  wipe_company: "bg-orange-100 text-orange-800 border-orange-200",
-  delete_company: "bg-red-100 text-red-800 border-red-200",
-  retry_clerk_cleanup: "bg-blue-100 text-blue-800 border-blue-200",
-};
-
-const CLERK_CLEANUP_ACTIONS = new Set(["wipe_company", "delete_company", "retry_clerk_cleanup"]);
 
 export default function GlobalCompaniesPage() {
   const { toast } = useToast();
@@ -701,7 +690,7 @@ export default function GlobalCompaniesPage() {
                   <div className="shrink-0 pt-0.5">
                     <Badge
                       variant="outline"
-                      className={`text-xs font-mono ${AUDIT_ACTION_COLORS[entry.action] ?? "bg-muted text-muted-foreground"}`}
+                      className={`text-xs font-mono ${ACTION_COLORS[entry.action] ?? "bg-muted text-muted-foreground"}`}
                     >
                       {entry.action.replace(/_/g, " ")}
                     </Badge>

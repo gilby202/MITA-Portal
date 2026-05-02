@@ -4,6 +4,17 @@ import { AlertTriangle, UserMinus, RotateCcw } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 
+export const ACTION_COLORS: Record<string, string> = {
+  regenerate_code: "bg-amber-100 text-amber-800 border-amber-200",
+  deactivate: "bg-red-100 text-red-800 border-red-200",
+  activate: "bg-green-100 text-green-800 border-green-200",
+  wipe_company: "bg-orange-100 text-orange-800 border-orange-200",
+  delete_company: "bg-red-100 text-red-800 border-red-200",
+  retry_clerk_cleanup: "bg-blue-100 text-blue-800 border-blue-200",
+};
+
+export const CLERK_CLEANUP_ACTIONS = new Set(["wipe_company", "delete_company", "retry_clerk_cleanup"]);
+
 export interface ClerkCleanupDetailsProps {
   metadata: Record<string, unknown> | undefined;
   entryId: string;
