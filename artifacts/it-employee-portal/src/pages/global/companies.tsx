@@ -11,6 +11,7 @@ import {
   useGetSession,
   useListGlobalAudit,
   GlobalCompany,
+  customFetch,
 } from "@workspace/api-client-react";
 import { ClerkCleanupDetails, ACTION_COLORS, CLERK_CLEANUP_ACTIONS } from "@/components/clerk-cleanup-details";
 import { Button } from "@/components/ui/button";
@@ -209,25 +210,26 @@ export default function GlobalCompaniesPage() {
     if (exportingId) return;
     setExportingId(company.id);
     try {
-      const res = await fetch(`/api/global/companies/${company.id}/export`, {
-        credentials: "include",
-      });
-      if (!res.ok) {
-        throw new Error(`Export failed: ${res.status}`);
-      }
-      const blob = await res.blob();
+      // Use customFetch so the Clerk Bearer token is attached automatically.
+      // A bare fetch() returns 401 because session cookies are not used.
+      const blob = await customFetch<Blob>(
+        `/api/global/companies/${company.id}/export`,
+        { responseType: "blob" },
+      );
+      // Mirror the backend's filename pattern (companyName_export_YYYY-MM-DD.zip)
+      // since responseType: "blob" doesn't surface the Content-Disposition header.
+      const safeName = company.name.replace(/[^a-z0-9_\-]/gi, "_");
+      const stamp = new Date().toISOString().slice(0, 10);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      const disposition = res.headers.get("content-disposition") ?? "";
-      const match = disposition.match(/filename="([^"]+)"/);
-      a.download = match?.[1] ?? `${company.name}_export.zip`;
+      a.download = `${safeName}_export_${stamp}.zip`;
       a.href = url;
       a.click();
       URL.revokeObjectURL(url);
       setExportedIds((prev) => new Set(prev).add(company.id));
       toast({ title: `Export downloaded for ${company.name}` });
     } catch {
-      toast({ title: "Export failed — please try again before proceeding", variant: "destructive" });
+      toast({ title: "Export failed — you can still wipe, but the data will be unrecoverable", variant: "destructive" });
     } finally {
       setExportingId(null);
     }
@@ -640,7 +642,7 @@ export default function GlobalCompaniesPage() {
               ) : confirmWipe && exportedIds.has(confirmWipe.id) ? (
                 <><CheckCircle2 className="h-3.5 w-3.5 text-green-600" />Export again</>
               ) : (
-                <><Download className="h-3.5 w-3.5" />Export data first</>
+                <><Download className="h-3.5 w-3.5" />Export backup (optional)</>
               )}
             </Button>
             <div className="flex gap-2 justify-end">
@@ -651,7 +653,7 @@ export default function GlobalCompaniesPage() {
                     wipeMutation.mutate({ id: confirmWipe.id });
                   }
                 }}
-                disabled={wipeMutation.isPending || !confirmWipe || !exportedIds.has(confirmWipe.id)}
+                disabled={wipeMutation.isPending || !confirmWipe}
                 className="bg-amber-600 hover:bg-amber-700 text-white"
               >
                 {wipeMutation.isPending ? (
