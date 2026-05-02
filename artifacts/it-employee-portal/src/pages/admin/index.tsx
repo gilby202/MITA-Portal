@@ -18,8 +18,9 @@ import { NotificationSweepStatusCard } from "./notification-sweep-status";
 import { PtoPolicyCard } from "./pto-policy";
 import AdminLeaderboards from "./leaderboards";
 import { ImpersonationLog } from "./impersonation-log";
+import { AdminScreenshotsBrowser } from "./screenshots-browser";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy, Activity, Eye } from "lucide-react";
+import { Users, Clock, Settings, Shield, UserCog, Briefcase, Zap, LockKeyhole, ListChecks, IdCard, Award, Trophy, Activity, Eye, Camera } from "lucide-react";
 
 const ROLE_META: Record<string, { title: string; subtitle: string; icon: React.ElementType; color: string }> = {
   super_admin: {
@@ -85,6 +86,10 @@ export default function Admin() {
             <TabsTrigger value="time">
               <Clock className="h-4 w-4 mr-2" />
               Time & Attendance
+            </TabsTrigger>
+            <TabsTrigger value="screenshots">
+              <Camera className="h-4 w-4 mr-2" />
+              Screenshots
             </TabsTrigger>
             <TabsTrigger value="tickets">
               <Zap className="h-4 w-4 mr-2" />
@@ -154,6 +159,16 @@ export default function Admin() {
             </div>
             <div>
               <SectionHeader
+                title="Time Off Policy"
+                description="Set notice period, max consecutive days, balance cap, team coverage limit, and blackout windows enforced when employees request PTO."
+              />
+              <PtoPolicyCard />
+            </div>
+          </TabsContent>
+
+          <TabsContent value="screenshots" className="space-y-6 mt-4">
+            <div>
+              <SectionHeader
                 title="Activity Screenshots"
                 description="Optional. When enabled, periodically captures the portal page each clocked-in employee is viewing for admin review."
               />
@@ -161,10 +176,10 @@ export default function Admin() {
             </div>
             <div>
               <SectionHeader
-                title="Time Off Policy"
-                description="Set notice period, max consecutive days, balance cap, team coverage limit, and blackout windows enforced when employees request PTO."
+                title="Captured screenshots"
+                description="Pick a team member to review their captured screenshots, monitoring events, and shift timeline."
               />
-              <PtoPolicyCard />
+              <AdminScreenshotsBrowser />
             </div>
           </TabsContent>
 
@@ -284,6 +299,12 @@ export default function Admin() {
               <Clock className="h-4 w-4 mr-2" />
               Time & Attendance
             </TabsTrigger>
+            {isAdmin && (
+              <TabsTrigger value="screenshots">
+                <Camera className="h-4 w-4 mr-2" />
+                Screenshots
+              </TabsTrigger>
+            )}
             <TabsTrigger value="checklists">
               <ListChecks className="h-4 w-4 mr-2" />
               Checklists
@@ -329,15 +350,6 @@ export default function Admin() {
             {isAdmin && (
               <div>
                 <SectionHeader
-                  title="Activity Screenshots"
-                  description="Optional. When enabled, periodically captures the portal page each clocked-in employee is viewing for admin review."
-                />
-                <ActivityMonitoringSettingsCard />
-              </div>
-            )}
-            {isAdmin && (
-              <div>
-                <SectionHeader
                   title="Time Off Policy"
                   description="Set notice period, max consecutive days, balance cap, team coverage limit, and blackout windows enforced when employees request PTO."
                 />
@@ -345,6 +357,25 @@ export default function Admin() {
               </div>
             )}
           </TabsContent>
+
+          {isAdmin && (
+            <TabsContent value="screenshots" className="space-y-6 mt-4">
+              <div>
+                <SectionHeader
+                  title="Activity Screenshots"
+                  description="Optional. When enabled, periodically captures the portal page each clocked-in employee is viewing for admin review."
+                />
+                <ActivityMonitoringSettingsCard />
+              </div>
+              <div>
+                <SectionHeader
+                  title="Captured screenshots"
+                  description="Pick a team member to review their captured screenshots, monitoring events, and shift timeline."
+                />
+                <AdminScreenshotsBrowser />
+              </div>
+            </TabsContent>
+          )}
 
           <TabsContent value="checklists" className="space-y-6 mt-4">
             {isAdmin && (
