@@ -3,6 +3,7 @@ import {
   useGetSession,
   useGetActivityMonitoringSettings,
   getGetSessionQueryKey,
+  getGetActivityMonitoringSettingsQueryKey,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Camera } from "lucide-react";
@@ -29,10 +30,13 @@ import {
  * intentionally bundled into a single component so the App.tsx mount site
  * stays a single line.
  */
-export function ActivityMonitoringIndicator(): JSX.Element | null {
+export function ActivityMonitoringIndicator() {
   const session = useGetSession();
   const settings = useGetActivityMonitoringSettings({
-    query: { refetchInterval: 60_000 },
+    query: {
+      queryKey: getGetActivityMonitoringSettingsQueryKey(),
+      refetchInterval: 60_000,
+    },
   });
   const qc = useQueryClient();
   const [submitting, setSubmitting] = useState(false);

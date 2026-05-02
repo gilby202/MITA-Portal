@@ -3018,7 +3018,7 @@ const TENANT_WIPE_ORDER = [
   "portal_users",
 ] as const;
 
-async function wipeTenantData(companyId: string): Promise<void> {
+export async function wipeTenantData(companyId: string): Promise<void> {
   await withAdminContext(async () => {
     // First, collect the object-storage paths for any activity screenshots
     // belonging to this tenant so we can delete the underlying files AFTER
@@ -3926,6 +3926,18 @@ router.post("/time-clock/clock-in", async (req: AuthedRequest, res) => {
   await pool.query("insert into time_entries (id, user_id, clock_in_at, note) values ($1,$2,now(),$3)", [entryId, user.id, req.body?.note ?? ""]);
   await audit(user.id, "clock_in", "time_entry", entryId, `${user.name} clocked in`);
 
+  // Activity-monitoring event timeline: only record when the tenant has the
+  // feature on, otherwise we'd dirty the events table with no consumer.
+  const amSettingsIn = await getActivityMonitoringSettings();
+  if (amSettingsIn.enabled) {
+    await recordScreenshotEvent({
+      userId: user.id,
+      timeEntryId: entryId,
+      kind: "clock_in",
+      detail: req.body?.note ?? "",
+    });
+  }
+
   // Fan out to managers/admins who opted in. createNotification gates per-user
   // by saved preferences, so this is a no-op for anyone who hasn't enabled the
   // "Team member clocked in" toggle. Fire-and-forget — supervisor delivery is
@@ -3966,6 +3978,16 @@ router.post("/time-clock/clock-out", async (req: AuthedRequest, res) => {
   }
   await pool.query("update time_entries set clock_out_at = now(), note = concat(coalesce(note,''), $1::text) where id = $2", [req.body?.note ? ` ${req.body.note}` : "", active.rows[0].id]);
   await audit(user.id, "clock_out", "time_entry", active.rows[0].id, `${user.name} clocked out`);
+
+  const amSettingsOut = await getActivityMonitoringSettings();
+  if (amSettingsOut.enabled) {
+    await recordScreenshotEvent({
+      userId: user.id,
+      timeEntryId: active.rows[0].id,
+      kind: "clock_out",
+      detail: req.body?.note ?? "",
+    });
+  }
 
   // Auto-stop any active ticket work sessions for this user
   const stopped = await pool.query(

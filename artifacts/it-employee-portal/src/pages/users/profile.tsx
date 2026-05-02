@@ -22,6 +22,8 @@ import {
   useListTickets,
   useListUserActivityScreenshots,
   useListUserActivityEvents,
+  getListUserActivityScreenshotsQueryKey,
+  getListUserActivityEventsQueryKey,
   getGetMyTimesheetQueryKey,
   getGetTimeClockStatusQueryKey,
   type PublicProfile,
@@ -2559,10 +2561,16 @@ function ScreenshotsTab({ userId }: { userId: string }) {
   }, [from, to]);
 
   const screenshotsQuery = useListUserActivityScreenshots(userId, params, {
-    query: { enabled: !!userId },
+    query: {
+      queryKey: getListUserActivityScreenshotsQueryKey(userId, params),
+      enabled: !!userId,
+    },
   });
   const eventsQuery = useListUserActivityEvents(userId, params, {
-    query: { enabled: !!userId },
+    query: {
+      queryKey: getListUserActivityEventsQueryKey(userId, params),
+      enabled: !!userId,
+    },
   });
 
   const screenshots = screenshotsQuery.data ?? [];

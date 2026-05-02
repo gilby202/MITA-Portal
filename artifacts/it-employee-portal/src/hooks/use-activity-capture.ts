@@ -4,6 +4,8 @@ import {
   useGetSession,
   useGetTimeClockStatus,
   useGetActivityMonitoringSettings,
+  getGetActivityMonitoringSettingsQueryKey,
+  getGetTimeClockStatusQueryKey,
 } from "@workspace/api-client-react";
 
 const DATA_URL_PREFIX = "data:image/png;base64,";
@@ -108,9 +110,18 @@ async function captureAndUpload(routePath: string): Promise<void> {
 export function useActivityCapture(): void {
   const session = useGetSession();
   const settings = useGetActivityMonitoringSettings({
-    query: { refetchInterval: 60_000, refetchOnWindowFocus: true },
+    query: {
+      queryKey: getGetActivityMonitoringSettingsQueryKey(),
+      refetchInterval: 60_000,
+      refetchOnWindowFocus: true,
+    },
   });
-  const clock = useGetTimeClockStatus({ query: { refetchInterval: 30_000 } });
+  const clock = useGetTimeClockStatus({
+    query: {
+      queryKey: getGetTimeClockStatusQueryKey(),
+      refetchInterval: 30_000,
+    },
+  });
 
   // Keep the latest values on a ref so the timer doesn't have to be torn down
   // and recreated every time a query refetches.
@@ -129,7 +140,7 @@ export function useActivityCapture(): void {
       if (!s || !u || !c) return;
       if (!s.enabled) return;
       if (!u.monitoringAcknowledgedAt) return;
-      if (!c.clockedIn) return;
+      if (!c.isClockedIn) return;
       const intervalMs = s.intervalMinutes * 60 * 1000;
       if (!tryClaimCaptureSlot(u.id, intervalMs)) return;
       inFlight.current = true;

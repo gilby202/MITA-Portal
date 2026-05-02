@@ -30,7 +30,7 @@ const INTERVAL_OPTIONS: ActivityMonitoringSettings["intervalMinutes"][] = [
   5, 10, 15, 30,
 ];
 
-export function ActivityMonitoringSettingsCard(): JSX.Element | null {
+export function ActivityMonitoringSettingsCard() {
   const { data, isLoading } = useGetActivityMonitoringSettings();
   const update = useUpdateActivityMonitoringSettings();
   const qc = useQueryClient();
