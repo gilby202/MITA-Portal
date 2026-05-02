@@ -134,7 +134,7 @@ function ClerkTokenSetup() {
         // Walk up and hide the first ancestor that has no form-content siblings
         let node: HTMLElement | null = el;
         for (let i = 0; i < 8 && node && node !== document.body; i++) {
-          const parent = node.parentElement;
+          const parent: HTMLElement | null = node.parentElement;
           if (!parent || parent === document.body) {
             node.style.setProperty("display", "none", "important");
             return;

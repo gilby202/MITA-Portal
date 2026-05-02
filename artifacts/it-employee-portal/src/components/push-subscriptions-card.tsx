@@ -166,7 +166,7 @@ export function PushSubscriptionsCard() {
         existingSub ??
         (await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidQuery.data.publicKey),
+          applicationServerKey: urlBase64ToUint8Array(vapidQuery.data.publicKey) as BufferSource,
         }));
       const json = sub.toJSON();
       const p256dh = json.keys?.p256dh ?? arrayBufferToBase64(sub.getKey("p256dh"));

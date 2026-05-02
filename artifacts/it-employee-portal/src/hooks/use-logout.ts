@@ -19,7 +19,7 @@ export function useLogout() {
         const working = await listTickets({ view: "working" });
         await Promise.allSettled(
           (working ?? []).map((t) =>
-            stopTicketWork(t.id, { note: "Stopped on logout" })
+            stopTicketWork(t.id, { notes: "Stopped on logout" })
           )
         );
       } catch {

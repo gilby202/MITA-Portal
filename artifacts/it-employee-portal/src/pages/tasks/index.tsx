@@ -375,7 +375,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             </div>
             <div className="space-y-1.5">
               <Label>Priority</Label>
-              <Select value={form.priority} onValueChange={v => set("priority", v)} disabled={disabled}>
+              <Select value={form.priority} onValueChange={v => set("priority", v as TicketPriority)} disabled={disabled}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PRIORITY_OPTIONS.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
@@ -384,7 +384,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
             </div>
             <div className="space-y-1.5">
               <Label>Status</Label>
-              <Select value={form.status} onValueChange={v => set("status", v)} disabled={disabled}>
+              <Select value={form.status} onValueChange={v => set("status", v as TaskStatus)} disabled={disabled}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {STATUS_OPTIONS.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}

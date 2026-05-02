@@ -189,10 +189,11 @@ export default function TicketDetail() {
     if (!ticket) return;
     setDeleting(true);
     try {
-      const res = await customFetch(`/api/tickets/${id}`, { method: "DELETE" });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ message: "Failed to delete ticket" }));
-        toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+      try {
+        await customFetch(`/api/tickets/${id}`, { method: "DELETE" });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : "Failed to delete ticket";
+        toast({ title: "Delete failed", description: message, variant: "destructive" });
         return;
       }
       qc.invalidateQueries({ queryKey: ["/api/tickets"] });

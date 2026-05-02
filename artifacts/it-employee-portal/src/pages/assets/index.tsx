@@ -1486,7 +1486,7 @@ export default function Assets() {
   }, [assets, search, categoryFilter, statusFilter, showRetired, mineOnly, currentUserId]);
 
   const userOptions = useMemo(
-    () => (users ?? []).filter((u) => u.status !== "inactive").map((u) => ({ id: u.id, name: u.name })),
+    () => (users ?? []).filter((u) => u.status !== "disabled").map((u) => ({ id: u.id, name: u.name })),
     [users],
   );
   const clientOptions = useMemo(
@@ -1502,7 +1502,7 @@ export default function Assets() {
   // active users + non-archived clients so the preview surfaces the same
   // "user is inactive" / "client is archived" rejections the server applies.
   const importUserEmails = useMemo(
-    () => (users ?? []).filter((u) => u.status !== "inactive").map((u) => u.email),
+    () => (users ?? []).filter((u) => u.status !== "disabled").map((u) => u.email),
     [users],
   );
   const importClientNames = useMemo(

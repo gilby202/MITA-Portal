@@ -5082,6 +5082,21 @@ export const GetTimeClockSettingsResponse = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
+  idleThresholdMinutes: zod
+    .number()
+    .describe(
+      "User Directory — minutes of no interaction before a user is shown as Idle.",
+    ),
+  inactiveThresholdMinutes: zod
+    .number()
+    .describe(
+      "User Directory — minutes of no interaction before a user is shown as Inactive.",
+    ),
+  showActivityTimers: zod
+    .boolean()
+    .describe(
+      "User Directory — whether per-user session\/activity timers are shown to admins.",
+    ),
 });
 
 /**
@@ -5096,6 +5111,21 @@ export const UpdateTimeClockSettingsBody = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
+  idleThresholdMinutes: zod
+    .number()
+    .describe(
+      "User Directory — minutes of no interaction before a user is shown as Idle.",
+    ),
+  inactiveThresholdMinutes: zod
+    .number()
+    .describe(
+      "User Directory — minutes of no interaction before a user is shown as Inactive.",
+    ),
+  showActivityTimers: zod
+    .boolean()
+    .describe(
+      "User Directory — whether per-user session\/activity timers are shown to admins.",
+    ),
 });
 
 export const UpdateTimeClockSettingsResponse = zod.object({
@@ -5107,6 +5137,21 @@ export const UpdateTimeClockSettingsResponse = zod.object({
   bannerText: zod.string(),
   promptText: zod.string(),
   sessionTimeoutMinutes: zod.number(),
+  idleThresholdMinutes: zod
+    .number()
+    .describe(
+      "User Directory — minutes of no interaction before a user is shown as Idle.",
+    ),
+  inactiveThresholdMinutes: zod
+    .number()
+    .describe(
+      "User Directory — minutes of no interaction before a user is shown as Inactive.",
+    ),
+  showActivityTimers: zod
+    .boolean()
+    .describe(
+      "User Directory — whether per-user session\/activity timers are shown to admins.",
+    ),
 });
 
 /**

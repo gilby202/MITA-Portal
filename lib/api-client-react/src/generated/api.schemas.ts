@@ -97,6 +97,12 @@ export interface TimeClockSettings {
   bannerText: string;
   promptText: string;
   sessionTimeoutMinutes: number;
+  /** User Directory — minutes of no interaction before a user is shown as Idle. */
+  idleThresholdMinutes: number;
+  /** User Directory — minutes of no interaction before a user is shown as Inactive. */
+  inactiveThresholdMinutes: number;
+  /** User Directory — whether per-user session/activity timers are shown to admins. */
+  showActivityTimers: boolean;
 }
 
 /**

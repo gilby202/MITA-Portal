@@ -3543,7 +3543,16 @@ components:
           type: string
         sessionTimeoutMinutes:
           type: integer
-      required: [activityChecksEnabled, intervalMinutes, responseSeconds, autoClockOutOnFail, bannerEnabled, bannerText, promptText, sessionTimeoutMinutes]
+        idleThresholdMinutes:
+          type: integer
+          description: User Directory — minutes of no interaction before a user is shown as Idle.
+        inactiveThresholdMinutes:
+          type: integer
+          description: User Directory — minutes of no interaction before a user is shown as Inactive.
+        showActivityTimers:
+          type: boolean
+          description: User Directory — whether per-user session/activity timers are shown to admins.
+      required: [activityChecksEnabled, intervalMinutes, responseSeconds, autoClockOutOnFail, bannerEnabled, bannerText, promptText, sessionTimeoutMinutes, idleThresholdMinutes, inactiveThresholdMinutes, showActivityTimers]
     ActivityMonitoringSettings:
       type: object
       description: Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.
