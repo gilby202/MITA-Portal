@@ -729,9 +729,38 @@ async function tenantClient(req: AuthedRequest, res: Response, next: NextFunctio
     if (finished) return;
     finished = true;
     try {
-      await client.query(commit ? "commit" : "rollback");
-    } catch {
-      // Connection may be gone; nothing more we can do.
+      const result = await client.query(commit ? "commit" : "rollback");
+      // Postgres responds to COMMIT with the command tag "ROLLBACK" when the
+      // transaction was already aborted (e.g. an earlier statement errored
+      // and was never recovered). Without this guard the silent rollback
+      // looks like a successful 200 to the caller while no row actually
+      // changed — exactly the bug class that motivated this log line.
+      if (commit && result?.command === "ROLLBACK") {
+        logger.error(
+          {
+            method: req.method,
+            url: req.originalUrl ?? req.url,
+            userId: req.portalUser?.id,
+            companyId,
+          },
+          "tenantClient: COMMIT was converted to ROLLBACK — request transaction was aborted before finish; client changes were discarded",
+        );
+      }
+    } catch (err) {
+      // Connection may be gone; we cannot recover, but make the failure
+      // visible — silently dropping commit/rollback errors hides the same
+      // class of "the response said 200 but nothing changed" bug.
+      logger.warn(
+        {
+          err,
+          commit,
+          method: req.method,
+          url: req.originalUrl ?? req.url,
+          userId: req.portalUser?.id,
+          companyId,
+        },
+        "tenantClient: failed to finalize request transaction",
+      );
     } finally {
       try { client.release(); } catch { /* already released */ }
     }
@@ -830,11 +859,21 @@ function deliverChannel(channel: NotificationChannel, recipientId: string, paylo
         entityId: payload.entityId,
       },
     };
-    void sendWebPush(recipientId, wp).catch((err) => {
-      logger.warn(
-        { err, recipientId, notificationId: payload.id },
-        "notification.channel.push.error",
-      );
+    // Escape the request's tenant AsyncLocalStorage before firing the
+    // background push delivery. sendWebPush only touches global tables
+    // (`app_settings`, `push_subscriptions`) and must NOT join the open
+    // request transaction — if it did, any failure inside push delivery
+    // (e.g. portal_app lacking CREATE on schema public during the
+    // ensureAppSettingsTable bootstrap) would mark the transaction as
+    // aborted and silently turn the request's COMMIT into a ROLLBACK,
+    // discarding the actual write the user requested.
+    tenantCtx.exit(() => {
+      void sendWebPush(recipientId, wp).catch((err) => {
+        logger.warn(
+          { err, recipientId, notificationId: payload.id },
+          "notification.channel.push.error",
+        );
+      });
     });
   }
 }
@@ -9481,7 +9520,10 @@ router.delete("/push/subscriptions/:id", async (req: AuthedRequest, res) => {
 
 router.post("/push/test", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
-  const result = await sendWebPush(user.id, {
+  // Run push delivery outside the request's tenant AsyncLocalStorage so the
+  // global-table queries inside webPush don't piggy-back on the per-request
+  // transaction. See deliverChannel for the full rationale.
+  const result = await tenantCtx.exit(() => sendWebPush(user.id, {
     title: "Test notification",
     body: "If you can read this, browser push is working on this device.",
     url: "/notifications",
@@ -9489,7 +9531,7 @@ router.post("/push/test", async (req: AuthedRequest, res) => {
     icon: "favicon.svg",
     badge: "favicon.svg",
     data: { test: true },
-  });
+  }));
   res.json(api.SendPushTestResponse.parse({
     sent: result.sent,
     failed: result.failed,
