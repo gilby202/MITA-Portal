@@ -98,7 +98,31 @@ function tryClaimCaptureSlot(userId: string, intervalMs: number): boolean {
   return true;
 }
 
-async function captureAndUpload(routePath: string): Promise<void> {
+/**
+ * Sentinel thrown when the capture pipeline detects that the user has clocked
+ * out mid-flight. Caught silently by the caller — this is an expected stop,
+ * not an error.
+ */
+class CaptureAbortedError extends Error {
+  constructor() {
+    super("capture aborted: user is no longer clocked in");
+    this.name = "CaptureAbortedError";
+  }
+}
+
+/**
+ * `shouldAbort` is re-checked at every expensive boundary (post-rasterize,
+ * post-upload, pre-POST) so that a clock-out racing with this capture never
+ * results in: (a) an unwanted POST that the server has to 400 anyway, or
+ * (b) wasted bandwidth uploading the thumb after we already know we can't
+ * record. The local clock-state ref refreshes on every render, so any
+ * react-query cache invalidation triggered by the time-clock widget's
+ * clock-out mutation is observed within a single React tick.
+ */
+async function captureAndUpload(
+  routePath: string,
+  shouldAbort: () => boolean,
+): Promise<void> {
   const root = document.getElementById("root") ?? document.body;
   const dataUrl = await toPng(root, {
     cacheBust: true,
@@ -111,19 +135,21 @@ async function captureAndUpload(routePath: string): Promise<void> {
       return node.getAttribute("data-activity-monitor-ui") !== "true";
     },
   });
+  if (shouldAbort()) throw new CaptureAbortedError();
   const blob = dataUrlToBlob(dataUrl);
   const ts = Date.now();
   // customFetch attaches the Clerk bearer + tenant headers automatically;
   // the underlying PUT to GCS uses raw fetch (presigned signature is the
   // auth — bearer header would break it).
   const objectPath = await uploadBlob(blob, `activity-${ts}.png`, "image/png");
+  if (shouldAbort()) throw new CaptureAbortedError();
   // Generate + upload a low-bandwidth 240px JPEG so the admin grid can render
   // dozens of previews without each one downloading a multi-MB PNG. Best
   // effort: if it fails, the full image still works (server falls back to
   // serving the full PNG when thumb_object_path is empty).
   let thumbObjectPath: string | undefined;
   const thumbBlob = await generateThumbBlob(dataUrl);
-  if (thumbBlob) {
+  if (thumbBlob && !shouldAbort()) {
     try {
       thumbObjectPath = await uploadBlob(
         thumbBlob,
@@ -147,6 +173,10 @@ async function captureAndUpload(routePath: string): Promise<void> {
   } catch {
     /* leave at 0 */
   }
+  // Final pre-POST check: don't attempt to record a screenshot we already
+  // know the server will reject (clocked out during upload). Avoids logging
+  // a spurious 400 on the server side every time clock-out wins this race.
+  if (shouldAbort()) throw new CaptureAbortedError();
   await customFetch("/api/activity-screenshots", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -259,13 +289,23 @@ export function useActivityCapture(): void {
       }
       if (!tryClaimCaptureSlot(u.id, intervalMs)) return;
       inFlight.current = true;
+      // Closure that re-reads the LATEST clock state on every call so the
+      // capture pipeline can short-circuit immediately when the user clocks
+      // out mid-flight. The widget's clock-out mutation invalidates the
+      // time-clock-status query, which propagates here within one React
+      // render — so this predicate flips to true with no extra polling.
+      const shouldAbort = () => !latest.current.clock.data?.isClockedIn;
       try {
-        await captureAndUpload(window.location.pathname);
+        await captureAndUpload(window.location.pathname, shouldAbort);
       } catch (err) {
-        // Silent failure: the user's primary task is what matters. The next
-        // interval will try again, and admins still see whatever did land.
-        // eslint-disable-next-line no-console
-        console.warn("[activity-capture] failed", err);
+        if (err instanceof CaptureAbortedError) {
+          // Expected race: user clocked out mid-capture. Nothing to do.
+        } else {
+          // Silent failure: the user's primary task is what matters. The next
+          // interval will try again, and admins still see whatever did land.
+          // eslint-disable-next-line no-console
+          console.warn("[activity-capture] failed", err);
+        }
       } finally {
         inFlight.current = false;
       }
