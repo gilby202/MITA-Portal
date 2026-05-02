@@ -4,6 +4,7 @@ import {
   useGetActivityMonitoringSettings,
   getGetSessionQueryKey,
   getGetActivityMonitoringSettingsQueryKey,
+  customFetch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Camera } from "lucide-react";
@@ -50,8 +51,10 @@ export function ActivityMonitoringIndicator() {
   const handleAcknowledge = async () => {
     setSubmitting(true);
     try {
-      const res = await fetch("/api/me/acknowledge-monitoring", { method: "POST" });
-      if (!res.ok) throw new Error("Failed to record acknowledgement");
+      // customFetch attaches the Clerk bearer token + tenant headers; raw
+      // `fetch` would 401 every time because the browser doesn't carry the
+      // auth cookie for this app (Clerk is bearer-only here).
+      await customFetch("/api/me/acknowledge-monitoring", { method: "POST" });
       // Refetch session so monitoringAcknowledgedAt flips immediately,
       // unmounting the modal and unblocking the capture hook.
       await qc.invalidateQueries({ queryKey: getGetSessionQueryKey() });

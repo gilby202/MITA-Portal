@@ -6,6 +6,7 @@ import {
   useGetActivityMonitoringSettings,
   getGetActivityMonitoringSettingsQueryKey,
   getGetTimeClockStatusQueryKey,
+  customFetch,
 } from "@workspace/api-client-react";
 
 const DATA_URL_PREFIX = "data:image/png;base64,";
@@ -60,16 +61,20 @@ async function captureAndUpload(routePath: string): Promise<void> {
   });
   const blob = dataUrlToBlob(dataUrl);
   const filename = `activity-${Date.now()}.png`;
-  const urlRes = await fetch("/api/storage/uploads/request-url", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: filename, size: blob.size, contentType: "image/png" }),
-  });
-  if (!urlRes.ok) throw new Error("Failed to get upload URL");
-  const { uploadURL, objectPath } = (await urlRes.json()) as {
-    uploadURL: string;
-    objectPath: string;
-  };
+  // customFetch attaches the Clerk bearer + tenant headers automatically;
+  // raw fetch would 401 (Clerk is bearer-only in this app — no auth cookie).
+  const upload = await customFetch<{ uploadURL: string; objectPath: string }>(
+    "/api/storage/uploads/request-url",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: filename, size: blob.size, contentType: "image/png" }),
+    },
+  );
+  const { uploadURL, objectPath } = upload;
+  // The PUT goes directly to a presigned GCS URL — DO NOT route this through
+  // customFetch, since GCS rejects requests carrying our app's Authorization
+  // header (the presigned signature is the auth).
   const putRes = await fetch(uploadURL, {
     method: "PUT",
     body: blob,
@@ -89,7 +94,7 @@ async function captureAndUpload(routePath: string): Promise<void> {
   } catch {
     /* leave at 0 */
   }
-  await fetch("/api/activity-screenshots", {
+  await customFetch("/api/activity-screenshots", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

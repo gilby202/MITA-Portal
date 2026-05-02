@@ -2526,12 +2526,53 @@ function TrendsTab({ userId }: { userId: string }) {
 }
 
 /**
+ * Auth-aware <img>: bare <img src> can't carry the Clerk bearer token, so the
+ * gated /activity-screenshots/:id/file route would always 401 from the
+ * browser. We fetch the bytes through customFetch (which injects the bearer)
+ * and render the resulting blob via an object URL. Revoked on unmount to
+ * avoid leaking blob handles when the tab is open for a long time.
+ */
+function ScreenshotImage({
+  id,
+  alt,
+  className,
+}: {
+  id: string;
+  alt: string;
+  className?: string;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let url: string | null = null;
+    (async () => {
+      try {
+        const blob = await customFetch<Blob>(
+          `/api/activity-screenshots/${id}/file`,
+          { responseType: "blob" },
+        );
+        if (cancelled) return;
+        url = URL.createObjectURL(blob);
+        setSrc(url);
+      } catch {
+        // 404/403 etc. — leave src null so the muted background shows.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id]);
+  if (!src) return <div className={className} aria-label={alt} />;
+  return <img src={src} alt={alt} loading="lazy" className={className} />;
+}
+
+/**
  * Admin-only tab that lists screenshots captured for this user, grouped by
  * shift (time_entry_id). Below each shift's grid we show the per-shift event
- * timeline (clock_in/out, monitoring on/off, ack, etc.). The thumbnails point
- * at the role-gated `/api/activity-screenshots/:id/file` route — never the
- * raw `/api/storage/objects/...` URL — so the role check on the server runs
- * for every load.
+ * timeline (clock_in/out, monitoring on/off, ack, etc.). Thumbnails go
+ * through ScreenshotImage so each request carries the Clerk bearer and the
+ * server's admin-only role check actually runs.
  */
 function ScreenshotsTab({ userId }: { userId: string }) {
   const { fmtDateTime } = useDateFormat();
@@ -2687,10 +2728,9 @@ function ScreenshotsTab({ userId }: { userId: string }) {
                         className="group overflow-hidden rounded border text-left hover-elevate"
                         data-testid={`screenshot-${s.id}`}
                       >
-                        <img
-                          src={`/api/activity-screenshots/${s.id}/file`}
+                        <ScreenshotImage
+                          id={s.id}
                           alt={`Capture at ${s.capturedAt}`}
-                          loading="lazy"
                           className="block h-40 w-full bg-muted object-cover"
                         />
                         <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs">
@@ -2754,8 +2794,8 @@ function ScreenshotsTab({ userId }: { userId: string }) {
             </DialogDescription>
           </DialogHeader>
           {lightbox && (
-            <img
-              src={`/api/activity-screenshots/${lightbox.id}/file`}
+            <ScreenshotImage
+              id={lightbox.id}
               alt={`Capture at ${lightbox.capturedAt}`}
               className="max-h-[75vh] w-full rounded border bg-muted object-contain"
             />

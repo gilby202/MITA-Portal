@@ -4359,8 +4359,12 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
     res.status(404).json({ message: "Not found" });
     return;
   }
+  // Spec (Task #190): screenshot bytes are admin/super_admin-only. Owners
+  // do NOT get to view their own screenshots — that would let any user with
+  // a stolen row id retrieve another user's capture. Tenant scoping is
+  // already enforced via RLS on the SELECT above; this is the role gate.
   const isAdminViewer = role === "super_admin" || role === "admin";
-  if (!isAdminViewer && row.user_id !== user.id) {
+  if (!isAdminViewer) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }

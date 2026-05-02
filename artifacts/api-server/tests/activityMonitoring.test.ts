@@ -311,7 +311,7 @@ test("(2) admin list endpoints are tenant-scoped: B sees zero of A's rows", asyn
   assert.equal(techList.status, 403);
 });
 
-test("(3) /:id/file route enforces tenant + role: 403 for non-owner non-admin, 404 cross-tenant", async () => {
+test("(3) /:id/file route enforces tenant + role: 403 for ALL non-admins, 404 cross-tenant", async () => {
   // Look up the screenshot id we just created for Tech A.
   const list = await api<Array<{ id: string }>>(
     `/users/${TECH_A}/activity-screenshots`,
@@ -320,11 +320,12 @@ test("(3) /:id/file route enforces tenant + role: 403 for non-owner non-admin, 4
   const ssId = list.body[0]?.id;
   assert.ok(ssId, "expected at least one screenshot row");
 
-  // Owning user (Tech A) can fetch their own file. We expect either 200
-  // (unlikely — no real GCS object) or 404 (file missing). We DO NOT expect
-  // 403 because Tech A owns the row.
+  // Per Task #190 spec, screenshot bytes are admin/super_admin-only — even
+  // the owning user does NOT get to view their own screenshot file. (Owners
+  // viewing their own captures was a privacy/policy violation flagged in
+  // code review; the row id alone must not unlock the bytes for a non-admin.)
   const own = await api(`/activity-screenshots/${ssId}/file`, { userId: TECH_A });
-  assert.notEqual(own.status, 403);
+  assert.equal(own.status, 403);
 
   // A different non-admin user in the same tenant gets 403.
   const peer = await api(`/activity-screenshots/${ssId}/file`, { userId: TECH_A2 });
