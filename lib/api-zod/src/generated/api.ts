@@ -3239,6 +3239,43 @@ export const ListAssetAssignmentHistoryResponse = zod.array(
 );
 
 /**
+ * @summary Unified asset history — assignment changes intermixed with edits to other fields (status, location), newest first
+ */
+export const ListAssetHistoryParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListAssetHistoryResponseItem = zod
+  .object({
+    id: zod.string(),
+    kind: zod.enum(["assignment", "field"]),
+    assetId: zod.string(),
+    prevUserId: zod.string().nullish(),
+    prevUserName: zod.string().nullish(),
+    prevClientId: zod.string().nullish(),
+    prevClientName: zod.string().nullish(),
+    newUserId: zod.string().nullish(),
+    newUserName: zod.string().nullish(),
+    newClientId: zod.string().nullish(),
+    newClientName: zod.string().nullish(),
+    field: zod
+      .string()
+      .nullish()
+      .describe(
+        "Name of the asset field that changed. Currently `status` or `location`. Null for assignment entries.",
+      ),
+    prevValue: zod.string().nullish(),
+    newValue: zod.string().nullish(),
+    changedById: zod.string(),
+    changedByName: zod.string().nullish(),
+    changedAt: zod.string(),
+  })
+  .describe(
+    "One entry on the unified asset history timeline. `kind` discriminates between an assignment change (assignment-\* fields are populated) and an edit to another asset field (field\/prevValue\/newValue are populated). Server emits both kinds in newest-first order.",
+  );
+export const ListAssetHistoryResponse = zod.array(ListAssetHistoryResponseItem);
+
+/**
  * @summary Bulk-create assets from a parsed CSV
  */
 export const BulkImportAssetsBody = zod.object({

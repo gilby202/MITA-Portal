@@ -1422,6 +1422,23 @@ async function doSeed() {
     )
   `);
   await pool.query("create index if not exists asset_assignment_history_asset_idx on asset_assignment_history (asset_id, changed_at desc)");
+  // Tracks edits to other asset fields (status, location, …) on the same
+  // timeline that asset_assignment_history records assignment changes, so
+  // techs can answer "when did this laptop go from In Service to In Repair?"
+  // or "when did we move this firewall to the new rack?" alongside
+  // assignment history in the asset detail Sheet.
+  await pool.query(`
+    create table if not exists asset_field_history (
+      id text primary key,
+      asset_id text not null,
+      field text not null,
+      prev_value text,
+      new_value text,
+      changed_by text not null,
+      changed_at timestamptz not null default now()
+    )
+  `);
+  await pool.query("create index if not exists asset_field_history_asset_idx on asset_field_history (asset_id, changed_at desc)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
   await pool.query("alter table checklist_items add column if not exists task_id text");
   await pool.query("create index if not exists checklist_items_task_idx on checklist_items (task_id)");
@@ -1768,6 +1785,7 @@ async function doSeed() {
     "sop_revisions",
     "assets",
     "asset_assignment_history",
+    "asset_field_history",
     "asset_import_batches",
     "vault_items",
     "document_access_logs",
@@ -2942,6 +2960,7 @@ const TENANT_WIPE_ORDER = [
   "document_access_logs",
   "vault_items",
   "asset_import_batches",
+  "asset_field_history",
   "asset_assignment_history",
   "assets",
   "sop_revisions",
@@ -3036,6 +3055,7 @@ const EXPORT_TABLES = [
   "ticket_comments",
   "assets",
   "asset_assignment_history",
+  "asset_field_history",
   "sops",
   "sop_revisions",
   "announcements",
@@ -8397,6 +8417,56 @@ function assetAssignmentHistoryRow(row: Record<string, unknown>): Record<string,
   };
 }
 
+// Build a row in the unified asset history shape used by GET /assets/:id/history.
+// `kind` discriminates between an assignment change (fields populated from
+// asset_assignment_history) and a field edit (fields populated from
+// asset_field_history). The two source tables intentionally share `assetId`,
+// `changedById`/`changedByName`, and `changedAt` so the timeline merges
+// cleanly when ordered by changedAt desc.
+function assetHistoryAssignmentRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    kind: "assignment",
+    assetId: row.asset_id,
+    prevUserId: (row.prev_user_id as string | null) ?? null,
+    prevUserName: (row.prev_user_name as string | null) ?? null,
+    prevClientId: (row.prev_client_id as string | null) ?? null,
+    prevClientName: (row.prev_client_name as string | null) ?? null,
+    newUserId: (row.new_user_id as string | null) ?? null,
+    newUserName: (row.new_user_name as string | null) ?? null,
+    newClientId: (row.new_client_id as string | null) ?? null,
+    newClientName: (row.new_client_name as string | null) ?? null,
+    field: null,
+    prevValue: null,
+    newValue: null,
+    changedById: row.changed_by,
+    changedByName: (row.changed_by_name as string | null) ?? null,
+    changedAt: iso(row.changed_at as Date | string | null | undefined),
+  };
+}
+
+function assetHistoryFieldRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    id: row.id,
+    kind: "field",
+    assetId: row.asset_id,
+    prevUserId: null,
+    prevUserName: null,
+    prevClientId: null,
+    prevClientName: null,
+    newUserId: null,
+    newUserName: null,
+    newClientId: null,
+    newClientName: null,
+    field: row.field,
+    prevValue: (row.prev_value as string | null) ?? null,
+    newValue: (row.new_value as string | null) ?? null,
+    changedById: row.changed_by,
+    changedByName: (row.changed_by_name as string | null) ?? null,
+    changedAt: iso(row.changed_at as Date | string | null | undefined),
+  };
+}
+
 const ASSET_SELECT = `select a.*, u.name as assigned_user_name, ${clientDisplayNameSql("c")} as assigned_client_name from assets a left join portal_users u on u.id = a.assigned_user_id left join clients c on c.id = a.assigned_client_id`;
 
 /**
@@ -9063,12 +9133,69 @@ router.get("/assets/:id/assignment-history", async (req: AuthedRequest, res) => 
   res.json(api.ListAssetAssignmentHistoryResponse.parse(result.rows.map(assetAssignmentHistoryRow)));
 });
 
+// Unified asset history: assignment changes intermixed with edits to other
+// asset fields (status, location). Each row carries a `kind` discriminator
+// so the client can render assignment-style ("Reassigned from … to …") and
+// field-style ("Status changed from In Service to In Repair") entries on
+// the same reverse-chronological timeline. Returning a merged stream from
+// the server keeps ordering consistent with how rows were written inside
+// the PATCH transaction (see /assets/:id PATCH).
+router.get("/assets/:id/history", async (req: AuthedRequest, res) => {
+  const params = api.ListAssetHistoryParams.parse(req.params);
+  const exists = await pool.query("select 1 from assets where id = $1", [params.id]);
+  if (!exists.rows[0]) { res.status(404).json({ message: "Asset not found" }); return; }
+  const [assignmentResult, fieldResult] = await Promise.all([
+    pool.query(
+      `select h.*,
+         pu.name as prev_user_name,
+         nu.name as new_user_name,
+         ${clientDisplayNameSql("pc")} as prev_client_name,
+         ${clientDisplayNameSql("nc")} as new_client_name,
+         cb.name as changed_by_name
+       from asset_assignment_history h
+       left join portal_users pu on pu.id = h.prev_user_id
+       left join portal_users nu on nu.id = h.new_user_id
+       left join clients pc on pc.id = h.prev_client_id
+       left join clients nc on nc.id = h.new_client_id
+       left join portal_users cb on cb.id = h.changed_by
+       where h.asset_id = $1`,
+      [params.id],
+    ),
+    pool.query(
+      `select h.*, cb.name as changed_by_name
+       from asset_field_history h
+       left join portal_users cb on cb.id = h.changed_by
+       where h.asset_id = $1`,
+      [params.id],
+    ),
+  ]);
+  const merged = [
+    ...assignmentResult.rows.map(assetHistoryAssignmentRow),
+    ...fieldResult.rows.map(assetHistoryFieldRow),
+  ];
+  // Sort newest first; tiebreak on id desc so two rows with the same
+  // changed_at (same transaction — e.g. status + location edited together)
+  // still order deterministically across requests.
+  merged.sort((a, b) => {
+    const ats = (a.changedAt as string | null) ?? "";
+    const bts = (b.changedAt as string | null) ?? "";
+    if (ats !== bts) return ats < bts ? 1 : -1;
+    const aid = (a.id as string | null) ?? "";
+    const bid = (b.id as string | null) ?? "";
+    if (aid === bid) return 0;
+    return aid < bid ? 1 : -1;
+  });
+  res.json(api.ListAssetHistoryResponse.parse(merged));
+});
+
 router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: AuthedRequest, res) => {
   const params = api.UpdateAssetParams.parse(req.params);
   const body = api.UpdateAssetBody.parse(req.body);
   const actor = req.portalUser!;
   const newUserId = body.assignedUserId ?? null;
   const newClientId = body.assignedClientId ?? null;
+  const newStatus = body.status;
+  const newLocation = body.location;
   let prevUserId: string | null = null;
   let prevClientId: string | null = null;
   let assignmentChanged = false;
@@ -9079,8 +9206,11 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
     // Read the current assignment inside the transaction with `FOR UPDATE`
     // so a concurrent PATCH can't slip in between the read and our update,
     // which would otherwise let us record a stale `prev_*` in the history.
+    // We also read status/location here so asset_field_history rows record
+    // the same point-in-time previous values that asset_assignment_history
+    // does, keeping the two timelines internally consistent.
     const existing = await client.query(
-      "select assigned_user_id, assigned_client_id from assets where id = $1 for update",
+      "select assigned_user_id, assigned_client_id, status, location from assets where id = $1 for update",
       [params.id],
     );
     if (!existing.rows[0]) {
@@ -9088,15 +9218,35 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
     } else {
       prevUserId = existing.rows[0].assigned_user_id ?? null;
       prevClientId = existing.rows[0].assigned_client_id ?? null;
+      const prevStatus = (existing.rows[0].status as string | null) ?? "";
+      const prevLocation = (existing.rows[0].location as string | null) ?? "";
       assignmentChanged = prevUserId !== newUserId || prevClientId !== newClientId;
+      const statusChanged = prevStatus !== newStatus;
+      const locationChanged = prevLocation !== newLocation;
       await client.query(
         "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
-        [body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, body.status, body.location, body.notes ?? "", params.id],
+        [body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, newStatus, newLocation, body.notes ?? "", params.id],
       );
       if (assignmentChanged) {
         await client.query(
           "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,$3,$4,$5,$6,$7)",
           [id("aah"), params.id, prevUserId, prevClientId, newUserId, newClientId, actor.id],
+        );
+      }
+      // One row per changed non-assignment field. Doing the inserts inside
+      // the same transaction as the asset UPDATE means an aborted PATCH
+      // (e.g. unique-violation, RLS denial) leaves no orphan history rows
+      // that don't match the asset's actual state.
+      if (statusChanged) {
+        await client.query(
+          "insert into asset_field_history (id, asset_id, field, prev_value, new_value, changed_by) values ($1,$2,$3,$4,$5,$6)",
+          [id("afh"), params.id, "status", prevStatus, newStatus, actor.id],
+        );
+      }
+      if (locationChanged) {
+        await client.query(
+          "insert into asset_field_history (id, asset_id, field, prev_value, new_value, changed_by) values ($1,$2,$3,$4,$5,$6)",
+          [id("afh"), params.id, "location", prevLocation, newLocation, actor.id],
         );
       }
     }

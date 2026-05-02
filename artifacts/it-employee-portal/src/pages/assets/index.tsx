@@ -8,7 +8,7 @@ import {
   useDeleteAsset,
   useListUsers,
   useListClients,
-  useListAssetAssignmentHistory,
+  useListAssetHistory,
   useGetSession,
   useBulkImportAssets,
   useListAssetImportBatches,
@@ -16,7 +16,7 @@ import {
   useUndoAssetImportBatch,
   type Asset,
   type AssetInput,
-  type AssetAssignmentHistory,
+  type AssetHistoryEntry,
   type AssetImportBatch,
   type BulkImportAssetResultRow,
 } from "@workspace/api-client-react";
@@ -561,7 +561,7 @@ function AssetDetailSheet({
               <p className="text-sm whitespace-pre-wrap">{asset.notes}</p>
             </div>
           )}
-          <AssignmentHistorySection assetId={asset.id} open={open} />
+          <AssetHistorySection assetId={asset.id} open={open} />
         </div>
         {(canEdit || canDelete) && (
           <div className="mt-8 flex gap-2">
@@ -592,7 +592,7 @@ function describeParty(name: string | null | undefined, kind: "user" | "client")
   return kind === "user" ? name : `${name} (client)`;
 }
 
-function describePrev(entry: AssetAssignmentHistory): string {
+function describePrev(entry: AssetHistoryEntry): string {
   if (entry.prevUserName) return describeParty(entry.prevUserName, "user");
   if (entry.prevClientName) return describeParty(entry.prevClientName, "client");
   if (entry.prevUserId) return "a former teammate";
@@ -600,7 +600,7 @@ function describePrev(entry: AssetAssignmentHistory): string {
   return "Unassigned";
 }
 
-function describeNext(entry: AssetAssignmentHistory): string {
+function describeNext(entry: AssetHistoryEntry): string {
   if (entry.newUserName) return describeParty(entry.newUserName, "user");
   if (entry.newClientName) return describeParty(entry.newClientName, "client");
   if (entry.newUserId) return "a former teammate";
@@ -608,7 +608,7 @@ function describeNext(entry: AssetAssignmentHistory): string {
   return "Unassigned";
 }
 
-function summarizeAssignmentChange(entry: AssetAssignmentHistory): string {
+function summarizeAssignmentChange(entry: AssetHistoryEntry): string {
   const hadPrev = !!(entry.prevUserId || entry.prevClientId);
   const hasNext = !!(entry.newUserId || entry.newClientId);
   if (!hadPrev && hasNext) return `Assigned to ${describeNext(entry)}`;
@@ -616,30 +616,63 @@ function summarizeAssignmentChange(entry: AssetAssignmentHistory): string {
   return `Reassigned from ${describePrev(entry)} to ${describeNext(entry)}`;
 }
 
+// Friendly label for the field-history "field" column. Currently only
+// status and location are tracked; this map keeps the rendered copy
+// nicely capitalized ("Status" / "Location") while still letting the
+// fallback show whatever the server sends if we ever extend the set.
+const FIELD_LABELS: Record<string, string> = {
+  status: "Status",
+  location: "Location",
+};
+
+function fieldLabel(field: string | null | undefined): string {
+  if (!field) return "Field";
+  return FIELD_LABELS[field] ?? field.charAt(0).toUpperCase() + field.slice(1);
+}
+
+function summarizeFieldChange(entry: AssetHistoryEntry): string {
+  const label = fieldLabel(entry.field);
+  const prev = (entry.prevValue ?? "").trim();
+  const next = (entry.newValue ?? "").trim();
+  // Treat empty-string prev/next as "(empty)" so admins can see when a
+  // location was first filled in vs. cleared out instead of an awkward
+  // "from  to Rack 4". Both sides shouldn't normally be empty, but we
+  // still render gracefully if they are.
+  const display = (v: string) => (v === "" ? "(empty)" : v);
+  if (prev === "" && next !== "") return `${label} set to ${display(next)}`;
+  if (prev !== "" && next === "") return `${label} cleared (was ${display(prev)})`;
+  return `${label} changed from ${display(prev)} to ${display(next)}`;
+}
+
+function summarizeHistoryEntry(entry: AssetHistoryEntry): string {
+  if (entry.kind === "field") return summarizeFieldChange(entry);
+  return summarizeAssignmentChange(entry);
+}
+
 function formatHistoryDate(value: string | null | undefined, fmt: DateTimeFormatSettings = DEFAULT_DATE_TIME_FORMAT): string {
   return libFmtDateTime(value, fmt);
 }
 
-function AssignmentHistorySection({ assetId, open }: { assetId: string; open: boolean }) {
+function AssetHistorySection({ assetId, open }: { assetId: string; open: boolean }) {
   const { fmtDateTime } = useDateFormat();
   // Only fetch while the sheet is actually open so we don't hammer the API
   // when the user just hovers over the assets list.
-  const { data, isLoading, isError } = useListAssetAssignmentHistory(assetId, {
+  const { data, isLoading, isError } = useListAssetHistory(assetId, {
     query: { enabled: open && !!assetId },
   });
   return (
-    <div data-testid="asset-assignment-history">
+    <div data-testid="asset-history">
       <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-2">
-        Assignment history
+        History
       </div>
       {isLoading && (
         <p className="text-sm text-muted-foreground">Loading history…</p>
       )}
       {isError && (
-        <p className="text-sm text-red-600">Couldn't load assignment history.</p>
+        <p className="text-sm text-red-600">Couldn't load asset history.</p>
       )}
       {!isLoading && !isError && (data?.length ?? 0) === 0 && (
-        <p className="text-sm text-muted-foreground">No assignment changes yet.</p>
+        <p className="text-sm text-muted-foreground">No changes recorded yet.</p>
       )}
       {!isLoading && !isError && (data?.length ?? 0) > 0 && (
         <ul className="space-y-2">
@@ -647,13 +680,14 @@ function AssignmentHistorySection({ assetId, open }: { assetId: string; open: bo
             <li
               key={entry.id}
               className="rounded-md border bg-muted/30 px-3 py-2 text-sm"
-              data-testid={`asset-assignment-history-row-${entry.id}`}
+              data-testid={`asset-history-row-${entry.id}`}
+              data-history-kind={entry.kind}
             >
               <div className="text-xs text-muted-foreground">
                 {fmtDateTime(entry.changedAt)}
                 {entry.changedByName ? ` • by ${entry.changedByName}` : ""}
               </div>
-              <div>{summarizeAssignmentChange(entry)}</div>
+              <div>{summarizeHistoryEntry(entry)}</div>
             </li>
           ))}
         </ul>

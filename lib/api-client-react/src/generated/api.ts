@@ -26,6 +26,7 @@ import type {
   AnnouncementUpdateInput,
   Asset,
   AssetAssignmentHistory,
+  AssetHistoryEntry,
   AssetImportBatch,
   AssetImportBatchDetail,
   AssetInput,
@@ -8982,6 +8983,93 @@ export function useListAssetAssignmentHistory<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getListAssetAssignmentHistoryQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Unified asset history — assignment changes intermixed with edits to other fields (status, location), newest first
+ */
+export const getListAssetHistoryUrl = (id: string) => {
+  return `/api/assets/${id}/history`;
+};
+
+export const listAssetHistory = async (
+  id: string,
+  options?: RequestInit,
+): Promise<AssetHistoryEntry[]> => {
+  return customFetch<AssetHistoryEntry[]>(getListAssetHistoryUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListAssetHistoryQueryKey = (id: string) => {
+  return [`/api/assets/${id}/history`] as const;
+};
+
+export const getListAssetHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAssetHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAssetHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAssetHistoryQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listAssetHistory>>
+  > = ({ signal }) => listAssetHistory(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAssetHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListAssetHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listAssetHistory>>
+>;
+export type ListAssetHistoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Unified asset history — assignment changes intermixed with edits to other fields (status, location), newest first
+ */
+
+export function useListAssetHistory<
+  TData = Awaited<ReturnType<typeof listAssetHistory>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listAssetHistory>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListAssetHistoryQueryOptions(id, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

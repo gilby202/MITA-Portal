@@ -1475,6 +1475,38 @@ export interface AssetAssignmentHistory {
   changedAt: string;
 }
 
+export type AssetHistoryEntryKind =
+  (typeof AssetHistoryEntryKind)[keyof typeof AssetHistoryEntryKind];
+
+export const AssetHistoryEntryKind = {
+  assignment: "assignment",
+  field: "field",
+} as const;
+
+/**
+ * One entry on the unified asset history timeline. `kind` discriminates between an assignment change (assignment-* fields are populated) and an edit to another asset field (field/prevValue/newValue are populated). Server emits both kinds in newest-first order.
+ */
+export interface AssetHistoryEntry {
+  id: string;
+  kind: AssetHistoryEntryKind;
+  assetId: string;
+  prevUserId?: string | null;
+  prevUserName?: string | null;
+  prevClientId?: string | null;
+  prevClientName?: string | null;
+  newUserId?: string | null;
+  newUserName?: string | null;
+  newClientId?: string | null;
+  newClientName?: string | null;
+  /** Name of the asset field that changed. Currently `status` or `location`. Null for assignment entries. */
+  field?: string | null;
+  prevValue?: string | null;
+  newValue?: string | null;
+  changedById: string;
+  changedByName?: string | null;
+  changedAt: string;
+}
+
 /**
  * One parsed CSV row as the admin previewed it. Field names mirror the columns in the Asset form so the same CSV can round-trip through export and re-import.
  */

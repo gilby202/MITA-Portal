@@ -1788,6 +1788,22 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/AssetAssignmentHistory"
+  /assets/{id}/history:
+    get:
+      operationId: listAssetHistory
+      tags: [portal]
+      summary: Unified asset history — assignment changes intermixed with edits to other fields (status, location), newest first
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: All recorded changes for the asset
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AssetHistoryEntry"
   /assets/bulk-import:
     post:
       operationId: bulkImportAssets
@@ -4780,6 +4796,36 @@ components:
         changedByName: { type: string, nullable: true }
         changedAt: { type: string }
       required: [id, assetId, changedById, changedAt]
+    AssetHistoryEntry:
+      type: object
+      description: One entry on the unified asset history timeline. `kind`
+        discriminates between an assignment change (assignment-* fields are
+        populated) and an edit to another asset field (field/prevValue/newValue
+        are populated). Server emits both kinds in newest-first order.
+      properties:
+        id: { type: string }
+        kind:
+          type: string
+          enum: [assignment, field]
+        assetId: { type: string }
+        prevUserId: { type: string, nullable: true }
+        prevUserName: { type: string, nullable: true }
+        prevClientId: { type: string, nullable: true }
+        prevClientName: { type: string, nullable: true }
+        newUserId: { type: string, nullable: true }
+        newUserName: { type: string, nullable: true }
+        newClientId: { type: string, nullable: true }
+        newClientName: { type: string, nullable: true }
+        field:
+          type: string
+          nullable: true
+          description: Name of the asset field that changed. Currently `status` or `location`. Null for assignment entries.
+        prevValue: { type: string, nullable: true }
+        newValue: { type: string, nullable: true }
+        changedById: { type: string }
+        changedByName: { type: string, nullable: true }
+        changedAt: { type: string }
+      required: [id, kind, assetId, changedById, changedAt]
     BulkImportAssetRow:
       type: object
       description: One parsed CSV row as the admin previewed it. Field names

@@ -16,6 +16,8 @@ export * from "./announcementInput";
 export * from "./announcementUpdateInput";
 export * from "./asset";
 export * from "./assetAssignmentHistory";
+export * from "./assetHistoryEntry";
+export * from "./assetHistoryEntryKind";
 export * from "./assetImportBatch";
 export * from "./assetImportBatchAsset";
 export * from "./assetImportBatchDetail";
