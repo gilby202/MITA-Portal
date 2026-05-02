@@ -4775,6 +4775,18 @@ components:
         sourceRuleTitle: { type: string, nullable: true }
         notes: { type: string }
         createdAt: { type: string }
+        completedById:
+          type: string
+          nullable: true
+          description: User id of the teammate who marked this task Completed or Cancelled. Null while the task is still open.
+        completedByName:
+          type: string
+          nullable: true
+          description: Display name of the closer, suitable for rendering "by Alex 2h ago" next to the status pill.
+        completedAt:
+          type: string
+          nullable: true
+          description: Timestamp when the task was moved into a terminal status (Completed or Cancelled). Null while the task is still open.
       required: [id, title, dueDate, priority, status, recurring, notes]
     TaskInput:
       type: object

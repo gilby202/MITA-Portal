@@ -437,6 +437,24 @@ export const GetDashboardResponse = zod.object({
       sourceRuleTitle: zod.string().nullish(),
       notes: zod.string(),
       createdAt: zod.string().optional(),
+      completedById: zod
+        .string()
+        .nullish()
+        .describe(
+          "User id of the teammate who marked this task Completed or Cancelled. Null while the task is still open.",
+        ),
+      completedByName: zod
+        .string()
+        .nullish()
+        .describe(
+          'Display name of the closer, suitable for rendering \"by Alex 2h ago\" next to the status pill.',
+        ),
+      completedAt: zod
+        .string()
+        .nullish()
+        .describe(
+          "Timestamp when the task was moved into a terminal status (Completed or Cancelled). Null while the task is still open.",
+        ),
     }),
   ),
   announcements: zod.array(
@@ -2402,6 +2420,24 @@ export const ListTasksResponseItem = zod.object({
   sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
   createdAt: zod.string().optional(),
+  completedById: zod
+    .string()
+    .nullish()
+    .describe(
+      "User id of the teammate who marked this task Completed or Cancelled. Null while the task is still open.",
+    ),
+  completedByName: zod
+    .string()
+    .nullish()
+    .describe(
+      'Display name of the closer, suitable for rendering \"by Alex 2h ago\" next to the status pill.',
+    ),
+  completedAt: zod
+    .string()
+    .nullish()
+    .describe(
+      "Timestamp when the task was moved into a terminal status (Completed or Cancelled). Null while the task is still open.",
+    ),
 });
 export const ListTasksResponse = zod.array(ListTasksResponseItem);
 
@@ -2516,6 +2552,24 @@ export const UpdateTaskResponse = zod.object({
   sourceRuleTitle: zod.string().nullish(),
   notes: zod.string(),
   createdAt: zod.string().optional(),
+  completedById: zod
+    .string()
+    .nullish()
+    .describe(
+      "User id of the teammate who marked this task Completed or Cancelled. Null while the task is still open.",
+    ),
+  completedByName: zod
+    .string()
+    .nullish()
+    .describe(
+      'Display name of the closer, suitable for rendering \"by Alex 2h ago\" next to the status pill.',
+    ),
+  completedAt: zod
+    .string()
+    .nullish()
+    .describe(
+      "Timestamp when the task was moved into a terminal status (Completed or Cancelled). Null while the task is still open.",
+    ),
 });
 
 /**

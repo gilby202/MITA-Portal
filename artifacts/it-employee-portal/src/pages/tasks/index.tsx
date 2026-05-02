@@ -859,6 +859,15 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
           const due = new Date(t.dueDate);
           const dueLabel = libFmtDate(due, fmt);
           const assigneeLabel = t.assignedToName ?? (t.assignedRole ? (ROLE_LABELS[t.assignedRole] ?? t.assignedRole) : "Unassigned");
+          // For finished tasks we surface who closed it and when right next
+          // to the status pill. The data piggybacks on the same /tasks query
+          // so there's no extra round-trip per task.
+          const isClosed = COMPLETED_STATUSES.has(t.status);
+          const closerName = isClosed ? (t.completedByName ?? null) : null;
+          const closedAt = isClosed ? (t.completedAt ?? null) : null;
+          const closedAbsolute = closedAt ? libFmtDateTime(new Date(closedAt), fmt) : null;
+          const closedRelative = closedAt ? describeRelative(closedAt, fmt) : null;
+          const closedVerb = t.status === "Cancelled" ? "Cancelled" : "Completed";
           return (
             <li key={t.id}>
               <button
@@ -867,8 +876,26 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
                 className="w-full flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 px-4 py-2 text-left hover:bg-white dark:hover:bg-gray-900 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
               >
                 <span className="flex-1 min-w-0 text-sm text-gray-900 dark:text-gray-100 truncate">{t.title}</span>
-                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${STATUS_COLORS[t.status] ?? "bg-gray-100 text-gray-600"}`}>
-                  {t.status}
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${STATUS_COLORS[t.status] ?? "bg-gray-100 text-gray-600"}`}>
+                    {t.status}
+                  </span>
+                  {isClosed && (closerName || closedRelative) ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-[11px] text-gray-500 dark:text-gray-400 min-w-0"
+                      title={
+                        closedAbsolute
+                          ? `${closedVerb} by ${closerName ?? "Unknown"} on ${closedAbsolute}`
+                          : `${closedVerb} by ${closerName ?? "Unknown"}`
+                      }
+                    >
+                      {closerName ? <UserAvatar name={closerName} size="xs" /> : null}
+                      <span className="truncate">
+                        {closerName ? `by ${closerName}` : `${closedVerb}`}
+                        {closedRelative ? ` · ${closedRelative}` : ""}
+                      </span>
+                    </span>
+                  ) : null}
                 </span>
                 <span className="text-xs text-gray-500 inline-flex items-center gap-1">
                   <Clock className="h-3 w-3" /> {dueLabel}

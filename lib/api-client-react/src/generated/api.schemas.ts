@@ -577,6 +577,12 @@ export interface Task {
   sourceRuleTitle?: string | null;
   notes: string;
   createdAt?: string;
+  /** User id of the teammate who marked this task Completed or Cancelled. Null while the task is still open. */
+  completedById?: string | null;
+  /** Display name of the closer, suitable for rendering "by Alex 2h ago" next to the status pill. */
+  completedByName?: string | null;
+  /** Timestamp when the task was moved into a terminal status (Completed or Cancelled). Null while the task is still open. */
+  completedAt?: string | null;
 }
 
 export interface Announcement {

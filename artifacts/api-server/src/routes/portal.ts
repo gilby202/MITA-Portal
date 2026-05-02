@@ -196,6 +196,9 @@ function taskRow(row: any) {
     sourceRuleTitle: row.source_rule_title ?? null,
     notes: row.notes ?? "",
     createdAt: iso(row.created_at) ?? "",
+    completedById: row.completed_by_id ?? null,
+    completedByName: row.completed_by_name ?? null,
+    completedAt: iso(row.completed_at),
   };
 }
 
@@ -1480,6 +1483,11 @@ async function doSeed() {
   await pool.query("create unique index if not exists checklist_items_checklist_task_uniq on checklist_items (checklist_id, task_id) where task_id is not null");
   await pool.query("alter table tasks add column if not exists source_rule_id text");
   await pool.query("create index if not exists tasks_source_rule_id_idx on tasks (source_rule_id) where source_rule_id is not null");
+  // Stamp who closed a task and when, so the UI can surface "by Alex 2h ago"
+  // next to the status pill on the recurring rule's expanded task list
+  // without making one extra round-trip per task.
+  await pool.query("alter table tasks add column if not exists completed_by_id text");
+  await pool.query("alter table tasks add column if not exists completed_at timestamptz");
   await pool.query(`
     create table if not exists push_subscriptions (
       id text primary key,
@@ -2425,11 +2433,13 @@ async function tickets(where = "", params: unknown[] = []) {
 async function tasks(where = "", params: unknown[] = []) {
   const result = await pool.query(
     `select tasks.*, users.name as assigned_to_name, ${clientDisplayNameSql("clients")} as client_name,
-            rr.title as source_rule_title
+            rr.title as source_rule_title,
+            closer.name as completed_by_name
      from tasks
      left join portal_users users on users.id = tasks.assigned_to_id
      left join clients on clients.id = tasks.client_id
      left join recurring_rules rr on rr.id = tasks.source_rule_id
+     left join portal_users closer on closer.id = tasks.completed_by_id
      ${where}
      order by tasks.due_date asc`,
     params,
@@ -7613,7 +7623,20 @@ router.get("/tasks", async (req: AuthedRequest, res) => {
 router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedRequest, res) => {
   const body = api.CreateTaskBody.parse(req.body);
   const taskId = id("task");
-  await pool.query("insert into tasks (id,title,assigned_to_id,assigned_role,client_id,ticket_id,due_date,priority,status,notes,created_by_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)", [taskId, body.title, body.assignedToId ?? null, body.assignedRole ?? null, body.clientId ?? null, body.ticketId ?? null, body.dueDate, body.priority, body.status, body.notes ?? "", req.portalUser!.id]);
+  // Tasks created already-closed (rare, but possible — e.g. logging a finished
+  // ad-hoc item) get the closer columns stamped up front so the recurring
+  // rule's expanded list still surfaces who closed it.
+  const createdTerminal = body.status === "Completed" || body.status === "Cancelled";
+  await pool.query(
+    "insert into tasks (id,title,assigned_to_id,assigned_role,client_id,ticket_id,due_date,priority,status,notes,created_by_id,completed_by_id,completed_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+    [
+      taskId, body.title, body.assignedToId ?? null, body.assignedRole ?? null,
+      body.clientId ?? null, body.ticketId ?? null, body.dueDate, body.priority,
+      body.status, body.notes ?? "", req.portalUser!.id,
+      createdTerminal ? req.portalUser!.id : null,
+      createdTerminal ? new Date().toISOString() : null,
+    ],
+  );
   await audit(req.portalUser!.id, "task_create", "task", taskId, `${req.portalUser!.name} created task ${body.title}`);
   // Optional convenience: drop the task into the assignee's daily checklist
   // for today so it shows up alongside their templated items. Only meaningful
@@ -7660,6 +7683,19 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
   if (!owns && !can(req.portalUser!.role, "manage_tasks") && !can(req.portalUser!.role, "manage_team")) { res.status(403).json({ message: "Forbidden" }); return; }
   const setAssignedTo = Object.prototype.hasOwnProperty.call(body, "assignedToId");
   const setAssignedRole = Object.prototype.hasOwnProperty.call(body, "assignedRole");
+  // Stamp / clear who closed the task so the recurring rule's expanded task
+  // list can render "by Alex 2h ago" next to the status pill without making
+  // an extra round-trip per task. We only touch the columns when the status
+  // is actually changing — re-issuing PATCH with the same status preserves
+  // whoever closed it the first time.
+  const TERMINAL_STATUSES = new Set(["Completed", "Cancelled"]);
+  const oldStatus: string = current.rows[0].status;
+  const newStatus: string | undefined = body.status;
+  let setCompleted: "stamp" | "clear" | "noop" = "noop";
+  if (newStatus && newStatus !== oldStatus) {
+    if (TERMINAL_STATUSES.has(newStatus)) setCompleted = "stamp";
+    else if (TERMINAL_STATUSES.has(oldStatus)) setCompleted = "clear";
+  }
   await pool.query(
     `update tasks set
        title = coalesce($1, title),
@@ -7669,6 +7705,16 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
        priority = coalesce($7, priority),
        status = coalesce($8, status),
        notes = coalesce($9, notes),
+       completed_by_id = case
+         when $11 = 'stamp' then $12
+         when $11 = 'clear' then null
+         else completed_by_id
+       end,
+       completed_at = case
+         when $11 = 'stamp' then now()
+         when $11 = 'clear' then null
+         else completed_at
+       end,
        updated_at = now()
      where id = $10`,
     [
@@ -7680,6 +7726,8 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
       body.status ?? null,
       body.notes ?? null,
       params.id,
+      setCompleted,
+      req.portalUser!.id,
     ]
   );
   await audit(req.portalUser!.id, "task_update", "task", params.id, `${req.portalUser!.name} updated task ${params.id}`);

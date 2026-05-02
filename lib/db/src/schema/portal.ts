@@ -230,6 +230,8 @@ export const tasksTable = pgTable("tasks", {
   sourceRuleId: text("source_rule_id"),
   notes: text("notes").notNull().default(""),
   createdById: text("created_by_id").notNull(),
+  completedById: text("completed_by_id"),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
