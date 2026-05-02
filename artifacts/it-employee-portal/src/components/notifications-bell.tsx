@@ -15,6 +15,7 @@ import {
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useNotificationsRealtimeStatus } from "@/components/notifications-realtime-provider";
 
 function hrefForNotification(entityType?: string | null, entityId?: string | null): string | null {
   if (!entityType || !entityId) return null;
@@ -42,6 +43,7 @@ export function NotificationsBell() {
   const [open, setOpen] = useState(false);
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
+  const { indicator: liveIndicator } = useNotificationsRealtimeStatus();
 
   const { data: unreadData } = useGetUnreadNotificationCount({
     query: {
@@ -93,13 +95,26 @@ export function NotificationsBell() {
 
   const recent = (notifications ?? []).slice(0, 8);
 
+  const liveStatusLabel =
+    liveIndicator === "stale"
+      ? "Live updates paused — reconnecting"
+      : liveIndicator === "recovered"
+        ? "Live updates restored"
+        : null;
+  const bellAriaLabel = (() => {
+    const base =
+      unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications";
+    return liveStatusLabel ? `${base}. ${liveStatusLabel}` : base;
+  })();
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
-          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+          aria-label={bellAriaLabel}
+          title={liveStatusLabel ?? undefined}
           data-testid="header-bell-trigger"
           className="relative"
         >
@@ -111,6 +126,23 @@ export function NotificationsBell() {
               className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-[18px] text-center ring-2 ring-white dark:ring-gray-950"
             >
               {unreadLabel}
+            </span>
+          )}
+          {liveIndicator !== "none" && (
+            <span
+              aria-hidden="true"
+              data-testid="header-bell-live-status"
+              data-status={liveIndicator}
+              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-white dark:ring-gray-950 ${
+                liveIndicator === "stale"
+                  ? "bg-amber-500 animate-pulse"
+                  : "bg-green-500"
+              }`}
+            />
+          )}
+          {liveStatusLabel && (
+            <span role="status" aria-live="polite" className="sr-only">
+              {liveStatusLabel}
             </span>
           )}
         </Button>

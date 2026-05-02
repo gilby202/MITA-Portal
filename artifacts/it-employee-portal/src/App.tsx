@@ -322,7 +322,7 @@ function ClerkProviderWithRoutes() {
       <ClerkTokenSetup />
       <QueryClientProvider client={queryClient}>
         <DateTimeFormatProvider>
-        <NotificationsRealtimeProvider />
+        <NotificationsRealtimeProvider>
         <Switch>
           <Route path="/" component={HomeRedirect} />
           <Route path="/create-company" component={CreateCompany} />
@@ -357,6 +357,7 @@ function ClerkProviderWithRoutes() {
           <Route component={NotFound} />
         </Switch>
         <Toaster />
+        </NotificationsRealtimeProvider>
         </DateTimeFormatProvider>
       </QueryClientProvider>
     </ClerkProvider>
