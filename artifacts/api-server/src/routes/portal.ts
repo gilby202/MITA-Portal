@@ -11820,6 +11820,20 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
   if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can edit users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
   const body = api.UpdateUserBody.parse(req.body);
+  // Refuse to disable a global super admin via the tenant-scoped admin route.
+  // Disabling here triggers Clerk account deletion, which would lock the GSA
+  // out of every tenant. GSAs must be managed through the global admin path.
+  if (body.status === "disabled") {
+    const targetGsa = await pool.query<{ global_super_admin: boolean | null }>(
+      "select global_super_admin from portal_users where id = $1",
+      [params.id],
+    );
+    if (!targetGsa.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+    if (targetGsa.rows[0].global_super_admin) {
+      res.status(403).json({ message: "Global super admins cannot be disabled from the tenant admin page." });
+      return;
+    }
+  }
   let result;
   try {
     result = await pool.query<{ clerk_id: string | null }>(
@@ -11873,8 +11887,18 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can delete users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
   if (params.id === req.portalUser!.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
-  const existing = await pool.query<{ id: string; name: string; clerk_id: string | null }>("select id, name, clerk_id from portal_users where id = $1", [params.id]);
+  const existing = await pool.query<{ id: string; name: string; clerk_id: string | null; global_super_admin: boolean | null }>(
+    "select id, name, clerk_id, global_super_admin from portal_users where id = $1",
+    [params.id],
+  );
   if (!existing.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  // Refuse to delete a global super admin via the tenant-scoped admin route.
+  // Deleting here also deletes their Clerk account, locking them out of every
+  // tenant. GSAs must be managed through the global admin path.
+  if (existing.rows[0].global_super_admin) {
+    res.status(403).json({ message: "Global super admins cannot be deleted from the tenant admin page." });
+    return;
+  }
   const { name: deletedName, clerk_id: clerkId } = existing.rows[0];
   await pool.query("delete from portal_users where id = $1", [params.id]);
   await audit(req.portalUser!.id, "user_delete", "user", params.id, `${req.portalUser!.name} deleted user ${deletedName}`);

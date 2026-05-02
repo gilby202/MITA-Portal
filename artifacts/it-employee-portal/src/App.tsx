@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ClerkProvider, SignIn, useUser, useAuth } from "@clerk/react";
+import { ClerkProvider, SignIn, SignUp, useUser, useAuth } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
@@ -231,6 +231,81 @@ function SignInPage() {
       <SignIn
         routing="path"
         path={`${basePath}/sign-in`}
+        signUpUrl={`${basePath}/sign-up`}
+        fallbackRedirectUrl={`${basePath}/portal`}
+        forceRedirectUrl={undefined}
+      />
+    </div>
+  );
+}
+
+function SignUpPage() {
+  const [, setLocation] = useLocation();
+  const [companyName, setCompanyName] = useState<string | null>(null);
+  const [companyChecked, setCompanyChecked] = useState(false);
+
+  // Sign-up is only reachable from the company-code flow OR from a Clerk
+  // invitation link (which carries `__clerk_ticket` plus our own `code`).
+  // Mirror SignInPage: validate the company code and persist it so customFetch
+  // attaches `X-Company-Code` after the new account is created.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlCode = params.get("code")?.trim().toUpperCase() ?? "";
+    const storedCode = (() => {
+      try { return window.localStorage.getItem("portalCompanyCode"); } catch { return null; }
+    })();
+    const code = urlCode || storedCode;
+
+    if (!code) {
+      setLocation("/", { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+    lookupCompanyByCode({ code })
+      .then((r) => {
+        if (cancelled) return;
+        try { window.localStorage.setItem("portalCompanyCode", code); } catch { /* ignore */ }
+        setCompanyName(r.name);
+        setCompanyChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        try { window.localStorage.removeItem("portalCompanyCode"); } catch { /* ignore */ }
+        setLocation("/", { replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setLocation]);
+
+  if (!companyChecked) return null;
+
+  return (
+    <div
+      className="flex min-h-[100dvh] flex-col items-center justify-center gap-6 bg-cover bg-center bg-no-repeat px-4 py-8"
+      style={{ backgroundImage: `url('${import.meta.env.BASE_URL}bg-tech.png')` }}
+    >
+      <div className="fixed inset-0 bg-black/40 pointer-events-none" />
+      <div className="relative w-full max-w-md">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="text-slate-300 hover:text-white hover:bg-slate-700"
+          onClick={() => setLocation("/", { replace: true })}
+        >
+          ← Back
+        </Button>
+      </div>
+      {companyName && (
+        <div className="text-sm text-slate-300" data-testid="text-signing-up-into">
+          Creating your account in <span className="font-semibold text-white">{companyName}</span>
+        </div>
+      )}
+      <SignUp
+        routing="path"
+        path={`${basePath}/sign-up`}
+        signInUrl={`${basePath}/sign-in`}
         fallbackRedirectUrl={`${basePath}/portal`}
         forceRedirectUrl={undefined}
       />
@@ -308,6 +383,7 @@ function ClerkProviderWithRoutes() {
       proxyUrl={clerkProxyUrl}
       appearance={clerkAppearance}
       signInFallbackRedirectUrl={`${basePath}/portal`}
+      signUpFallbackRedirectUrl={`${basePath}/portal`}
       localization={{
         signIn: {
           start: {
@@ -327,6 +403,7 @@ function ClerkProviderWithRoutes() {
           <Route path="/" component={HomeRedirect} />
           <Route path="/create-company" component={CreateCompany} />
           <Route path="/sign-in/*?" component={SignInPage} />
+          <Route path="/sign-up/*?" component={SignUpPage} />
 
           {/* Protected Routes */}
           <Route path="/portal" component={() => <ProtectedRoute component={Portal} />} />
