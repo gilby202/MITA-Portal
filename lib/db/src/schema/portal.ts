@@ -1,4 +1,4 @@
-import { boolean, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 
 export const appSettingsTable = pgTable("app_settings", {
   key: text("key").primaryKey(),
@@ -368,16 +368,37 @@ export const checklistItemsTable = pgTable("checklist_items", {
   taskId: text("task_id"),
 });
 
-export const activityLogsTable = pgTable("activity_logs", {
-  id: text("id").primaryKey(),
-  actorId: text("actor_id").notNull(),
-  action: text("action").notNull(),
-  entityType: text("entity_type").notNull(),
-  entityId: text("entity_id").notNull(),
-  summary: text("summary").notNull(),
-  metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const activityLogsTable = pgTable(
+  "activity_logs",
+  {
+    id: text("id").primaryKey(),
+    actorId: text("actor_id").notNull(),
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    summary: text("summary").notNull(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    // Supports the cursor-paginated activity feed which orders by
+    // `created_at desc, id desc` and filters with `created_at < $cursor`.
+    // Without this, the planner falls back to a sequential scan + sort
+    // once the audit log grows past a few thousand rows.
+    createdAtIdDescIdx: index("activity_logs_created_at_id_desc_idx").on(
+      t.createdAt.desc(),
+      t.id.desc(),
+    ),
+    // Supports the same query for non-privileged users, which adds
+    // `actor_id = $user` to the where clause. The composite (actor_id,
+    // created_at desc) lets Postgres jump straight to that user's most
+    // recent rows in order.
+    actorCreatedAtDescIdx: index("activity_logs_actor_id_created_at_desc_idx").on(
+      t.actorId,
+      t.createdAt.desc(),
+    ),
+  }),
+);
 
 // Parent record for one bulk-import run. Each successful run gets a row here
 // so admins can audit "who imported what, when, from which file" at the
