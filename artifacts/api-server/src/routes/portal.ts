@@ -1579,6 +1579,41 @@ async function doSeed() {
     where avatar_url is not null and avatar_url like '/objects/%'
     on conflict (object_path) do nothing
   `);
+  // Broader backfill: scan markdown body columns across tenant tables for
+  // embedded /objects/<id> references (e.g. images pasted into tickets,
+  // SOP content, announcements). Without this, legitimate same-tenant
+  // reads of pre-existing references would now 404. regexp_matches with
+  // the 'g' flag returns one row per match per source row; the distinct
+  // + on-conflict-do-nothing keeps it idempotent.
+  //
+  // Path shape from normalizeObjectEntityPath: /objects/<entityId>. The
+  // charset [A-Za-z0-9_/-] stops the match at markdown delimiters like
+  // ')' or whitespace, and is a superset of UUID characters.
+  const MARKDOWN_BODY_COLUMNS: Array<[string, string]> = [
+    ["tickets", "description"],
+    ["tickets", "internal_notes"],
+    ["ticket_comments", "body"],
+    ["ticket_work_sessions", "notes"],
+    ["client_notes", "body"],
+    ["tasks", "notes"],
+    ["announcements", "body"],
+    ["sops", "description"],
+    ["sops", "content"],
+    ["sop_revisions", "description"],
+    ["sop_revisions", "content"],
+    ["assets", "notes"],
+  ];
+  for (const [table, col] of MARKDOWN_BODY_COLUMNS) {
+    await pool.query(`
+      insert into tenant_objects (object_path, company_id)
+      select distinct
+        (regexp_matches(coalesce(${col}, ''), '/objects/[A-Za-z0-9_/-]+', 'g'))[1] as object_path,
+        company_id
+      from ${table}
+      where ${col} like '%/objects/%'
+      on conflict (object_path) do nothing
+    `);
+  }
 
   // Per-role profile permissions: can_edit_own, can_view_hidden_stats,
   // can_appear_on_leaderboard, can_export_report. super_admin always has

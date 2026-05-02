@@ -405,30 +405,78 @@ test("(3c) /storage/objects/* enforces tenant ACL on non-screenshot private obje
     "cross-tenant authenticated user must NOT fetch another tenant's registered object",
   );
 
-  // Same-tenant tech clears the gate. The downstream GCS lookup will 404
-  // (no real file) but specifically NOT 403 from the tenant ACL — proving
-  // the gate is differentiating tenants, not refusing everyone.
-  const sameTenant = await fetch(
-    `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
-    { headers: { "x-test-portal-user-id": TECH_A } },
-  );
-  assert.notEqual(
-    sameTenant.status,
-    403,
-    "same-tenant authenticated user must clear the tenant ACL gate",
-  );
+  // Same-tenant happy path: stub the GCS lookup + download so we can verify
+  // an authenticated tenant member actually receives the bytes (status 200,
+  // matching body) once they pass the ACL gate. This is the end-to-end
+  // success-path assertion the architect requested — proves the new gate
+  // doesn't accidentally block legitimate reads.
+  const FIXTURE_BYTES = new TextEncoder().encode("fixture-bytes-3c");
+  const STUB_MARKER = Symbol("stub-3c-file");
+  const origGetFile = ObjectStorageService.prototype.getObjectEntityFile;
+  const origDownload = ObjectStorageService.prototype.downloadObject;
+  ObjectStorageService.prototype.getObjectEntityFile = async function (
+    this: InstanceType<typeof ObjectStorageService>,
+    objectPath: string,
+  ) {
+    if (objectPath === tenantPath) {
+      // Marker object so the download stub can identify our fixture without
+      // colliding with other suites' real GCS files.
+      return { [STUB_MARKER]: true } as unknown as Awaited<
+        ReturnType<typeof origGetFile>
+      >;
+    }
+    return origGetFile.call(this, objectPath);
+  };
+  ObjectStorageService.prototype.downloadObject = async function (
+    this: InstanceType<typeof ObjectStorageService>,
+    file,
+    cacheTtlSec?: number,
+  ) {
+    if ((file as Record<symbol, unknown>)?.[STUB_MARKER]) {
+      return new Response(FIXTURE_BYTES, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(FIXTURE_BYTES.length),
+        },
+      });
+    }
+    return origDownload.call(this, file, cacheTtlSec);
+  };
 
-  // A path that's NOT in the registry returns 404 even for an authenticated
-  // caller — we don't reveal which object_paths exist.
-  const unregistered = await fetch(
-    `${baseUrl}/api/storage/objects/test-${RUN}-not-registered`,
-    { headers: { "x-test-portal-user-id": TECH_A } },
-  );
-  assert.equal(
-    unregistered.status,
-    404,
-    "unregistered private path must 404, not leak existence via 403",
-  );
+  try {
+    // Same-tenant authenticated tech clears the gate AND receives the bytes.
+    const sameTenant = await fetch(
+      `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
+      { headers: { "x-test-portal-user-id": TECH_A } },
+    );
+    assert.equal(
+      sameTenant.status,
+      200,
+      "same-tenant authenticated user must clear the tenant ACL gate and receive bytes",
+    );
+    const body = new Uint8Array(await sameTenant.arrayBuffer());
+    assert.equal(
+      new TextDecoder().decode(body),
+      "fixture-bytes-3c",
+      "same-tenant download must return the actual object bytes",
+    );
+
+    // A path that's NOT in the registry returns 404 even for an authenticated
+    // caller — we don't reveal which object_paths exist.
+    const unregistered = await fetch(
+      `${baseUrl}/api/storage/objects/test-${RUN}-not-registered`,
+      { headers: { "x-test-portal-user-id": TECH_A } },
+    );
+    assert.equal(
+      unregistered.status,
+      404,
+      "unregistered private path must 404, not leak existence via 403",
+    );
+  } finally {
+    ObjectStorageService.prototype.getObjectEntityFile = origGetFile;
+    ObjectStorageService.prototype.downloadObject = origDownload;
+  }
 });
 
 test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delete fails", async () => {
