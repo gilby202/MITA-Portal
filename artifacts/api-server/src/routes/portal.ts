@@ -179,6 +179,35 @@ function canSeeTicket(role: string, allowedRoles: string[], vis: typeof DEFAULT_
   return allowedRoles.includes(role);
 }
 
+// Shared guard for ticket sub-endpoints (comments, work sessions, etc.).
+// Loads `tickets.allowed_roles` + cached visibility settings and enforces
+// the same `canSeeTicket` rule as `GET /tickets/:id` and `PATCH /tickets/:id`.
+// Returns { allowedRoles, title } when access is permitted, or null after
+// sending the appropriate 404 / 403 response — callers must `return` on null.
+async function assertCanSeeTicket(
+  req: AuthedRequest,
+  res: import("express").Response,
+  ticketId: string,
+): Promise<{ allowedRoles: string[]; title: string } | null> {
+  const row = await pool.query<{ title: string; allowed_roles: string[] | null }>(
+    "select title, allowed_roles from tickets where id = $1",
+    [ticketId],
+  );
+  if (!row.rows[0]) {
+    res.status(404).json({ message: "Ticket not found" });
+    return null;
+  }
+  const allowedRoles: string[] = Array.isArray(row.rows[0].allowed_roles)
+    ? (row.rows[0].allowed_roles as string[])
+    : [];
+  const vis = await getTicketVisibilitySettings();
+  if (!canSeeTicket(req.portalUser!.role, allowedRoles, vis)) {
+    res.status(403).json({ message: "Access denied — you do not have permission to view this ticket." });
+    return null;
+  }
+  return { allowedRoles, title: row.rows[0].title };
+}
+
 function taskRow(row: any) {
   return {
     id: row.id,
@@ -5362,17 +5391,13 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
 router.post("/tickets/:id/comments", async (req: AuthedRequest, res) => {
   const params = api.AddTicketCommentParams.parse(req.params);
   const body = api.AddTicketCommentBody.parse(req.body);
+  const guard = await assertCanSeeTicket(req, res, params.id);
+  if (!guard) return;
   const commentId = id("tc");
   await pool.query("insert into ticket_comments (id,ticket_id,author_id,body) values ($1,$2,$3,$4)", [commentId, params.id, req.portalUser!.id, body.body]);
   await audit(req.portalUser!.id, "ticket_comment", "ticket", params.id, `${req.portalUser!.name} commented on ticket ${params.id}`);
-  const ticketRow = await pool.query<{ title: string; allowed_roles: string[] | null }>(
-    "select title, allowed_roles from tickets where id = $1",
-    [params.id],
-  );
-  const ticketTitle = ticketRow.rows[0]?.title ?? "ticket";
-  const ticketAllowedRoles: string[] = Array.isArray(ticketRow.rows[0]?.allowed_roles)
-    ? ticketRow.rows[0]!.allowed_roles!
-    : [];
+  const ticketTitle = guard.title ?? "ticket";
+  const ticketAllowedRoles: string[] = guard.allowedRoles;
   const stakeholders = await getTicketStakeholderIds(params.id);
   const snippet = body.body.trim().replace(/\s+/g, " ");
   const summary = snippet.length > 140 ? `${snippet.slice(0, 140)}…` : snippet;
@@ -5417,6 +5442,9 @@ router.post("/tickets/:id/work/start", async (req: AuthedRequest, res) => {
   const { id: ticketId } = api.StartTicketWorkParams.parse(req.params);
   const userId = req.portalUser!.id;
 
+  // Visibility check first so a denied user gets 403, not the 400 below.
+  if (!(await assertCanSeeTicket(req, res, ticketId))) return;
+
   // Require the user to be clocked in before logging work on a ticket
   const clockEntry = await pool.query(
     "select id from time_entries where user_id = $1 and clock_out_at is null limit 1",
@@ -5446,6 +5474,7 @@ router.post("/tickets/:id/work/stop", async (req: AuthedRequest, res) => {
   const { id: ticketId } = api.StopTicketWorkParams.parse(req.params);
   const body = api.StopTicketWorkBody.parse(req.body ?? {});
   const userId = req.portalUser!.id;
+  if (!(await assertCanSeeTicket(req, res, ticketId))) return;
   const existing = await pool.query("select id, started_at from ticket_work_sessions where ticket_id = $1 and user_id = $2 and stopped_at is null", [ticketId, userId]);
   if (!existing.rows[0]) { res.status(404).json({ message: "No active work session" }); return; }
   const sessionId = existing.rows[0].id;
@@ -5457,8 +5486,9 @@ router.post("/tickets/:id/work/stop", async (req: AuthedRequest, res) => {
   res.json({ id: s.id, ticketId: s.ticket_id, userId: s.user_id, userName: s.user_name, startedAt: iso(s.started_at), stoppedAt: iso(s.stopped_at), durationMinutes: duration, notes: s.notes ?? "" });
 });
 
-router.get("/tickets/:id/work", async (req, res) => {
+router.get("/tickets/:id/work", async (req: AuthedRequest, res) => {
   const { id: ticketId } = api.ListTicketWorkParams.parse(req.params);
+  if (!(await assertCanSeeTicket(req, res, ticketId))) return;
   const workRows = await pool.query(
     "select ws.*, u.name as user_name from ticket_work_sessions ws join portal_users u on u.id = ws.user_id where ws.ticket_id = $1 order by ws.started_at desc",
     [ticketId],
