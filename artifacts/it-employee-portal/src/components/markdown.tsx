@@ -63,6 +63,7 @@ export function MarkdownEditor({ value, onChange, height = 360, id, preview = "e
 
   // Mirror the latest value/onChange in refs so paste/drop callbacks (which
   // are stable for the lifetime of the editor) always see the current text.
+  const rootRef = useRef<HTMLDivElement>(null);
   const valueRef = useRef(value);
   valueRef.current = value;
   const onChangeRef = useRef(onChange);
@@ -176,11 +177,75 @@ export function MarkdownEditor({ value, onChange, height = 360, id, preview = "e
     if (hasImage) e.preventDefault();
   }, []);
 
+  // Preview-only mode hides the textarea, so its paste/drop handlers never
+  // fire. We need to recover both flows on the preview side and append the
+  // image to the end of the document (handleFiles with `textarea = null`
+  // falls back to inserting at current.length), then switch back to Split
+  // so the author can see the inserted markdown and the upload indicator.
+  //
+  // PASTE: paste events fire on the focused element. After the author
+  // clicks the "Preview" toggle, focus stays on the toggle button — not on
+  // the preview pane — so an element-scoped onPaste handler would silently
+  // miss Ctrl+V. Use a document-level listener while mode === "preview" so
+  // paste works regardless of which element inside the editor surface has
+  // focus. Filter to image clipboard items only; non-image pastes (text,
+  // copying a URL, etc.) are left to default browser behaviour.
+  //
+  // DROP: drag/drop targets the element under the cursor, so we keep
+  // element-scoped handlers on the preview pane itself.
+  useEffect(() => {
+    if (mode !== "preview") return;
+    const handler = (e: ClipboardEvent) => {
+      // Scope the document-level listener to our editor surface so we
+      // don't hijack image pastes that legitimately target sibling form
+      // inputs in the same dialog (e.g. a Title or Description field).
+      // Our root contains the toggle group AND the preview pane, so any
+      // paste with focus on either still lands here.
+      const root = rootRef.current;
+      if (!root) return;
+      const target = e.target as Node | null;
+      const active = document.activeElement as Node | null;
+      const insideEditor =
+        (target && root.contains(target)) ||
+        (active && root.contains(active));
+      if (!insideEditor) return;
+      const items = Array.from(e.clipboardData?.items ?? []);
+      const files = items
+        .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
+        .map((it) => it.getAsFile())
+        .filter((f): f is File => f !== null);
+      if (files.length === 0) return;
+      e.preventDefault();
+      if (handleFiles(null, files)) setMode("live");
+    };
+    document.addEventListener("paste", handler);
+    return () => document.removeEventListener("paste", handler);
+  }, [mode, handleFiles]);
+
+  const onPreviewDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const images = files.filter((f) => f.type.startsWith("image/"));
+      if (images.length === 0) return;
+      e.preventDefault();
+      if (handleFiles(null, images)) setMode("live");
+    },
+    [handleFiles],
+  );
+
+  const onPreviewDragOver = useCallback((e: React.DragEvent<HTMLDivElement>) => {
+    const hasImage = Array.from(e.dataTransfer?.items ?? []).some(
+      (it) => it.kind === "file" && it.type.startsWith("image/"),
+    );
+    if (hasImage) e.preventDefault();
+  }, []);
+
   const showEditor = mode === "edit" || mode === "live";
   const showPreview = mode === "preview" || mode === "live";
+  const previewOnly = mode === "preview";
 
   return (
-    <div data-color-mode={theme} className="space-y-2">
+    <div ref={rootRef} data-color-mode={theme} className="space-y-2">
       <div className="flex justify-end">
         <ToggleGroup
           type="single"
@@ -241,6 +306,11 @@ export function MarkdownEditor({ value, onChange, height = 360, id, preview = "e
             style={{ height }}
             data-testid="markdown-preview"
             aria-label="Live preview"
+            // Paste in preview-only mode is handled at the document level
+            // (see useEffect above) so it works regardless of focus. Drag/drop
+            // targets the element under the cursor, so it stays element-scoped.
+            onDrop={previewOnly ? onPreviewDrop : undefined}
+            onDragOver={previewOnly ? onPreviewDragOver : undefined}
           >
             {value.trim() ? (
               <MarkdownView text={value} />
@@ -252,11 +322,13 @@ export function MarkdownEditor({ value, onChange, height = 360, id, preview = "e
           </div>
         )}
       </div>
-      {showEditor && (
+      {(showEditor || previewOnly) && (
         <div className="flex items-center justify-between text-xs text-muted-foreground px-0.5">
           <span className="flex items-center gap-1">
             <ImageIcon className="h-3.5 w-3.5" />
-            Drop or paste an image to embed it inline.
+            {previewOnly
+              ? "Drop or paste an image to append it and switch to Split."
+              : "Drop or paste an image to embed it inline."}
           </span>
           {pendingUploads > 0 && (
             <span
