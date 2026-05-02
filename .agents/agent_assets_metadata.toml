@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "xIN1b-WF5lCvwrm0aB-xV"
+uri = "file://.local/kyle-temp-password.txt"
+type = "text"
+title = "Kyle — temporary sign-in credentials"
