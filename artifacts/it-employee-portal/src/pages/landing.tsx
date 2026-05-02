@@ -64,13 +64,27 @@ export default function Landing() {
   const [codeError, setCodeError] = useState(false);
   const [history, setHistory] = useState<CodeEntry[]>(loadHistory);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const filteredHistory = history.filter((e) =>
     code.length === 0 || e.code.startsWith(code),
   );
   const showDropdown = dropdownOpen && filteredHistory.length > 0;
+
+  useEffect(() => {
+    if (highlightedIndex >= filteredHistory.length) {
+      setHighlightedIndex(filteredHistory.length - 1);
+    }
+  }, [filteredHistory.length, highlightedIndex]);
+
+  useEffect(() => {
+    if (!showDropdown || highlightedIndex < 0) return;
+    const el = listRef.current?.children[highlightedIndex] as HTMLElement | undefined;
+    el?.scrollIntoView({ block: "nearest" });
+  }, [highlightedIndex, showDropdown]);
 
   useEffect(() => {
     function onPointerDown(e: PointerEvent) {
@@ -170,8 +184,50 @@ export default function Landing() {
                   setCode(e.target.value.toUpperCase().replace(/[^A-HJ-KM-NP-Z2-9]/g, "").slice(0, 6));
                   if (codeError) setCodeError(false);
                   setDropdownOpen(true);
+                  setHighlightedIndex(-1);
                 }}
                 onFocus={() => setDropdownOpen(true)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    if (filteredHistory.length === 0) return;
+                    e.preventDefault();
+                    if (!dropdownOpen) {
+                      setDropdownOpen(true);
+                      setHighlightedIndex(0);
+                    } else {
+                      setHighlightedIndex((i) =>
+                        i < filteredHistory.length - 1 ? i + 1 : 0,
+                      );
+                    }
+                  } else if (e.key === "ArrowUp") {
+                    if (!showDropdown) return;
+                    e.preventDefault();
+                    setHighlightedIndex((i) =>
+                      i <= 0 ? filteredHistory.length - 1 : i - 1,
+                    );
+                  } else if (e.key === "Enter") {
+                    if (showDropdown && highlightedIndex >= 0) {
+                      e.preventDefault();
+                      const entry = filteredHistory[highlightedIndex];
+                      if (entry) onSelectHistory(entry);
+                    }
+                  } else if (e.key === "Escape") {
+                    if (dropdownOpen) {
+                      e.preventDefault();
+                      setDropdownOpen(false);
+                      setHighlightedIndex(-1);
+                    }
+                  }
+                }}
+                role="combobox"
+                aria-expanded={showDropdown}
+                aria-controls="company-code-history"
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  showDropdown && highlightedIndex >= 0
+                    ? `company-code-history-${highlightedIndex}`
+                    : undefined
+                }
                 placeholder="e.g. MYTA3K"
                 autoComplete="off"
                 spellCheck={false}
@@ -187,13 +243,19 @@ export default function Landing() {
                     <Clock className="h-3 w-3 text-blue-400" />
                     <span className="text-[11px] font-medium text-blue-300 uppercase tracking-wider">Recent</span>
                   </div>
-                  <ul>
-                    {filteredHistory.map((entry) => (
-                      <li key={entry.code}>
+                  <ul ref={listRef} role="listbox" id="company-code-history">
+                    {filteredHistory.map((entry, index) => (
+                      <li
+                        key={entry.code}
+                        id={`company-code-history-${index}`}
+                        role="option"
+                        aria-selected={index === highlightedIndex}
+                      >
                         <button
                           type="button"
-                          className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-white/10 transition-colors group"
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors group ${index === highlightedIndex ? "bg-white/15" : "hover:bg-white/10"}`}
                           onPointerDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => setHighlightedIndex(index)}
                           onClick={() => onSelectHistory(entry)}
                         >
                           <code className="font-mono text-sm font-semibold text-blue-300 tracking-widest min-w-[56px]">
