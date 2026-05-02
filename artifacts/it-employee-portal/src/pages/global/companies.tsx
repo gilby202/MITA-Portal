@@ -383,6 +383,19 @@ export default function GlobalCompaniesPage() {
                             <ToggleLeft className="h-3.5 w-3.5 text-gray-400" />
                           )}
                         </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleExport(company)}
+                          disabled={exportingId === company.id}
+                          title="Export company data as ZIP"
+                        >
+                          {exportingId === company.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
                         {!isActivelyViewing && (
                           <>
                             <Button
