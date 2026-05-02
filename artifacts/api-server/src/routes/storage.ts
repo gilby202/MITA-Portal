@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import { z } from "zod";
 import { pool } from "@workspace/db";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+import { withAdminContext } from "./portal";
 
 const RequestUploadUrlBody = z.object({
   name: z.string(),
@@ -103,11 +104,19 @@ router.get("/storage/objects/*path", async (req: Request, res: Response) => {
     // route — they have to flow through the gated /activity-screenshots/:id
     // /file route which enforces admin/super_admin role + RLS tenant scoping.
     // We refuse to serve any object that's referenced by the activity_screenshots
-    // table from this route, regardless of caller. This closes the high-severity
-    // ACL bypass flagged in code review.
-    const screenshotMatch = await pool.query<{ id: string }>(
-      "select id from activity_screenshots where object_path = $1 or thumb_object_path = $1 limit 1",
-      [objectPath],
+    // table from this route, regardless of caller.
+    //
+    // SECURITY: this lookup MUST run under withAdminContext (admin_mode='true')
+    // so it bypasses RLS. Otherwise — because /storage/objects/* is unauthen-
+    // ticated and has no tenant GUC set — the row-level security policy on
+    // activity_screenshots filters every row out of the SELECT, the denylist
+    // returns empty, and the file is served. That would re-introduce the
+    // exact ACL bypass this gate is meant to close.
+    const screenshotMatch = await withAdminContext(() =>
+      pool.query<{ id: string }>(
+        "select id from activity_screenshots where object_path = $1 or thumb_object_path = $1 limit 1",
+        [objectPath],
+      ),
     );
     if (screenshotMatch.rows[0]) {
       res.status(403).json({ error: "Forbidden" });

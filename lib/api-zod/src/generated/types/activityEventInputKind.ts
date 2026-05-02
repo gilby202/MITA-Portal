@@ -16,4 +16,5 @@ export const ActivityEventInputKind = {
   tab_hidden: "tab_hidden",
   tab_visible: "tab_visible",
   "skipped:hidden": "skipped:hidden",
+  "skipped:noack": "skipped:noack",
 } as const;

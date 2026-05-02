@@ -243,9 +243,20 @@ export function useActivityCapture(): void {
       const c = latest.current.clock.data;
       if (!s || !u || !c) return;
       if (!s.enabled) return;
-      if (!u.monitoringAcknowledgedAt) return;
       if (!c.isClockedIn) return;
       const intervalMs = s.intervalMinutes * 60 * 1000;
+      // Required behavior (Task #190 review): when a capture cadence would
+      // have fired but the user has not yet acknowledged the monitoring
+      // banner, record a `skipped:noack` event so admins can see in the
+      // timeline that the cadence ran but was held by missing consent. The
+      // event itself is gated by the same per-user interval slot so we
+      // don't flood the timeline with one event every 30s.
+      if (!u.monitoringAcknowledgedAt) {
+        if (tryClaimCaptureSlot(`noack_${u.id}`, intervalMs)) {
+          void postActivityEvent("skipped:noack", window.location.pathname);
+        }
+        return;
+      }
       if (!tryClaimCaptureSlot(u.id, intervalMs)) return;
       inFlight.current = true;
       try {

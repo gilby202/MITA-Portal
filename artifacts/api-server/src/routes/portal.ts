@@ -4446,6 +4446,7 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
 const ALLOWED_CLIENT_EVENT_KINDS = new Set([
   "tab_hidden",
   "tab_visible",
+  "skipped:noack",
   "skipped:hidden",
 ]);
 router.post("/activity-events", async (req: AuthedRequest, res) => {

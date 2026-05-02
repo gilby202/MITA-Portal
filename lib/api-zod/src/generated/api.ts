@@ -5299,7 +5299,7 @@ export const AcknowledgeMonitoringResponse = zod.object({
  */
 export const RecordActivityEventBody = zod.object({
   kind: zod
-    .enum(["tab_hidden", "tab_visible", "skipped:hidden"])
+    .enum(["tab_hidden", "tab_visible", "skipped:hidden", "skipped:noack"])
     .describe(
       "Allowed client-reported event kinds. Server rejects other values.",
     ),

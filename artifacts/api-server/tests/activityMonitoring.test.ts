@@ -337,6 +337,42 @@ test("(3) /:id/file route enforces tenant + role: 403 for ALL non-admins, 404 cr
   assert.equal(cross.status, 404);
 });
 
+test("(3b) /storage/objects/* denies screenshot paths even unauthenticated (RLS-bypass denylist)", async () => {
+  // Pull an existing screenshot row directly so we can hit its object_path
+  // through the generic /storage/objects/* route. We reach in via admin
+  // context to avoid RLS in this test process.
+  const existing = await withAdminContext(() =>
+    pool.query<{ object_path: string; thumb_object_path: string }>(
+      "select object_path, thumb_object_path from activity_screenshots where company_id = $1 limit 1",
+      [COMPANY_A],
+    ),
+  );
+  const objPath = existing.rows[0]?.object_path;
+  assert.ok(objPath, "expected at least one screenshot row from earlier tests");
+  // /storage/objects/<path> route registration uses the leading "/objects/"
+  // as part of the wildcard, so we strip it and append the rest.
+  const wildcardSuffix = objPath.replace(/^\/objects\//, "");
+
+  // Hit the route with no auth headers at all — the request is unauth-
+  // enticated and has no tenant GUC. The denylist must STILL match
+  // (because we run the lookup under withAdminContext) and return 403.
+  const noAuth = await fetch(`${baseUrl}/api/storage/objects/${wildcardSuffix}`);
+  assert.equal(
+    noAuth.status,
+    403,
+    "/storage/objects/* must refuse to serve a screenshot path even when the caller is unauthenticated",
+  );
+
+  // Same path, but as a different tenant's admin: also 403. The gate is
+  // role/tenant-agnostic — screenshots only flow through /activity-screenshots
+  // /:id/file regardless of who's asking.
+  const crossTenant = await fetch(
+    `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
+    { headers: { "x-test-portal-user-id": ADMIN_B } },
+  );
+  assert.equal(crossTenant.status, 403);
+});
+
 test("(4) wipeTenantData clears rows AND invokes object-storage delete per row", async () => {
   // Capture two more screenshots so we can verify the wipe clears multiple
   // rows in one pass. We're already clocked in.

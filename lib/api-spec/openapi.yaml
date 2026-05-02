@@ -3586,7 +3586,7 @@ components:
       properties:
         kind:
           type: string
-          enum: [tab_hidden, tab_visible, "skipped:hidden"]
+          enum: [tab_hidden, tab_visible, "skipped:hidden", "skipped:noack"]
           description: Allowed client-reported event kinds. Server rejects other values.
         detail:
           type: string
