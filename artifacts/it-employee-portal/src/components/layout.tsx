@@ -38,6 +38,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TimeClockWidget } from "@/components/time-clock-widget";
+import { ActivityMonitoringIndicator } from "@/components/activity-monitoring-indicator";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
 import {
@@ -476,6 +477,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
           <div className="flex items-center gap-1 sm:gap-3 shrink-0">
             <TimeClockWidget />
+            <ActivityMonitoringIndicator />
             <NotificationsBell />
             <Button
               variant="ghost"

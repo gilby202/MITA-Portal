@@ -67,8 +67,11 @@ export function ActivityMonitoringIndicator() {
 
   return (
     <>
-      {/* The persistent badge. The data-activity-monitor-ui attribute lets
-          the capture hook filter the indicator out of the rendered PNG so the
+      {/* The persistent badge. Renders inline so the parent (layout header,
+          right next to TimeClockWidget) controls placement — that's where the
+          spec wants it so the user immediately associates the badge with the
+          shift they're on. The data-activity-monitor-ui attribute lets the
+          capture hook filter the indicator out of the rendered PNG so the
           screenshot doesn't include this UI redundantly. */}
       <TooltipProvider>
         <Tooltip>
@@ -76,13 +79,16 @@ export function ActivityMonitoringIndicator() {
             <div
               data-activity-monitor-ui="true"
               data-testid="activity-monitor-indicator"
-              className="fixed bottom-4 right-4 z-40 flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 shadow-md"
+              className="flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
             >
               <Camera className="h-3.5 w-3.5" />
-              Activity capture on — every {intervalMin}m
+              <span className="hidden md:inline">
+                Activity capture on — every {intervalMin}m
+              </span>
+              <span className="md:hidden">Capture on</span>
             </div>
           </TooltipTrigger>
-          <TooltipContent side="left" className="max-w-xs">
+          <TooltipContent side="bottom" className="max-w-xs">
             While you are clocked in, this portal captures an image of this tab
             every {intervalMin} minutes and stores it for {retentionDays} days
             for administrator review. Captures never include your screen, other

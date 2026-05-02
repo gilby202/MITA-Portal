@@ -8,7 +8,6 @@ import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
 import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
-import { ActivityMonitoringIndicator } from "@/components/activity-monitoring-indicator";
 import { useActivityCapture } from "@/hooks/use-activity-capture";
 import Portal from "@/pages/portal";
 import Tickets from "@/pages/tickets";
@@ -275,14 +274,15 @@ function MyProfileRedirect() {
 }
 
 /**
- * Mounts the activity-screenshot capture loop and the persistent indicator
- * badge / acknowledgement modal. Lives inside ProtectedRoute (i.e. only when
- * signed in) so the queries it makes always have credentials available.
- * Renders nothing visible besides the indicator/modal.
+ * Mounts the activity-screenshot capture loop. Lives inside ProtectedRoute
+ * (i.e. only when signed in) so the queries it makes always have credentials
+ * available. The visible indicator + acknowledgement modal are rendered
+ * inline next to TimeClockWidget by `Layout` — that's where the spec wants
+ * them so the user associates the badge with their active shift.
  */
 function ActivityMonitoringMount() {
   useActivityCapture();
-  return <ActivityMonitoringIndicator />;
+  return null;
 }
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
