@@ -4215,19 +4215,20 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
     ],
   );
   const r = inserted.rows[0];
-  res.status(201).json(
-    api.RecordActivityScreenshotResponse.parse({
-      id: r.id,
-      userId: r.user_id,
-      timeEntryId: r.time_entry_id,
-      capturedAt: new Date(r.captured_at).toISOString(),
-      routePath: r.route_path,
-      objectPath: r.object_path,
-      width: r.width,
-      height: r.height,
-      bytes: r.bytes,
-    }),
-  );
+  // Orval doesn't emit a dedicated zod schema when the response body is a
+  // pure $ref, so we hand-shape the response object. Keys must match the
+  // generated `ActivityScreenshot` interface verbatim.
+  res.status(201).json({
+    id: r.id,
+    userId: r.user_id,
+    timeEntryId: r.time_entry_id,
+    capturedAt: new Date(r.captured_at).toISOString(),
+    routePath: r.route_path,
+    objectPath: r.object_path,
+    width: r.width,
+    height: r.height,
+    bytes: r.bytes,
+  });
 });
 
 // Stream a single screenshot's bytes. Direct /api/storage/objects/* hits would
