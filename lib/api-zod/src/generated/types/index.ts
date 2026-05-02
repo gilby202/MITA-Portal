@@ -7,6 +7,11 @@
  */
 
 export * from "./activityItem";
+export * from "./activityMonitoringSettings";
+export * from "./activityMonitoringSettingsIntervalMinutes";
+export * from "./activityScreenshot";
+export * from "./activityScreenshotEvent";
+export * from "./activityScreenshotInput";
 export * from "./addTaskToChecklistResponse";
 export * from "./addUserChecklistItemInput";
 export * from "./allContact";
@@ -127,8 +132,11 @@ export * from "./listTasksParams";
 export * from "./listTasksView";
 export * from "./listTicketsParams";
 export * from "./listTicketsView";
+export * from "./listUserActivityEventsParams";
+export * from "./listUserActivityScreenshotsParams";
 export * from "./listUserBadgeHistoryParams";
 export * from "./metricCard";
+export * from "./monitoringAcknowledgement";
 export * from "./myCompany";
 export * from "./myProfileInput";
 export * from "./myProfileVisibilityInput";

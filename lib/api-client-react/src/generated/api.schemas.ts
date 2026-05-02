@@ -99,6 +99,75 @@ export interface TimeClockSettings {
   sessionTimeoutMinutes: number;
 }
 
+/**
+ * How often a clocked-in user's portal viewport is rasterized.
+ */
+export type ActivityMonitoringSettingsIntervalMinutes =
+  (typeof ActivityMonitoringSettingsIntervalMinutes)[keyof typeof ActivityMonitoringSettingsIntervalMinutes];
+
+export const ActivityMonitoringSettingsIntervalMinutes = {
+  NUMBER_5: 5,
+  NUMBER_10: 10,
+  NUMBER_15: 15,
+  NUMBER_30: 30,
+} as const;
+
+/**
+ * Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.
+ */
+export interface ActivityMonitoringSettings {
+  /** Master switch. Off by default. When off, no screenshots are captured for any user in the tenant. */
+  enabled: boolean;
+  /** How often a clocked-in user's portal viewport is rasterized. */
+  intervalMinutes: ActivityMonitoringSettingsIntervalMinutes;
+  /**
+   * Screenshots older than this are deleted by the daily retention sweep. Default 30, max 90.
+   * @minimum 7
+   * @maximum 90
+   */
+  retentionDays: number;
+}
+
+export interface ActivityScreenshotInput {
+  /** Path returned by `/storage/uploads/request-url` (`normalizeObjectEntityPath`). Must start with `/objects/`. */
+  objectPath: string;
+  /** Portal route the user was on when the capture fired (e.g. `/tickets/T-123`). */
+  routePath?: string;
+  /** @minimum 1 */
+  width: number;
+  /** @minimum 1 */
+  height: number;
+  /** @minimum 0 */
+  bytes: number;
+}
+
+export interface ActivityScreenshot {
+  id: string;
+  userId: string;
+  timeEntryId: string;
+  capturedAt: string;
+  routePath: string;
+  objectPath: string;
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+export interface ActivityScreenshotEvent {
+  id: string;
+  userId: string;
+  timeEntryId: string;
+  occurredAt: string;
+  /** One of: `clock_in`, `clock_out`, `route_change`, `tab_hidden`, `tab_visible`, `monitoring_enabled`, `monitoring_disabled`, `acknowledged`.
+   */
+  kind: string;
+  detail: string;
+}
+
+export interface MonitoringAcknowledgement {
+  acknowledgedAt: string;
+}
+
 export interface UserSchedule {
   userId: string;
   userName: string;
@@ -2365,6 +2434,16 @@ export type GetReportAuditParams = {
 
 export type GetMyTimesheetParams = {
   weekStart?: string;
+};
+
+export type ListUserActivityScreenshotsParams = {
+  from?: string;
+  to?: string;
+};
+
+export type ListUserActivityEventsParams = {
+  from?: string;
+  to?: string;
 };
 
 export type ListAdminTimesheetsParams = {

@@ -39,6 +39,7 @@ import {
   type WebPushPayload,
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
+import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
 import {
   renderUserReport,
   type ReportType,
@@ -4042,6 +4043,316 @@ router.put("/time-clock/settings", async (req: AuthedRequest, res) => {
   invalidateSettingsCache();
   await audit(req.portalUser!.id, "settings_update", "settings", "time_clock", `${req.portalUser!.name} updated time clock settings`);
   res.json(api.UpdateTimeClockSettingsResponse.parse(body));
+});
+
+// ─── Activity-screenshot monitoring ──────────────────────────────────────────
+//
+// Per-tenant config + capture pipeline. Off by default. When enabled, the
+// portal frontend rasterizes its own DOM at the configured cadence while a
+// user has an open time_entries row, uploads the PNG to object storage, and
+// POSTs the resulting objectPath to /activity-screenshots. All file reads
+// are gated through /activity-screenshots/:id/file (admin/super_admin or the
+// owning user only) so individual screenshot URLs are never publicly
+// addressable even though the storage bucket has no per-object ACL.
+
+const DEFAULT_ACTIVITY_MONITORING_SETTINGS = {
+  enabled: false,
+  intervalMinutes: 15 as 5 | 10 | 15 | 30,
+  retentionDays: 30,
+};
+
+async function getActivityMonitoringSettings() {
+  const result = await pool.query(
+    "select value from system_settings where key = 'activity_monitoring'",
+  );
+  const stored = result.rows[0]?.value ?? {};
+  return { ...DEFAULT_ACTIVITY_MONITORING_SETTINGS, ...stored };
+}
+
+const objectStorageService = new ObjectStorageService();
+
+async function recordScreenshotEvent(args: {
+  userId: string;
+  timeEntryId: string;
+  kind: string;
+  detail?: string;
+}): Promise<void> {
+  // Best-effort: never block the calling action if event logging fails.
+  // Wrapped in withTenantContext is unnecessary because this is invoked from
+  // tenant-scoped request handlers where the GUC is already set.
+  try {
+    await pool.query(
+      "insert into activity_screenshot_events (id, user_id, time_entry_id, kind, detail) values ($1, $2, $3, $4, $5)",
+      [id("evt"), args.userId, args.timeEntryId, args.kind, args.detail ?? ""],
+    );
+  } catch (err) {
+    logger.warn({ err, ...args }, "activity_screenshot_event.insert_failed");
+  }
+}
+
+router.get("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
+  const role = req.portalUser!.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  res.json(
+    api.GetActivityMonitoringSettingsResponse.parse(await getActivityMonitoringSettings()),
+  );
+});
+
+router.put("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const body = api.UpdateActivityMonitoringSettingsBody.parse(req.body);
+  const prev = await getActivityMonitoringSettings();
+  await pool.query(
+    "insert into system_settings (key, value, updated_at) values ('activity_monitoring', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
+    [body],
+  );
+  await audit(
+    req.portalUser!.id,
+    "settings_update",
+    "settings",
+    "activity_monitoring",
+    `${req.portalUser!.name} updated activity monitoring: ${JSON.stringify(prev)} → ${JSON.stringify(body)}`,
+  );
+  // If the master switch flipped, drop a system-level event onto every open
+  // time entry so admins can see exactly when monitoring went live for each
+  // active shift without fishing through audit logs.
+  if (prev.enabled !== body.enabled) {
+    const open = await pool.query<{ id: string; user_id: string }>(
+      "select id, user_id from time_entries where clock_out_at is null",
+    );
+    for (const row of open.rows) {
+      await recordScreenshotEvent({
+        userId: row.user_id,
+        timeEntryId: row.id,
+        kind: body.enabled ? "monitoring_enabled" : "monitoring_disabled",
+        detail: req.portalUser!.name,
+      });
+    }
+  }
+  res.json(api.UpdateActivityMonitoringSettingsResponse.parse(body));
+});
+
+router.post("/me/acknowledge-monitoring", async (req: AuthedRequest, res) => {
+  const userId = req.portalUser!.id;
+  const result = await pool.query<{ monitoring_acknowledged_at: string }>(
+    "update portal_users set monitoring_acknowledged_at = coalesce(monitoring_acknowledged_at, now()) where id = $1 returning monitoring_acknowledged_at",
+    [userId],
+  );
+  const acknowledgedAt = result.rows[0]?.monitoring_acknowledged_at;
+  // Also record the acknowledgement on the user's currently open shift, if any,
+  // so admins can see the acknowledgement in the same per-shift event timeline
+  // as the screenshots themselves.
+  const open = await pool.query<{ id: string }>(
+    "select id from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1",
+    [userId],
+  );
+  if (open.rows[0]) {
+    await recordScreenshotEvent({
+      userId,
+      timeEntryId: open.rows[0].id,
+      kind: "acknowledged",
+      detail: "User acknowledged activity monitoring",
+    });
+  }
+  res.json(
+    api.AcknowledgeMonitoringResponse.parse({
+      acknowledgedAt: new Date(acknowledgedAt as unknown as string).toISOString(),
+    }),
+  );
+});
+
+router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
+  const body = api.RecordActivityScreenshotBody.parse(req.body);
+  if (!body.objectPath.startsWith("/objects/")) {
+    res.status(400).json({ message: "objectPath must be a normalized /objects/* path" });
+    return;
+  }
+  const settings = await getActivityMonitoringSettings();
+  if (!settings.enabled) {
+    res.status(400).json({ message: "Activity monitoring is disabled for this tenant" });
+    return;
+  }
+  const user = req.portalUser!;
+  // The user must have already acknowledged the monitoring banner. We don't
+  // want to silently start capturing screenshots before the user has seen and
+  // accepted the consent modal — that's the whole point of the gate.
+  const ack = await pool.query<{ monitoring_acknowledged_at: string | null }>(
+    "select monitoring_acknowledged_at from portal_users where id = $1",
+    [user.id],
+  );
+  if (!ack.rows[0]?.monitoring_acknowledged_at) {
+    res.status(403).json({ message: "Acknowledgement required" });
+    return;
+  }
+  const open = await pool.query<{ id: string }>(
+    "select id from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1",
+    [user.id],
+  );
+  if (!open.rows[0]) {
+    res.status(400).json({ message: "Not clocked in" });
+    return;
+  }
+  const screenshotId = id("ss");
+  const inserted = await pool.query(
+    `insert into activity_screenshots (id, user_id, time_entry_id, route_path, object_path, width, height, bytes)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)
+     returning id, user_id, time_entry_id, captured_at, route_path, object_path, width, height, bytes`,
+    [
+      screenshotId,
+      user.id,
+      open.rows[0].id,
+      body.routePath ?? "",
+      body.objectPath,
+      body.width,
+      body.height,
+      body.bytes,
+    ],
+  );
+  const r = inserted.rows[0];
+  res.status(201).json(
+    api.RecordActivityScreenshotResponse.parse({
+      id: r.id,
+      userId: r.user_id,
+      timeEntryId: r.time_entry_id,
+      capturedAt: new Date(r.captured_at).toISOString(),
+      routePath: r.route_path,
+      objectPath: r.object_path,
+      width: r.width,
+      height: r.height,
+      bytes: r.bytes,
+    }),
+  );
+});
+
+// Stream a single screenshot's bytes. Direct /api/storage/objects/* hits would
+// bypass the role gate (that route serves any object that exists). This route
+// looks up the row first under tenant context (RLS strips cross-tenant rows)
+// and only then streams the underlying GCS object, which is far less guessable
+// than the integer-id approach since we never expose the raw object_path to
+// non-admins.
+router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const role = user.role;
+  const result = await pool.query<{ user_id: string; object_path: string }>(
+    "select user_id, object_path from activity_screenshots where id = $1",
+    [req.params.id],
+  );
+  const row = result.rows[0];
+  if (!row) {
+    res.status(404).json({ message: "Not found" });
+    return;
+  }
+  const isAdminViewer = role === "super_admin" || role === "admin";
+  if (!isAdminViewer && row.user_id !== user.id) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  try {
+    const file = await objectStorageService.getObjectEntityFile(row.object_path);
+    const response = await objectStorageService.downloadObject(file);
+    res.status(response.status);
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    if (response.body) {
+      const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err) {
+    if (err instanceof ObjectNotFoundError) {
+      res.status(404).json({ message: "File missing" });
+      return;
+    }
+    req.log.error({ err, id: req.params.id }, "activity_screenshot.download_failed");
+    res.status(500).json({ message: "Failed to load screenshot" });
+  }
+});
+
+router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res) => {
+  const role = req.portalUser!.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const { from, to } = api.ListUserActivityScreenshotsQueryParams.parse(req.query);
+  const params: unknown[] = [req.params.userId];
+  let where = "user_id = $1";
+  if (from) {
+    params.push(from);
+    where += ` and captured_at >= $${params.length}`;
+  }
+  if (to) {
+    params.push(to);
+    where += ` and captured_at <= $${params.length}`;
+  }
+  const result = await pool.query(
+    `select id, user_id, time_entry_id, captured_at, route_path, object_path, width, height, bytes
+       from activity_screenshots
+      where ${where}
+      order by captured_at desc
+      limit 500`,
+    params,
+  );
+  res.json(
+    api.ListUserActivityScreenshotsResponse.parse(
+      result.rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        timeEntryId: r.time_entry_id,
+        capturedAt: new Date(r.captured_at).toISOString(),
+        routePath: r.route_path,
+        objectPath: r.object_path,
+        width: r.width,
+        height: r.height,
+        bytes: r.bytes,
+      })),
+    ),
+  );
+});
+
+router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => {
+  const role = req.portalUser!.role;
+  if (role !== "super_admin" && role !== "admin") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const { from, to } = api.ListUserActivityEventsQueryParams.parse(req.query);
+  const params: unknown[] = [req.params.userId];
+  let where = "user_id = $1";
+  if (from) {
+    params.push(from);
+    where += ` and occurred_at >= $${params.length}`;
+  }
+  if (to) {
+    params.push(to);
+    where += ` and occurred_at <= $${params.length}`;
+  }
+  const result = await pool.query(
+    `select id, user_id, time_entry_id, occurred_at, kind, detail
+       from activity_screenshot_events
+      where ${where}
+      order by occurred_at desc
+      limit 500`,
+    params,
+  );
+  res.json(
+    api.ListUserActivityEventsResponse.parse(
+      result.rows.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        timeEntryId: r.time_entry_id,
+        occurredAt: new Date(r.occurred_at).toISOString(),
+        kind: r.kind,
+        detail: r.detail,
+      })),
+    ),
+  );
 });
 
 const DEFAULT_SCHEDULE = { daysOfWeek: [1, 2, 3, 4, 5], startTime: "09:00", endTime: "17:00", expectedDailyHours: 8, lunchMinutes: 30, active: true };

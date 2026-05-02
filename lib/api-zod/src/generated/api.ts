@@ -5139,6 +5139,187 @@ export const AutoClockOutResponse = zod.object({
 });
 
 /**
+ * @summary Get the company's activity-screenshot monitoring settings
+ */
+export const getActivityMonitoringSettingsResponseRetentionDaysMin = 7;
+export const getActivityMonitoringSettingsResponseRetentionDaysMax = 90;
+
+export const GetActivityMonitoringSettingsResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Master switch. Off by default. When off, no screenshots are captured for any user in the tenant.",
+      ),
+    intervalMinutes: zod
+      .union([
+        zod.literal(5),
+        zod.literal(10),
+        zod.literal(15),
+        zod.literal(30),
+      ])
+      .describe("How often a clocked-in user's portal viewport is rasterized."),
+    retentionDays: zod
+      .number()
+      .min(getActivityMonitoringSettingsResponseRetentionDaysMin)
+      .max(getActivityMonitoringSettingsResponseRetentionDaysMax)
+      .describe(
+        "Screenshots older than this are deleted by the daily retention sweep. Default 30, max 90.",
+      ),
+  })
+  .describe(
+    "Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.",
+  );
+
+/**
+ * @summary Update activity-screenshot monitoring settings (super_admin only)
+ */
+export const updateActivityMonitoringSettingsBodyRetentionDaysMin = 7;
+export const updateActivityMonitoringSettingsBodyRetentionDaysMax = 90;
+
+export const UpdateActivityMonitoringSettingsBody = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Master switch. Off by default. When off, no screenshots are captured for any user in the tenant.",
+      ),
+    intervalMinutes: zod
+      .union([
+        zod.literal(5),
+        zod.literal(10),
+        zod.literal(15),
+        zod.literal(30),
+      ])
+      .describe("How often a clocked-in user's portal viewport is rasterized."),
+    retentionDays: zod
+      .number()
+      .min(updateActivityMonitoringSettingsBodyRetentionDaysMin)
+      .max(updateActivityMonitoringSettingsBodyRetentionDaysMax)
+      .describe(
+        "Screenshots older than this are deleted by the daily retention sweep. Default 30, max 90.",
+      ),
+  })
+  .describe(
+    "Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.",
+  );
+
+export const updateActivityMonitoringSettingsResponseRetentionDaysMin = 7;
+export const updateActivityMonitoringSettingsResponseRetentionDaysMax = 90;
+
+export const UpdateActivityMonitoringSettingsResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Master switch. Off by default. When off, no screenshots are captured for any user in the tenant.",
+      ),
+    intervalMinutes: zod
+      .union([
+        zod.literal(5),
+        zod.literal(10),
+        zod.literal(15),
+        zod.literal(30),
+      ])
+      .describe("How often a clocked-in user's portal viewport is rasterized."),
+    retentionDays: zod
+      .number()
+      .min(updateActivityMonitoringSettingsResponseRetentionDaysMin)
+      .max(updateActivityMonitoringSettingsResponseRetentionDaysMax)
+      .describe(
+        "Screenshots older than this are deleted by the daily retention sweep. Default 30, max 90.",
+      ),
+  })
+  .describe(
+    "Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.",
+  );
+
+/**
+ * @summary Record a portal screenshot captured by the current user during an open shift
+ */
+
+export const recordActivityScreenshotBodyBytesMin = 0;
+
+export const RecordActivityScreenshotBody = zod.object({
+  objectPath: zod
+    .string()
+    .describe(
+      "Path returned by `\/storage\/uploads\/request-url` (`normalizeObjectEntityPath`). Must start with `\/objects\/`.",
+    ),
+  routePath: zod
+    .string()
+    .optional()
+    .describe(
+      "Portal route the user was on when the capture fired (e.g. `\/tickets\/T-123`).",
+    ),
+  width: zod.number().min(1),
+  height: zod.number().min(1),
+  bytes: zod.number().min(recordActivityScreenshotBodyBytesMin),
+});
+
+/**
+ * @summary Record the current user's acknowledgement of activity-screenshot monitoring
+ */
+export const AcknowledgeMonitoringResponse = zod.object({
+  acknowledgedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary List screenshots captured for a user (admin/super_admin only)
+ */
+export const ListUserActivityScreenshotsParamsPathParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const ListUserActivityScreenshotsQueryParams = zod.object({
+  from: zod.date().optional(),
+  to: zod.date().optional(),
+});
+
+export const ListUserActivityScreenshotsResponseItem = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  timeEntryId: zod.string(),
+  capturedAt: zod.coerce.date(),
+  routePath: zod.string(),
+  objectPath: zod.string(),
+  width: zod.number(),
+  height: zod.number(),
+  bytes: zod.number(),
+});
+export const ListUserActivityScreenshotsResponse = zod.array(
+  ListUserActivityScreenshotsResponseItem,
+);
+
+/**
+ * @summary List activity events for a user (admin/super_admin only)
+ */
+export const ListUserActivityEventsParamsPathParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const ListUserActivityEventsQueryParams = zod.object({
+  from: zod.date().optional(),
+  to: zod.date().optional(),
+});
+
+export const ListUserActivityEventsResponseItem = zod.object({
+  id: zod.string(),
+  userId: zod.string(),
+  timeEntryId: zod.string(),
+  occurredAt: zod.coerce.date(),
+  kind: zod
+    .string()
+    .describe(
+      "One of: `clock_in`, `clock_out`, `route_change`, `tab_hidden`, `tab_visible`, `monitoring_enabled`, `monitoring_disabled`, `acknowledged`.\n",
+    ),
+  detail: zod.string(),
+});
+export const ListUserActivityEventsResponse = zod.array(
+  ListUserActivityEventsResponseItem,
+);
+
+/**
  * @summary List all user schedules (admin)
  */
 export const ListSchedulesResponseItem = zod.object({

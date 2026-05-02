@@ -2802,6 +2802,124 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimeClockStatus"
+  /admin/activity-monitoring:
+    get:
+      operationId: getActivityMonitoringSettings
+      tags: [portal]
+      summary: Get the company's activity-screenshot monitoring settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityMonitoringSettings"
+    put:
+      operationId: updateActivityMonitoringSettings
+      tags: [portal]
+      summary: Update activity-screenshot monitoring settings (super_admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivityMonitoringSettings"
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityMonitoringSettings"
+        "403": { description: Forbidden }
+  /activity-screenshots:
+    post:
+      operationId: recordActivityScreenshot
+      tags: [portal]
+      summary: Record a portal screenshot captured by the current user during an open shift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivityScreenshotInput"
+      responses:
+        "201":
+          description: Screenshot recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityScreenshot"
+        "400": { description: Not clocked in or monitoring disabled }
+        "403": { description: Acknowledgement required }
+  /me/acknowledge-monitoring:
+    post:
+      operationId: acknowledgeMonitoring
+      tags: [portal]
+      summary: Record the current user's acknowledgement of activity-screenshot monitoring
+      responses:
+        "200":
+          description: Acknowledgement recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitoringAcknowledgement"
+  /users/{userId}/activity-screenshots:
+    get:
+      operationId: listUserActivityScreenshots
+      tags: [portal]
+      summary: List screenshots captured for a user (admin/super_admin only)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Screenshots
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityScreenshot"
+        "403": { description: Forbidden }
+  /users/{userId}/activity-events:
+    get:
+      operationId: listUserActivityEvents
+      tags: [portal]
+      summary: List activity events for a user (admin/super_admin only)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityScreenshotEvent"
+        "403": { description: Forbidden }
   /admin/schedules:
     get:
       operationId: listSchedules
@@ -3374,6 +3492,75 @@ components:
         sessionTimeoutMinutes:
           type: integer
       required: [activityChecksEnabled, intervalMinutes, responseSeconds, autoClockOutOnFail, bannerEnabled, bannerText, promptText, sessionTimeoutMinutes]
+    ActivityMonitoringSettings:
+      type: object
+      description: Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.
+      properties:
+        enabled:
+          type: boolean
+          description: Master switch. Off by default. When off, no screenshots are captured for any user in the tenant.
+        intervalMinutes:
+          type: integer
+          enum: [5, 10, 15, 30]
+          description: How often a clocked-in user's portal viewport is rasterized.
+        retentionDays:
+          type: integer
+          minimum: 7
+          maximum: 90
+          description: Screenshots older than this are deleted by the daily retention sweep. Default 30, max 90.
+      required: [enabled, intervalMinutes, retentionDays]
+    ActivityScreenshotInput:
+      type: object
+      properties:
+        objectPath:
+          type: string
+          description: Path returned by `/storage/uploads/request-url` (`normalizeObjectEntityPath`). Must start with `/objects/`.
+        routePath:
+          type: string
+          description: Portal route the user was on when the capture fired (e.g. `/tickets/T-123`).
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        bytes:
+          type: integer
+          minimum: 0
+      required: [objectPath, width, height, bytes]
+    ActivityScreenshot:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        timeEntryId: { type: string }
+        capturedAt: { type: string, format: date-time }
+        routePath: { type: string }
+        objectPath: { type: string }
+        width: { type: integer }
+        height: { type: integer }
+        bytes: { type: integer }
+      required: [id, userId, timeEntryId, capturedAt, routePath, objectPath, width, height, bytes]
+    ActivityScreenshotEvent:
+      type: object
+      properties:
+        id: { type: string }
+        userId: { type: string }
+        timeEntryId: { type: string }
+        occurredAt: { type: string, format: date-time }
+        kind:
+          type: string
+          description: |
+            One of: `clock_in`, `clock_out`, `route_change`, `tab_hidden`, `tab_visible`, `monitoring_enabled`, `monitoring_disabled`, `acknowledged`.
+        detail: { type: string }
+      required: [id, userId, timeEntryId, occurredAt, kind, detail]
+    MonitoringAcknowledgement:
+      type: object
+      properties:
+        acknowledgedAt:
+          type: string
+          format: date-time
+      required: [acknowledgedAt]
     UserSchedule:
       type: object
       properties:

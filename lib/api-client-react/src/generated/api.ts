@@ -18,6 +18,10 @@ import type {
 
 import type {
   ActivityItem,
+  ActivityMonitoringSettings,
+  ActivityScreenshot,
+  ActivityScreenshotEvent,
+  ActivityScreenshotInput,
   AddUserChecklistItemInput,
   AllContact,
   Announcement,
@@ -101,7 +105,10 @@ import type {
   ListProfileActivityParams,
   ListTasksParams,
   ListTicketsParams,
+  ListUserActivityEventsParams,
+  ListUserActivityScreenshotsParams,
   ListUserBadgeHistoryParams,
+  MonitoringAcknowledgement,
   MyCompany,
   MyProfileInput,
   MyProfileVisibilityInput,
@@ -14085,6 +14092,587 @@ export const useAutoClockOut = <
 > => {
   return useMutation(getAutoClockOutMutationOptions(options));
 };
+
+/**
+ * @summary Get the company's activity-screenshot monitoring settings
+ */
+export const getGetActivityMonitoringSettingsUrl = () => {
+  return `/api/admin/activity-monitoring`;
+};
+
+export const getActivityMonitoringSettings = async (
+  options?: RequestInit,
+): Promise<ActivityMonitoringSettings> => {
+  return customFetch<ActivityMonitoringSettings>(
+    getGetActivityMonitoringSettingsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetActivityMonitoringSettingsQueryKey = () => {
+  return [`/api/admin/activity-monitoring`] as const;
+};
+
+export const getGetActivityMonitoringSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getActivityMonitoringSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getActivityMonitoringSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetActivityMonitoringSettingsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getActivityMonitoringSettings>>
+  > = ({ signal }) =>
+    getActivityMonitoringSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getActivityMonitoringSettings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetActivityMonitoringSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getActivityMonitoringSettings>>
+>;
+export type GetActivityMonitoringSettingsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the company's activity-screenshot monitoring settings
+ */
+
+export function useGetActivityMonitoringSettings<
+  TData = Awaited<ReturnType<typeof getActivityMonitoringSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getActivityMonitoringSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetActivityMonitoringSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Update activity-screenshot monitoring settings (super_admin only)
+ */
+export const getUpdateActivityMonitoringSettingsUrl = () => {
+  return `/api/admin/activity-monitoring`;
+};
+
+export const updateActivityMonitoringSettings = async (
+  activityMonitoringSettings: ActivityMonitoringSettings,
+  options?: RequestInit,
+): Promise<ActivityMonitoringSettings> => {
+  return customFetch<ActivityMonitoringSettings>(
+    getUpdateActivityMonitoringSettingsUrl(),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(activityMonitoringSettings),
+    },
+  );
+};
+
+export const getUpdateActivityMonitoringSettingsMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateActivityMonitoringSettings>>,
+    TError,
+    { data: BodyType<ActivityMonitoringSettings> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateActivityMonitoringSettings>>,
+  TError,
+  { data: BodyType<ActivityMonitoringSettings> },
+  TContext
+> => {
+  const mutationKey = ["updateActivityMonitoringSettings"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateActivityMonitoringSettings>>,
+    { data: BodyType<ActivityMonitoringSettings> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateActivityMonitoringSettings(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateActivityMonitoringSettingsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateActivityMonitoringSettings>>
+>;
+export type UpdateActivityMonitoringSettingsMutationBody =
+  BodyType<ActivityMonitoringSettings>;
+export type UpdateActivityMonitoringSettingsMutationError = ErrorType<void>;
+
+/**
+ * @summary Update activity-screenshot monitoring settings (super_admin only)
+ */
+export const useUpdateActivityMonitoringSettings = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateActivityMonitoringSettings>>,
+    TError,
+    { data: BodyType<ActivityMonitoringSettings> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateActivityMonitoringSettings>>,
+  TError,
+  { data: BodyType<ActivityMonitoringSettings> },
+  TContext
+> => {
+  return useMutation(
+    getUpdateActivityMonitoringSettingsMutationOptions(options),
+  );
+};
+
+/**
+ * @summary Record a portal screenshot captured by the current user during an open shift
+ */
+export const getRecordActivityScreenshotUrl = () => {
+  return `/api/activity-screenshots`;
+};
+
+export const recordActivityScreenshot = async (
+  activityScreenshotInput: ActivityScreenshotInput,
+  options?: RequestInit,
+): Promise<ActivityScreenshot> => {
+  return customFetch<ActivityScreenshot>(getRecordActivityScreenshotUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(activityScreenshotInput),
+  });
+};
+
+export const getRecordActivityScreenshotMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordActivityScreenshot>>,
+    TError,
+    { data: BodyType<ActivityScreenshotInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordActivityScreenshot>>,
+  TError,
+  { data: BodyType<ActivityScreenshotInput> },
+  TContext
+> => {
+  const mutationKey = ["recordActivityScreenshot"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordActivityScreenshot>>,
+    { data: BodyType<ActivityScreenshotInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return recordActivityScreenshot(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordActivityScreenshotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordActivityScreenshot>>
+>;
+export type RecordActivityScreenshotMutationBody =
+  BodyType<ActivityScreenshotInput>;
+export type RecordActivityScreenshotMutationError = ErrorType<void>;
+
+/**
+ * @summary Record a portal screenshot captured by the current user during an open shift
+ */
+export const useRecordActivityScreenshot = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordActivityScreenshot>>,
+    TError,
+    { data: BodyType<ActivityScreenshotInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof recordActivityScreenshot>>,
+  TError,
+  { data: BodyType<ActivityScreenshotInput> },
+  TContext
+> => {
+  return useMutation(getRecordActivityScreenshotMutationOptions(options));
+};
+
+/**
+ * @summary Record the current user's acknowledgement of activity-screenshot monitoring
+ */
+export const getAcknowledgeMonitoringUrl = () => {
+  return `/api/me/acknowledge-monitoring`;
+};
+
+export const acknowledgeMonitoring = async (
+  options?: RequestInit,
+): Promise<MonitoringAcknowledgement> => {
+  return customFetch<MonitoringAcknowledgement>(getAcknowledgeMonitoringUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getAcknowledgeMonitoringMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acknowledgeMonitoring>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acknowledgeMonitoring>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["acknowledgeMonitoring"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acknowledgeMonitoring>>,
+    void
+  > = () => {
+    return acknowledgeMonitoring(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcknowledgeMonitoringMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acknowledgeMonitoring>>
+>;
+
+export type AcknowledgeMonitoringMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Record the current user's acknowledgement of activity-screenshot monitoring
+ */
+export const useAcknowledgeMonitoring = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acknowledgeMonitoring>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof acknowledgeMonitoring>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getAcknowledgeMonitoringMutationOptions(options));
+};
+
+/**
+ * @summary List screenshots captured for a user (admin/super_admin only)
+ */
+export const getListUserActivityScreenshotsUrl = (
+  userId: string,
+  params?: ListUserActivityScreenshotsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/users/${userId}/activity-screenshots?${stringifiedParams}`
+    : `/api/users/${userId}/activity-screenshots`;
+};
+
+export const listUserActivityScreenshots = async (
+  userId: string,
+  params?: ListUserActivityScreenshotsParams,
+  options?: RequestInit,
+): Promise<ActivityScreenshot[]> => {
+  return customFetch<ActivityScreenshot[]>(
+    getListUserActivityScreenshotsUrl(userId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListUserActivityScreenshotsQueryKey = (
+  userId: string,
+  params?: ListUserActivityScreenshotsParams,
+) => {
+  return [
+    `/api/users/${userId}/activity-screenshots`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListUserActivityScreenshotsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listUserActivityScreenshots>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: ListUserActivityScreenshotsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserActivityScreenshots>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListUserActivityScreenshotsQueryKey(userId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listUserActivityScreenshots>>
+  > = ({ signal }) =>
+    listUserActivityScreenshots(userId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listUserActivityScreenshots>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListUserActivityScreenshotsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listUserActivityScreenshots>>
+>;
+export type ListUserActivityScreenshotsQueryError = ErrorType<void>;
+
+/**
+ * @summary List screenshots captured for a user (admin/super_admin only)
+ */
+
+export function useListUserActivityScreenshots<
+  TData = Awaited<ReturnType<typeof listUserActivityScreenshots>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: ListUserActivityScreenshotsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserActivityScreenshots>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListUserActivityScreenshotsQueryOptions(
+    userId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List activity events for a user (admin/super_admin only)
+ */
+export const getListUserActivityEventsUrl = (
+  userId: string,
+  params?: ListUserActivityEventsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/users/${userId}/activity-events?${stringifiedParams}`
+    : `/api/users/${userId}/activity-events`;
+};
+
+export const listUserActivityEvents = async (
+  userId: string,
+  params?: ListUserActivityEventsParams,
+  options?: RequestInit,
+): Promise<ActivityScreenshotEvent[]> => {
+  return customFetch<ActivityScreenshotEvent[]>(
+    getListUserActivityEventsUrl(userId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListUserActivityEventsQueryKey = (
+  userId: string,
+  params?: ListUserActivityEventsParams,
+) => {
+  return [
+    `/api/users/${userId}/activity-events`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListUserActivityEventsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listUserActivityEvents>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: ListUserActivityEventsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserActivityEvents>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListUserActivityEventsQueryKey(userId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listUserActivityEvents>>
+  > = ({ signal }) =>
+    listUserActivityEvents(userId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listUserActivityEvents>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListUserActivityEventsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listUserActivityEvents>>
+>;
+export type ListUserActivityEventsQueryError = ErrorType<void>;
+
+/**
+ * @summary List activity events for a user (admin/super_admin only)
+ */
+
+export function useListUserActivityEvents<
+  TData = Awaited<ReturnType<typeof listUserActivityEvents>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: ListUserActivityEventsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listUserActivityEvents>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListUserActivityEventsQueryOptions(
+    userId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * @summary List all user schedules (admin)
