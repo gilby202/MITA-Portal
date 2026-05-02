@@ -15181,7 +15181,7 @@ export function useGetBranding<
 }
 
 /**
- * @summary Update branding (super_admin only)
+ * @summary Update branding (super_admin / admin)
  */
 export const getUpdateBrandingUrl = () => {
   return `/api/branding`;
@@ -15244,7 +15244,7 @@ export type UpdateBrandingMutationBody = BodyType<BrandingInput>;
 export type UpdateBrandingMutationError = ErrorType<unknown>;
 
 /**
- * @summary Update branding (super_admin only)
+ * @summary Update branding (super_admin / admin)
  */
 export const useUpdateBranding = <
   TError = ErrorType<unknown>,

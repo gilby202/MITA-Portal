@@ -236,7 +236,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </div>
             )}
             <div className="flex flex-col min-w-0">
-              <span className="leading-tight">IT Portal</span>
+              <span className="leading-tight" title={branding?.portalTitle ?? "IT Portal"}>{branding?.portalTitle ?? "IT Portal"}</span>
               {companyName && (
                 <span
                   className="text-[11px] font-normal text-muted-foreground truncate"
@@ -458,7 +458,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <img src={branding.logoDataUrl} alt="Logo" className="h-7 w-7 rounded object-contain shrink-0" />
             )}
             <div className="flex flex-col min-w-0">
-              <span className="font-bold text-base sm:text-lg text-primary leading-tight truncate">IT Portal</span>
+              <span className="font-bold text-base sm:text-lg text-primary leading-tight truncate" title={branding?.portalTitle ?? "IT Portal"}>{branding?.portalTitle ?? "IT Portal"}</span>
               {companyName && (
                 <span
                   className="text-[10px] text-muted-foreground truncate"

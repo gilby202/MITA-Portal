@@ -8,5 +8,7 @@
 
 export interface Branding {
   logoDataUrl: string | null;
+  /** Custom portal title shown at the top of the sidebar/header. Null falls back to "IT Portal". */
+  portalTitle: string | null;
   updatedAt: Date | null;
 }

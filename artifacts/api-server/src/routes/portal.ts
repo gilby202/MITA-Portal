@@ -11924,37 +11924,89 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
 });
 
 router.get("/branding", async (_req, res) => {
-  const result = await pool.query("select value, updated_at from app_settings where key = 'logo_data_url'");
-  const row = result.rows[0];
+  const result = await pool.query(
+    "select key, value, updated_at from app_settings where key in ('logo_data_url', 'portal_title')",
+  );
+  const byKey = new Map(result.rows.map((r) => [r.key as string, r]));
+  const logoRow = byKey.get("logo_data_url");
+  const titleRow = byKey.get("portal_title");
+  const updatedAt = [logoRow?.updated_at, titleRow?.updated_at]
+    .filter((d): d is Date => d != null)
+    .sort((a, b) => b.getTime() - a.getTime())[0];
   res.json(api.GetBrandingResponse.parse({
-    logoDataUrl: row?.value ?? null,
-    updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
+    logoDataUrl: logoRow?.value ?? null,
+    portalTitle: titleRow?.value ?? null,
+    updatedAt: updatedAt ? updatedAt.toISOString() : null,
   }));
 });
 
 router.put("/branding", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  if (req.portalUser!.role !== "super_admin") {
-    res.status(403).json({ message: "Only super admins can update branding" });
+  if (req.portalUser!.role !== "super_admin" && req.portalUser!.role !== "admin") {
+    res.status(403).json({ message: "Only admins or super admins can update branding" });
     return;
   }
   const body = api.UpdateBrandingBody.parse(req.body);
-  if (body.logoDataUrl && !body.logoDataUrl.startsWith("data:image/")) {
+  // The OpenAPI schema marks both fields optional. We treat undefined as
+  // "leave unchanged" and explicit null as "clear back to default".
+  const logoProvided = Object.prototype.hasOwnProperty.call(body, "logoDataUrl");
+  const titleProvided = Object.prototype.hasOwnProperty.call(body, "portalTitle");
+  if (!logoProvided && !titleProvided) {
+    res.status(400).json({ message: "Provide at least one of logoDataUrl or portalTitle" });
+    return;
+  }
+  if (logoProvided && body.logoDataUrl && !body.logoDataUrl.startsWith("data:image/")) {
     res.status(400).json({ message: "logoDataUrl must be a data:image/* URL" });
     return;
   }
-  if (body.logoDataUrl && body.logoDataUrl.length > 21_000_000) {
+  if (logoProvided && body.logoDataUrl && body.logoDataUrl.length > 21_000_000) {
     res.status(413).json({ message: "Logo image is too large (max 15 MB)" });
     return;
   }
+  // Normalize portal title: trim, treat empty/whitespace as null, enforce length.
+  let normalizedTitle: string | null | undefined = undefined;
+  if (titleProvided) {
+    if (body.portalTitle == null) {
+      normalizedTitle = null;
+    } else {
+      const trimmed = body.portalTitle.trim();
+      if (trimmed.length === 0) {
+        normalizedTitle = null;
+      } else if (trimmed.length > 60) {
+        res.status(400).json({ message: "Portal title must be 60 characters or less" });
+        return;
+      } else {
+        normalizedTitle = trimmed;
+      }
+    }
+  }
+  if (logoProvided) {
+    await pool.query(
+      "insert into app_settings (key, value, updated_at) values ('logo_data_url', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
+      [body.logoDataUrl],
+    );
+    await audit(req.portalUser!.id, "branding_update", "settings", "logo_data_url", `${req.portalUser!.name} updated portal logo`, { cleared: !body.logoDataUrl });
+  }
+  if (titleProvided) {
+    await pool.query(
+      "insert into app_settings (key, value, updated_at) values ('portal_title', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
+      [normalizedTitle],
+    );
+    await audit(req.portalUser!.id, "branding_update", "settings", "portal_title", `${req.portalUser!.name} ${normalizedTitle ? `set the portal title to "${normalizedTitle}"` : "cleared the portal title"}`, { portalTitle: normalizedTitle });
+  }
+  // Re-read both rows so the response always reflects current state.
   const result = await pool.query(
-    "insert into app_settings (key, value, updated_at) values ('logo_data_url', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now() returning value, updated_at",
-    [body.logoDataUrl],
+    "select key, value, updated_at from app_settings where key in ('logo_data_url', 'portal_title')",
   );
-  await audit(req.portalUser!.id, "branding_update", "settings", "logo_data_url", `${req.portalUser!.name} updated portal logo`, { cleared: !body.logoDataUrl });
-  const row = result.rows[0];
+  const byKey = new Map(result.rows.map((r) => [r.key as string, r]));
+  const logoRow = byKey.get("logo_data_url");
+  const titleRow = byKey.get("portal_title");
+  const updatedAt = [logoRow?.updated_at, titleRow?.updated_at]
+    .filter((d): d is Date => d != null)
+    .sort((a, b) => b.getTime() - a.getTime())[0];
   res.json(api.UpdateBrandingResponse.parse({
-    logoDataUrl: row.value ?? null,
-    updatedAt: new Date(row.updated_at).toISOString(),
+    logoDataUrl: logoRow?.value ?? null,
+    portalTitle: titleRow?.value ?? null,
+    updatedAt: updatedAt ? updatedAt.toISOString() : null,
   }));
 });
 

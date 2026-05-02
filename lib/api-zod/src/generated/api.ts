@@ -5514,21 +5514,44 @@ export const ListAdminTimesheetsResponse = zod.array(
  */
 export const GetBrandingResponse = zod.object({
   logoDataUrl: zod.string().nullable(),
+  portalTitle: zod
+    .string()
+    .nullable()
+    .describe(
+      'Custom portal title shown at the top of the sidebar\/header. Null falls back to \"IT Portal\".',
+    ),
   updatedAt: zod.coerce.date().nullable(),
 });
 
 /**
- * @summary Update branding (super_admin only)
+ * @summary Update branding (super_admin / admin)
  */
+export const updateBrandingBodyPortalTitleMax = 60;
+
 export const UpdateBrandingBody = zod.object({
   logoDataUrl: zod
     .string()
-    .nullable()
-    .describe("Data URL of the new logo image, or null to clear"),
+    .nullish()
+    .describe(
+      "Data URL of the new logo image, or null to clear. Omit to leave unchanged.",
+    ),
+  portalTitle: zod
+    .string()
+    .max(updateBrandingBodyPortalTitleMax)
+    .nullish()
+    .describe(
+      'New portal title (1-60 chars), or null to clear and fall back to \"IT Portal\". Omit to leave unchanged.',
+    ),
 });
 
 export const UpdateBrandingResponse = zod.object({
   logoDataUrl: zod.string().nullable(),
+  portalTitle: zod
+    .string()
+    .nullable()
+    .describe(
+      'Custom portal title shown at the top of the sidebar\/header. Null falls back to \"IT Portal\".',
+    ),
   updatedAt: zod.coerce.date().nullable(),
 });
 

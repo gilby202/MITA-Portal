@@ -7,6 +7,11 @@
  */
 
 export interface BrandingInput {
-  /** Data URL of the new logo image, or null to clear */
-  logoDataUrl: string | null;
+  /** Data URL of the new logo image, or null to clear. Omit to leave unchanged. */
+  logoDataUrl?: string | null;
+  /**
+   * New portal title (1-60 chars), or null to clear and fall back to "IT Portal". Omit to leave unchanged.
+   * @maxLength 60
+   */
+  portalTitle?: string | null;
 }
