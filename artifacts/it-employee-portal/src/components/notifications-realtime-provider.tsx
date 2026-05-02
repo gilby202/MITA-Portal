@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import { useAuth } from "@clerk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   getListNotificationsQueryKey,
@@ -100,7 +101,15 @@ export function NotificationsRealtimeProvider({
   const { toast } = useToast();
   const [, setLocation] = useLocation();
   const { data: session } = useGetSession();
+  const { getToken } = useAuth();
   const userId = session?.user.id ?? null;
+
+  // Keep getToken in a ref so the effect below doesn't restart on every
+  // render (Clerk returns a new function reference each time) — restarting
+  // would tear down and rebuild the EventSource constantly and never let
+  // it reach the "connected" state.
+  const getTokenRef = useRef(getToken);
+  useEffect(() => { getTokenRef.current = getToken; }, [getToken]);
 
   const lastEventAtRef = useRef<string | null>(null);
   const reconnectAttemptsRef = useRef(0);
@@ -128,9 +137,33 @@ export function NotificationsRealtimeProvider({
       queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
     };
 
-    const connect = () => {
-      const url = lastEventAtRef.current
-        ? `${apiBase}/notifications/stream?since=${encodeURIComponent(lastEventAtRef.current)}`
+    const connect = async () => {
+      // EventSource cannot set custom headers, so we cannot attach the
+      // `Authorization: Bearer <token>` header that customFetch uses on every
+      // other API call. Without auth the server returns 401 and the channel
+      // would loop forever in "reconnecting". Pass the token (and the saved
+      // company code) as query params; the server promotes them back to the
+      // expected headers before the auth middleware runs.
+      let token: string | null = null;
+      try {
+        token = await getTokenRef.current();
+      } catch {
+        /* ignore — fall through; server will 401 and we'll retry */
+      }
+      if (closedRef.current) return;
+
+      const companyCode =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("portalCompanyCode")
+          : null;
+
+      const params = new URLSearchParams();
+      if (lastEventAtRef.current) params.set("since", lastEventAtRef.current);
+      if (token) params.set("token", token);
+      if (companyCode) params.set("companyCode", companyCode);
+      const qs = params.toString();
+      const url = qs
+        ? `${apiBase}/notifications/stream?${qs}`
         : `${apiBase}/notifications/stream`;
 
       const source = new EventSource(url, { withCredentials: true });
