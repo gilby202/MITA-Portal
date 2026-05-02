@@ -1,0 +1,11 @@
+Hidden tickets can be modified and work logs read through comment and work-session endpoints
+Medium
+Access Control and Permission Issues
+A signed-in employee who is not allowed to view a restricted ticket can still interact with it if they know its ticket ID. This lets them add comments or work-session records to hidden tickets and read work-session notes that should follow the same ticket visibility rules.
+
+The ticket detail and update endpoints enforce ticket role visibility with canSeeTicket: GET /tickets/:id loads the ticket and denies access when the caller's role is not allowed, and PATCH /tickets/:id performs the same check before modification. Several related endpoints do not repeat that backend authorization check:
+
+POST /tickets/:id/comments at artifacts/api-server/src/routes/portal.ts:5279 parses the ticket ID and body, then immediately inserts into ticket_comments at line 5283. It only loads allowed_roles later to decide notification recipients; it never checks that the commenter can see the ticket.
+POST /tickets/:id/work/start at line 5333 verifies only that the user is clocked in, then inserts a ticket_work_sessions row for the supplied ticket ID at line 5355.
+GET /tickets/:id/work at line 5377 returns all work sessions, user names, notes, and timing for the supplied ticket ID without checking canSeeTicket.
+An attacker with any active account in the same tenant can use a ticket ID for a ticket restricted to another role, such as an allowed_roles value containing only admin. Although GET /api/tickets/<id> would return a visibility error, the attacker can still call POST /api/tickets/<id>/comments to add arbitrary comments, POST /api/tickets/<id>/work/start to create unauthorized work records, or GET /api/tickets/<id>/work to read work-session notes and staff activity. Row-level security limits this to the current tenant, but it does not enforce per-ticket role visibility, so the missing route-level checks create an IDOR/broken access control issue within the tenant.
