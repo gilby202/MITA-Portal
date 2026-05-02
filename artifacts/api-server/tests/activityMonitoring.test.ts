@@ -1,31 +1,5 @@
 // Activity-screenshots monitoring integration suite (Task #190 / T010).
-//
-// What this proves end-to-end against the real Express app + Postgres:
-//
-//   (1) Capture POST /activity-screenshots is gated correctly:
-//       - 400 when monitoring is disabled for the tenant (default).
-//       - 400 when the user is not clocked in.
-//       - 403 when the user has not yet acknowledged the monitoring banner.
-//       - 201 when monitoring is on, the user is clocked in, and ack is set.
-//
-//   (2) Admin list endpoints (/users/:id/activity-screenshots,
-//       /users/:id/activity-events) are role-gated to admin/super_admin and
-//       are tenant-scoped (RLS): admin in tenant B sees ZERO rows for a user
-//       who lives in tenant A — even if they pass tenant A's user id.
-//
-//   (3) The screenshot-file route /activity-screenshots/:id/file 403s any
-//       non-admin viewer who isn't the owning user, and 404s on cross-tenant
-//       ids (RLS strips the row before role check, so it presents as missing).
-//
-//   (4) wipeTenantData deletes every activity_screenshots /
-//       activity_screenshot_events row for the company. The GCS file delete
-//       is best-effort — we can't make a real bucket call from this suite,
-//       so we verify deleteObjectByEntityPath was invoked once per row by
-//       monkey-patching ObjectStorageService.prototype before the wipe runs.
-//
-// Auth: same strict bypass pattern used by tenantIsolation.test.ts —
-// PORTAL_TEST_AUTH_BYPASS=1 + non-production NODE_ENV. The two guards must
-// both be set before importing the server module.
+// Auth bypass mirrors tenantIsolation.test.ts.
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -46,10 +20,6 @@ const { bootstrap, withAdminContext, seedCompanyDefaults } = await import(
   "../src/routes/portal"
 );
 const { ObjectStorageService } = await import("../src/lib/objectStorage");
-
-// ────────────────────────────────────────────────────────────────────────
-// Scaffolding
-// ────────────────────────────────────────────────────────────────────────
 
 const RUN = `am${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 const COMPANY_A = `co-${RUN}-a`;
@@ -88,11 +58,8 @@ async function api<T = unknown>(
   return { status: res.status, body: parsed as T };
 }
 
-// Capture every deleteObjectByEntityPath call so we can assert wipe + retention
-// invoked it. We don't actually want to hit GCS from the test process, so we
-// stub the method to just record + resolve. `failPaths` lets a single test
-// (4b) force a delete failure for specific paths to exercise the wipe abort
-// path; tests are responsible for clearing it after use.
+// Stub deleteObjectByEntityPath so wipe/retention don't hit GCS; failPaths
+// lets a single test force a delete failure to exercise the abort path.
 const deletedPaths: string[] = [];
 const failPaths = new Set<string>();
 const origDelete = ObjectStorageService.prototype.deleteObjectByEntityPath;
@@ -191,9 +158,8 @@ test("(1a) capture is rejected with 400 when monitoring is disabled", async () =
 });
 
 test("(1b) admin enabling monitoring requires super_admin and persists", async () => {
-  // Admin A is super_admin → allowed to PUT.
   const enable = await api("/admin/activity-monitoring", {
-    method: "PUT",
+    method: "POST",
     userId: ADMIN_A,
     body: { enabled: true, intervalMinutes: 5, retentionDays: 30 },
   });

@@ -98,11 +98,7 @@ function tryClaimCaptureSlot(userId: string, intervalMs: number): boolean {
   return true;
 }
 
-/**
- * Sentinel thrown when the capture pipeline detects that the user has clocked
- * out mid-flight. Caught silently by the caller — this is an expected stop,
- * not an error.
- */
+/** Thrown when the user clocks out mid-capture — handled silently. */
 class CaptureAbortedError extends Error {
   constructor() {
     super("capture aborted: user is no longer clocked in");
@@ -110,15 +106,6 @@ class CaptureAbortedError extends Error {
   }
 }
 
-/**
- * `shouldAbort` is re-checked at every expensive boundary (post-rasterize,
- * post-upload, pre-POST) so that a clock-out racing with this capture never
- * results in: (a) an unwanted POST that the server has to 400 anyway, or
- * (b) wasted bandwidth uploading the thumb after we already know we can't
- * record. The local clock-state ref refreshes on every render, so any
- * react-query cache invalidation triggered by the time-clock widget's
- * clock-out mutation is observed within a single React tick.
- */
 async function captureAndUpload(
   routePath: string,
   shouldAbort: () => boolean,
@@ -173,9 +160,6 @@ async function captureAndUpload(
   } catch {
     /* leave at 0 */
   }
-  // Final pre-POST check: don't attempt to record a screenshot we already
-  // know the server will reject (clocked out during upload). Avoids logging
-  // a spurious 400 on the server side every time clock-out wins this race.
   if (shouldAbort()) throw new CaptureAbortedError();
   await customFetch("/api/activity-screenshots", {
     method: "POST",
@@ -289,20 +273,11 @@ export function useActivityCapture(): void {
       }
       if (!tryClaimCaptureSlot(u.id, intervalMs)) return;
       inFlight.current = true;
-      // Closure that re-reads the LATEST clock state on every call so the
-      // capture pipeline can short-circuit immediately when the user clocks
-      // out mid-flight. The widget's clock-out mutation invalidates the
-      // time-clock-status query, which propagates here within one React
-      // render — so this predicate flips to true with no extra polling.
       const shouldAbort = () => !latest.current.clock.data?.isClockedIn;
       try {
         await captureAndUpload(window.location.pathname, shouldAbort);
       } catch (err) {
-        if (err instanceof CaptureAbortedError) {
-          // Expected race: user clocked out mid-capture. Nothing to do.
-        } else {
-          // Silent failure: the user's primary task is what matters. The next
-          // interval will try again, and admins still see whatever did land.
+        if (!(err instanceof CaptureAbortedError)) {
           // eslint-disable-next-line no-console
           console.warn("[activity-capture] failed", err);
         }

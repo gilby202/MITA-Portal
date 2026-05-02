@@ -2814,7 +2814,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ActivityMonitoringSettings"
-    put:
+    post:
       operationId: updateActivityMonitoringSettings
       tags: [portal]
       summary: Update activity-screenshot monitoring settings (admin or super_admin)

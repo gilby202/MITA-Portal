@@ -3022,16 +3022,10 @@ const TENANT_WIPE_ORDER = [
 
 export async function wipeTenantData(companyId: string): Promise<void> {
   await withAdminContext(async () => {
-    // SECURITY: delete the underlying object-storage files BEFORE the row
-    // cascade runs, and ABORT the entire wipe if any file delete fails.
-    // The generic /storage/objects/* route uses the row in
-    // activity_screenshots as a denylist marker — once the row is gone, the
-    // gate goes away. If we removed rows while a file failed to delete, the
-    // orphaned screenshot file would become servable to any authenticated
-    // user. By failing fast on any file-delete error we preserve the
-    // invariant that EVERY screenshot is either (file present + row present)
-    // or (file gone + row gone); the admin can retry the wipe and the
-    // already-deleted files are idempotent on the second pass.
+    // Delete screenshot files before any row cascade. The /storage/objects
+    // denylist gates files via their activity_screenshots row, so we must
+    // not orphan a file by dropping its gating row. Fail fast on any delete
+    // error so the wipe stays atomic: admin retries after fixing storage.
     const screenshotRows = await pool.query<{ id: string; object_path: string; thumb_object_path: string }>(
       "select id, object_path, thumb_object_path from activity_screenshots where company_id = $1",
       [companyId],
@@ -3053,12 +3047,6 @@ export async function wipeTenantData(companyId: string): Promise<void> {
       if (!allFilesGone) failedRowIds.push(row.id);
     }
     if (failedRowIds.length > 0) {
-      // Abort: do NOT delete any tenant rows. The screenshot rows we
-      // couldn't fully clean up stay in place to keep gating their orphan
-      // files; everything else for the tenant is also untouched so the
-      // wipe is atomic from the admin's perspective. Throw so the caller
-      // (route handler) surfaces a 5xx instead of falsely reporting
-      // success.
       logger.error(
         { companyId, unremovable: failedRowIds.length, total: screenshotRows.rows.length },
         "wipe.aborted_due_to_file_delete_failures",
@@ -3073,17 +3061,8 @@ export async function wipeTenantData(companyId: string): Promise<void> {
   });
 }
 
-// ─── Activity screenshot retention sweep ────────────────────────────────────
-//
-// Daily background sweep that removes activity_screenshots older than each
-// tenant's configured `retentionDays`. SECURITY: we delete the underlying
-// object-storage file FIRST and only delete the DB row after the file delete
-// succeeds. This is critical because the generic /storage/objects/* gate uses
-// the row in activity_screenshots as a denylist marker — if we removed the
-// row first and the file delete then failed, the orphaned screenshot file
-// would become servable to any authenticated user. With this ordering: a
-// file-delete failure leaves both the file and row intact, the row continues
-// to gate the file from /storage/objects/*, and the next sweep retries.
+// Daily sweep: remove activity_screenshots older than each tenant's
+// retentionDays. File first, row second — same rationale as wipeTenantData.
 export const ACTIVITY_RETENTION_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 let activityRetentionPromise: Promise<void> | null = null;
@@ -3101,9 +3080,7 @@ export async function runActivityRetentionSweep(): Promise<void> {
         const stored = (t.value ?? {}) as { retentionDays?: number };
         const retentionDays =
           typeof stored.retentionDays === "number" ? stored.retentionDays : 30;
-        // Guard against a misconfigured/legacy row pinning retention to 0,
-        // which would wipe everything immediately. The settings PUT validates
-        // 7-90, but a hand-written row could escape that.
+        // Settings POST validates 7-90; clamp to >=1 against hand-written rows.
         const effectiveDays = Math.max(retentionDays, 1);
         const expired = await withAdminContext(() =>
           pool.query<{ id: string; object_path: string; thumb_object_path: string }>(
@@ -3114,11 +3091,7 @@ export async function runActivityRetentionSweep(): Promise<void> {
           ),
         );
         if (expired.rows.length === 0) continue;
-        // Per-row: delete file(s) first, then row. If any path fails to
-        // delete from object storage, skip the row delete so the denylist
-        // entry survives and the file stays unservable; the next sweep will
-        // retry. Track which rows had ALL their files removed cleanly so we
-        // can drop only those rows.
+        // Drop only rows whose file(s) all deleted cleanly; rest get retried.
         const removableRowIds: string[] = [];
         for (const row of expired.rows) {
           let allFilesGone = true;
@@ -3152,14 +3125,9 @@ export async function runActivityRetentionSweep(): Promise<void> {
           },
           "activity_retention.swept",
         );
-        // Platform-wide audit trail row for the retention sweep. The sweep
-        // is a SYSTEM action that crosses tenant boundaries, so it belongs
-        // in `global_actions_log` (the platform/super-admin audit trail
-        // surfaced under /global), NOT a tenant's `activity_logs` (which is
-        // for per-tenant user actions). We pick the tenant's first
-        // super_admin as the actor of record because the schema requires
-        // an actor FK to portal_users and we have no request context here;
-        // the metadata clearly marks it as system-originated.
+        // Platform-wide audit (global_actions_log, not per-tenant activity_logs)
+        // since the sweep is system-originated. Actor is the tenant's first
+        // super_admin to satisfy the FK; metadata flags origin=system.
         try {
           const actor = await withAdminContext(() =>
             pool.query<{ id: string }>(
@@ -4298,22 +4266,16 @@ router.get("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
   );
 });
 
-// Read-only mirror of the admin GET above, accessible to any authenticated
-// portal user. The capture pipeline + disclosure badge / acknowledgement
-// modal need to know the current cadence and retention so technicians can
-// be informed and so the loop knows when to fire — none of that is sensitive
-// (it's the very data we have to disclose to the user). Write access stays
-// on the /admin/ endpoint, gated by role.
+// Read-only mirror for any authenticated portal user. The capture loop and
+// disclosure badge need the cadence/retention; writes stay on /admin/.
 router.get("/me/activity-monitoring", async (_req: AuthedRequest, res) => {
   res.json(
     api.GetMyActivityMonitoringSettingsResponse.parse(await getActivityMonitoringSettings()),
   );
 });
 
-router.put("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
-  // Per Task #190 spec: both `admin` and `super_admin` may toggle and
-  // configure activity monitoring. (Read-only GET above already allows
-  // both; this PUT used to be super_admin-only by mistake.)
+router.post("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
+  // Both admin and super_admin may toggle / configure (Task #190).
   const role = req.portalUser!.role;
   if (role !== "super_admin" && role !== "admin") {
     res.status(403).json({ message: "Forbidden" });
@@ -4332,10 +4294,9 @@ router.put("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
     "activity_monitoring",
     `${req.portalUser!.name} updated activity monitoring: ${JSON.stringify(prev)} → ${JSON.stringify(body)}`,
   );
-  // If the master switch flipped, drop a system-level event onto every open
-  // time entry so admins can see exactly when monitoring went live for each
-  // active shift without fishing through audit logs.
   if (prev.enabled !== body.enabled) {
+    // Mark the master-switch flip on every open shift so admins see when
+    // monitoring went live for each active user.
     const open = await pool.query<{ id: string; user_id: string }>(
       "select id, user_id from time_entries where clock_out_at is null",
     );
@@ -4528,21 +4489,10 @@ router.post("/activity-events", async (req: AuthedRequest, res) => {
   res.status(204).end();
 });
 
-// Stream a single screenshot's bytes. Direct /api/storage/objects/* hits would
-// bypass the role gate (that route serves any object that exists). This route
-// looks up the row first under tenant context (RLS strips cross-tenant rows)
-// and only then streams the underlying GCS object, which is far less guessable
-// than the integer-id approach since we never expose the raw object_path to
-// non-admins.
+// Stream by row id (RLS-scoped lookup). The generic /storage/objects/* route
+// serves any object that exists; this route gates on permission first.
 router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
-  // Spec (Task #190): screenshot bytes require the `view_user_screenshots`
-  // permission. We resolve via `canDbWithOverride` so per-user permission
-  // overrides AND DB-driven role policy both flow through the same code
-  // path — admins can grant the permission to a delegated viewer (e.g. a
-  // manager) without changing the role baseline. Falls back to the
-  // in-memory `can()` map when no DB row exists. Tenant scoping is
-  // enforced via RLS on the SELECT below.
   if (!(await canDbWithOverride(user.id, user.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
@@ -4583,8 +4533,6 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
 });
 
 router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res) => {
-  // Permission-aware gate: see the comment on /activity-screenshots/:id/file
-  // — same rationale (override → DB → in-memory `can()`).
   const viewer = req.portalUser!;
   if (!(await canDbWithOverride(viewer.id, viewer.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
@@ -4637,8 +4585,6 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
 });
 
 router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => {
-  // Permission-aware gate: see the comment on /activity-screenshots/:id/file
-  // — same rationale (override → DB → in-memory `can()`).
   const viewer = req.portalUser!;
   if (!(await canDbWithOverride(viewer.id, viewer.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });

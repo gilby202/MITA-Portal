@@ -14189,7 +14189,7 @@ export const updateActivityMonitoringSettings = async (
     getUpdateActivityMonitoringSettingsUrl(),
     {
       ...options,
-      method: "PUT",
+      method: "POST",
       headers: { "Content-Type": "application/json", ...options?.headers },
       body: JSON.stringify(activityMonitoringSettings),
     },
