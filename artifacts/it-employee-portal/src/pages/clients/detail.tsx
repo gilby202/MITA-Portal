@@ -28,6 +28,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
@@ -145,6 +146,11 @@ function ContactDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{contact ? "Edit Contact" : "Add Contact"}</DialogTitle>
+          <DialogDescription>
+            {contact
+              ? "Update this contact's name, role, and contact information."
+              : "Add a new contact for this client with their role and contact details."}
+          </DialogDescription>
         </DialogHeader>
         <div className="space-y-3 py-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

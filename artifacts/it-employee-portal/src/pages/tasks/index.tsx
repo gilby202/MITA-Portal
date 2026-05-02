@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import {
@@ -278,6 +278,13 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? (canEdit ? "Edit Task" : "View Task") : "New Task"}</DialogTitle>
+          <DialogDescription>
+            {isEdit
+              ? canEdit
+                ? "Update task details, assignment, or status."
+                : "Review the details of this task."
+              : "Create a task with title, description, assignee, and due date."}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div className="space-y-1.5">
@@ -604,6 +611,9 @@ function RecurringRuleDialog({ open, onClose, rule }: RecurringRuleDialogProps) 
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? "Edit Recurring Rule" : "New Recurring Rule"}</DialogTitle>
+          <DialogDescription>
+            Configure a schedule that automatically generates tasks at the chosen interval.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div className="space-y-1.5">

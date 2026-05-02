@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, Pencil, Trash2, Search, UserCircle2 } from "lucide-react";
@@ -304,7 +304,12 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
 
       <Dialog open={createOpen} onOpenChange={(v) => !v && setCreateOpen(false)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Add New User</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Add New User</DialogTitle>
+            <DialogDescription>
+              Create a portal account by entering the user's name, email, and role.
+            </DialogDescription>
+          </DialogHeader>
           <div className="space-y-4 py-2">
             <UserFormFields form={form} setField={setField} showStatus={false} splitName />
           </div>
@@ -319,6 +324,11 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{isSelfEdit ? "Update Your Email" : `Edit User — ${editTarget?.name}`}</DialogTitle>
+            <DialogDescription>
+              {isSelfEdit
+                ? "Change the email address associated with your account."
+                : "Update this user's profile, role, or status."}
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             {isSelfEdit ? (

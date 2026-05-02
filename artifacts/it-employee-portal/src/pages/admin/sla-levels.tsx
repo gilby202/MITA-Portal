@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Plus, Pencil, Trash2, Zap, Clock } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -77,6 +77,9 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{initial?.id ? "Edit SLA Level" : "New SLA Level"}</DialogTitle>
+          <DialogDescription>
+            Define the response and resolution time targets for tickets at this SLA tier.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           <div className="space-y-1.5">
