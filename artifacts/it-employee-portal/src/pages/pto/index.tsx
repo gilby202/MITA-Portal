@@ -6,6 +6,7 @@ import {
   type PtoRequest,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useUser } from "@clerk/react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,12 +32,22 @@ export default function PTO() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const canApprove = useCanPermission("pto", "approve");
+  const { user } = useUser();
+  const currentUserId = user?.id ?? null;
   const [requestOpen, setRequestOpen] = useState(false);
 
   const decide = async (r: PtoRequest, status: "Approved" | "Denied") => {
-    await update.mutateAsync({ id: r.id, data: { status } });
-    qc.invalidateQueries({ queryKey: getListPtoRequestsQueryKey() });
-    toast({ title: `Request ${status.toLowerCase()}` });
+    try {
+      await update.mutateAsync({ id: r.id, data: { status } });
+      qc.invalidateQueries({ queryKey: getListPtoRequestsQueryKey() });
+      toast({ title: `Request ${status.toLowerCase()}` });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? (err as { response?: { data?: { message?: string } } }).response?.data?.message ?? err.message
+          : "Something went wrong";
+      toast({ title: "Could not update request", description: msg, variant: "destructive" });
+    }
   };
 
   return (
@@ -82,7 +93,7 @@ export default function PTO() {
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge variant="outline" className={`text-white ${statusColor(r.status)}`}>{r.status}</Badge>
-                  {canApprove && r.status === "Pending" && (
+                  {canApprove && r.status === "Pending" && r.userId !== currentUserId && (
                     <>
                       <Button
                         size="sm"

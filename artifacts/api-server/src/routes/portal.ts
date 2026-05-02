@@ -9883,6 +9883,45 @@ router.post("/pto-requests", async (req: AuthedRequest, res) => {
     return;
   }
   await audit(me.id, "pto_request", "pto", ptoId, `${me.name} requested ${body.type} ${start}–${end}`);
+
+  // Notify all users who can approve PTO so they know a request is waiting.
+  // If the requester is the only approver in the company, warn them instead
+  // so they know their request will remain Pending indefinitely. Fire-and-forget.
+  void (async () => {
+    try {
+      const approvers = await pool.query<{ id: string }>(
+        "select id from portal_users where role in ('super_admin','admin','manager') and status = 'active' and id <> $1",
+        [me.id],
+      );
+      if (approvers.rows.length > 0) {
+        await createNotification({
+          recipients: { userIds: approvers.rows.map((r) => r.id) },
+          category: "pto.updated",
+          title: `New PTO request from ${me.name}`,
+          body: `${body.type} · ${start} – ${end} (${lengthDays} day${lengthDays === 1 ? "" : "s"})`,
+          type: "pto.request",
+          entityType: "pto",
+          entityId: ptoId,
+          link: "/pto",
+        });
+      } else {
+        // The submitter is the only person who can approve PTO in this company.
+        await createNotification({
+          recipients: { userId: me.id },
+          category: "pto.updated",
+          title: "No one else can approve your PTO request",
+          body: "Your request is pending, but you are the only approver in this company. Promote another team member to Admin or Manager so your request can be reviewed.",
+          type: "warning",
+          entityType: "pto",
+          entityId: ptoId,
+          link: "/pto",
+        });
+      }
+    } catch (err) {
+      logger.warn({ err, ptoId }, "pto.submit.notify_approvers_failed");
+    }
+  })();
+
   res.status(201).json(api.ListPtoRequestsResponseItem.parse({ id: ptoId, userId: me.id, userName: me.name, type: body.type, startDate: body.startDate, endDate: body.endDate, status: "Pending", notes: body.notes ?? "", approverName: null }));
 });
 
@@ -9915,6 +9954,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
   const updateClient = await pool.connect();
   let updateRow: PtoRow | null = null;
   let notFound = false;
+  let selfApproval = false;
   let overlapViolation: { worstDay: string; department: string | null } | null = null;
   let requesterId: string | null = null;
   try {
@@ -9932,7 +9972,8 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
     } else {
       const existingRow = existing.rows[0];
       requesterId = existingRow.user_id;
-      if (body.status === "Approved") {
+      selfApproval = requesterId === req.portalUser!.id;
+      if (!selfApproval && body.status === "Approved") {
         const department: string | null = existingRow.department ?? null;
         const startStr = toDateString(iso(existingRow.start_date) ?? "");
         const endStr = toDateString(iso(existingRow.end_date) ?? "");
@@ -9952,7 +9993,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
           overlapViolation = { worstDay: violation.worstDay, department };
         }
       }
-      if (!overlapViolation) {
+      if (!selfApproval && !overlapViolation) {
         const updated = await updateClient.query<PtoRow>(
           "update pto_requests set status = $1, notes = concat(notes, $2), approver_id = $3, updated_at = now() where id = $4 returning *",
           [body.status, body.notes ? ` ${body.notes}` : "", req.portalUser!.id, params.id],
@@ -9968,6 +10009,7 @@ router.patch("/pto-requests/:id", requirePermission("approve_pto"), async (req: 
     updateClient.release();
   }
   if (notFound) { res.status(404).json({ message: "PTO request not found" }); return; }
+  if (selfApproval) { res.status(403).json({ message: "You cannot approve your own PTO request" }); return; }
   if (overlapViolation) {
     const overlapMsg = overlapErrorMessage(overlapViolation.department, policy.maxOverlapPerDay, overlapViolation.worstDay);
     if (requesterId) {

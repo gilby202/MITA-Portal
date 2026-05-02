@@ -1,0 +1,18 @@
+[plugin:vite:import-analysis] Failed to resolve import "@clerk/clerk-react" from "src/pages/pto/index.tsx". Does the file exist?
+/home/runner/workspace/artifacts/it-employee-portal/src/pages/pto/index.tsx:9:27
+9  |  } from "@workspace/api-client-react";
+10 |  import { useQueryClient } from "@tanstack/react-query";
+11 |  import { useSession } from "@clerk/clerk-react";
+   |                              ^
+12 |  import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+13 |  import { Button } from "@/components/ui/button";
+    at TransformPluginContext._formatLog (file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:29003:43)
+    at TransformPluginContext.error (file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:29000:14)
+    at normalizeUrl (file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:27123:18)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:27181:32
+    at async Promise.all (index 4)
+    at async TransformPluginContext.transform (file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:27149:4)
+    at async EnvironmentPluginContainer.transform (file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:28801:14)
+    at async loadAndTransform (file:///home/runner/workspace/node_modules/.pnpm/vite@7.3.2_@types+node@25.3.5_jiti@2.6.1_lightningcss@1.31.1_tsx@4.21.0_yaml@2.8.3/node_modules/vite/dist/node/chunks/config.js:22670:26)
+    at async viteTransformMiddleware (file:///home/runner/workspace/node_modules/.pnpm/vite@
