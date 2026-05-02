@@ -38,6 +38,7 @@ export * from "./bulkImportAssetResultRow";
 export * from "./bulkImportAssetRow";
 export * from "./bulkImportAssetsInput";
 export * from "./bulkImportAssetsResult";
+export * from "./bulkRetryClerkCleanupsResult";
 export * from "./checklistCadence";
 export * from "./checklistDefaultTemplate";
 export * from "./checklistItem";

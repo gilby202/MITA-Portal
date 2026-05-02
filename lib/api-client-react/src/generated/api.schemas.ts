@@ -296,6 +296,8 @@ export interface GlobalAuditEntry {
 
 export interface GlobalAuditResponse {
   entries: GlobalAuditEntry[];
+  /** Number of wipe/delete entries with Clerk failures that have not been fully resolved by any subsequent retry. Drives the bulk-retry banner visibility without depending on the paginated entries list. */
+  unresolvedClerkFailureCount: number;
 }
 
 export interface RegenerateCodeResult {
@@ -317,6 +319,12 @@ export interface CompanyStatusResult {
 export interface ClerkOrphansResult {
   entryId: string;
   orphanCount: number;
+}
+
+export interface BulkRetryClerkCleanupsResult {
+  entriesRetried: number;
+  totalRemoved: number;
+  totalFailed: number;
 }
 
 export interface RetryClerkCleanupResult {

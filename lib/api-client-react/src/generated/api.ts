@@ -38,6 +38,7 @@ import type {
   BrandingInput,
   BulkImportAssetsInput,
   BulkImportAssetsResult,
+  BulkRetryClerkCleanupsResult,
   ChecklistCadence,
   ChecklistDefaultTemplate,
   ChecklistItemCreateInput,
@@ -1586,6 +1587,90 @@ export function useGetClerkOrphans<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Bulk-retry Clerk account deletions for all audit entries that have failures (Global Super Admin only)
+ */
+export const getRetryAllClerkCleanupsUrl = () => {
+  return `/api/global/retry-all-clerk-cleanups`;
+};
+
+export const retryAllClerkCleanups = async (
+  options?: RequestInit,
+): Promise<BulkRetryClerkCleanupsResult> => {
+  return customFetch<BulkRetryClerkCleanupsResult>(
+    getRetryAllClerkCleanupsUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getRetryAllClerkCleanupsMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retryAllClerkCleanups>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof retryAllClerkCleanups>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["retryAllClerkCleanups"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof retryAllClerkCleanups>>,
+    void
+  > = () => {
+    return retryAllClerkCleanups(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RetryAllClerkCleanupsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof retryAllClerkCleanups>>
+>;
+
+export type RetryAllClerkCleanupsMutationError = ErrorType<void>;
+
+/**
+ * @summary Bulk-retry Clerk account deletions for all audit entries that have failures (Global Super Admin only)
+ */
+export const useRetryAllClerkCleanups = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof retryAllClerkCleanups>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof retryAllClerkCleanups>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getRetryAllClerkCleanupsMutationOptions(options));
+};
 
 /**
  * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)

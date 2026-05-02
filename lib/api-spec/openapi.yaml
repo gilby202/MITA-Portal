@@ -285,6 +285,19 @@ paths:
         "400": { description: Entry has no failedClerkIds }
         "403": { description: Forbidden }
         "404": { description: Audit entry not found }
+  /global/retry-all-clerk-cleanups:
+    post:
+      operationId: retryAllClerkCleanups
+      tags: [portal]
+      summary: Bulk-retry Clerk account deletions for all audit entries that have failures (Global Super Admin only)
+      responses:
+        "200":
+          description: Bulk retry result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkRetryClerkCleanupsResult"
+        "403": { description: Forbidden }
   /global/audit/{entryId}/retry-clerk-cleanup:
     post:
       operationId: retryClerkCleanup
@@ -3562,7 +3575,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/GlobalAuditEntry"
-      required: [entries]
+        unresolvedClerkFailureCount:
+          type: integer
+          description: Number of wipe/delete entries with Clerk failures that have not been fully resolved by any subsequent retry. Drives the bulk-retry banner visibility without depending on the paginated entries list.
+      required: [entries, unresolvedClerkFailureCount]
     RegenerateCodeResult:
       type: object
       properties:
@@ -3588,6 +3604,13 @@ components:
         entryId: { type: string }
         orphanCount: { type: integer }
       required: [entryId, orphanCount]
+    BulkRetryClerkCleanupsResult:
+      type: object
+      properties:
+        entriesRetried: { type: integer }
+        totalRemoved: { type: integer }
+        totalFailed: { type: integer }
+      required: [entriesRetried, totalRemoved, totalFailed]
     RetryClerkCleanupResult:
       type: object
       properties:

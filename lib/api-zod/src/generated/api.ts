@@ -256,6 +256,15 @@ export const GetClerkOrphansResponse = zod.object({
 });
 
 /**
+ * @summary Bulk-retry Clerk account deletions for all audit entries that have failures (Global Super Admin only)
+ */
+export const RetryAllClerkCleanupsResponse = zod.object({
+  entriesRetried: zod.number(),
+  totalRemoved: zod.number(),
+  totalFailed: zod.number(),
+});
+
+/**
  * @summary Retry deleting the Clerk accounts that failed in an audit log entry (Global Super Admin only)
  */
 export const RetryClerkCleanupParams = zod.object({
@@ -285,6 +294,11 @@ export const ListGlobalAuditResponse = zod.object({
       createdAt: zod.string(),
     }),
   ),
+  unresolvedClerkFailureCount: zod
+    .number()
+    .describe(
+      "Number of wipe\/delete entries with Clerk failures that have not been fully resolved by any subsequent retry. Drives the bulk-retry banner visibility without depending on the paginated entries list.",
+    ),
 });
 
 /**

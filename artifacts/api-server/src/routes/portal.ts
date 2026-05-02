@@ -3165,6 +3165,174 @@ router.get("/global/audit/:entryId/clerk-orphans", requireGSA, async (req: Authe
   res.json({ entryId, orphanCount });
 });
 
+// Shared core logic used by both single-entry and bulk Clerk cleanup retry routes.
+// Deletes the given Clerk IDs, logs a retry_clerk_cleanup audit entry for the source
+// wipe/delete entry, and returns the removed/failed counts.
+async function executeClerkRetryForEntry(
+  actorId: string,
+  sourceEntryId: string,
+  companyId: string,
+  companyName: string,
+  failedClerkIds: string[],
+  extra: Record<string, unknown> = {},
+): Promise<{ removed: number; failed: number }> {
+  const clerkCleanup = await deleteSpecificClerkAccounts(failedClerkIds);
+  await logGlobalAction(
+    actorId,
+    "retry_clerk_cleanup",
+    "company",
+    companyId,
+    `${extra.bulkRetry ? "Bulk retry — " : ""}Clerk cleanup for ${companyName}; removed ${clerkCleanup.removed} account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`,
+    {
+      companyName,
+      clerkAccountsRemoved: clerkCleanup.removed,
+      clerkAccountsFailed: clerkCleanup.failed,
+      failedClerkIds: clerkCleanup.failedClerkIds,
+      retriedEntryId: sourceEntryId,
+      ...extra,
+    },
+  );
+  return { removed: clerkCleanup.removed, failed: clerkCleanup.failed };
+}
+
+// Bulk-retry all wipe/delete entries that still have unresolved Clerk cleanup failures.
+//
+// Resolves the full retry chain in TypeScript (no SQL recursion depth limit) so that
+// historical data with multi-level chains (retry-of-retry) is handled correctly:
+//   1. Load all wipe/delete source entries with recorded Clerk failures.
+//   2. Load every retry_clerk_cleanup entry with its retriedEntryId + metadata.
+//   3. Build a complete map: retryId → canonical wipe/delete source ID by iterating
+//      until stable (handles arbitrary chain depth, cycle-safe with a depth limit).
+//   4. For each source, find the LATEST retry (by created_at) mapped to it.
+//   5. Filter sources that are still unresolved (no retry, or latest still has failures).
+//   6. Process each unresolved source individually (matching per-entry retry semantics).
+router.post("/global/retry-all-clerk-cleanups", requireGSA, async (req: AuthedRequest, res) => {
+  // Step 1: wipe/delete entries that originally recorded Clerk failures.
+  const sourceResult = await pool.query<{
+    id: string; target_id: string | null; metadata: Record<string, unknown>;
+  }>(
+    `select id, target_id, metadata
+     from global_actions_log
+     where action = any($1)
+       and (metadata->>'clerkAccountsFailed')::int > 0
+       and jsonb_array_length(coalesce(metadata->'failedClerkIds','[]'::jsonb)) > 0
+     order by created_at asc`,
+    [["wipe_company", "delete_company"]],
+  );
+  const sourceEntries = sourceResult.rows;
+  if (sourceEntries.length === 0) {
+    res.json({ entriesRetried: 0, totalRemoved: 0, totalFailed: 0 });
+    return;
+  }
+
+  // Step 2: all retry entries (we load all of them to resolve arbitrary chains).
+  type RetryRow = { id: string; retried_entry_id: string; metadata: Record<string, unknown>; created_at: Date };
+  const retryResult = await pool.query<RetryRow>(
+    `select id, metadata->>'retriedEntryId' as retried_entry_id, metadata, created_at
+     from global_actions_log
+     where action = 'retry_clerk_cleanup'
+       and metadata->>'retriedEntryId' is not null`,
+  );
+  const allRetries = retryResult.rows;
+
+  // Step 3: build retryId → canonical source (wipe/delete) id by following chains iteratively.
+  const sourceIds = new Set(sourceEntries.map((s) => s.id));
+  const retryById = new Map(allRetries.map((r) => [r.id, r]));
+  const canonicalOf = new Map<string, string>(); // retryId → wipe/delete sourceId
+
+  function resolveCanonical(startId: string): string | null {
+    const visited = new Set<string>();
+    let current = startId;
+    for (let depth = 0; depth < 50; depth++) {
+      if (visited.has(current)) return null; // cycle guard
+      visited.add(current);
+      if (sourceIds.has(current)) return current; // reached a wipe/delete source
+      const row = retryById.get(current);
+      if (!row) return null; // dangling reference
+      current = row.retried_entry_id;
+    }
+    return null; // exceeded depth limit
+  }
+
+  for (const retry of allRetries) {
+    const canonical = resolveCanonical(retry.retried_entry_id);
+    if (canonical) canonicalOf.set(retry.id, canonical);
+  }
+
+  // Step 4: for each wipe/delete source, find the most recent retry that maps to it.
+  const latestRetryBySource = new Map<string, RetryRow>();
+  for (const retry of allRetries) {
+    const sourceId = canonicalOf.get(retry.id);
+    if (!sourceId) continue;
+    const current = latestRetryBySource.get(sourceId);
+    if (!current || retry.created_at > current.created_at) {
+      latestRetryBySource.set(sourceId, retry);
+    }
+  }
+
+  // Step 5: filter to sources that are still unresolved.
+  const unresolved = sourceEntries.filter((s) => {
+    const latestRetry = latestRetryBySource.get(s.id);
+    if (!latestRetry) return true; // no retry yet
+    const failed = typeof latestRetry.metadata.clerkAccountsFailed === "number"
+      ? latestRetry.metadata.clerkAccountsFailed : 0;
+    const hasIds = Array.isArray(latestRetry.metadata.failedClerkIds)
+      && (latestRetry.metadata.failedClerkIds as unknown[]).length > 0;
+    return failed > 0 && hasIds;
+  });
+
+  const entriesRetried = unresolved.length;
+  if (entriesRetried === 0) {
+    res.json({ entriesRetried: 0, totalRemoved: 0, totalFailed: 0 });
+    return;
+  }
+
+  // Step 6: process each unresolved entry (same per-entry semantics as single retryClerkCleanup).
+  // Use the latest retry's failedClerkIds so we never re-attempt already-removed IDs.
+  let totalRemoved = 0;
+  let totalFailed = 0;
+  const CONCURRENCY = 3;
+  for (let i = 0; i < unresolved.length; i += CONCURRENCY) {
+    const batch = unresolved.slice(i, i + CONCURRENCY);
+    // Process each entry with per-entry error isolation: try/catch inside each item so
+    // one company failure doesn't abort others. On error, count all attempted IDs as failed
+    // so totalFailed accurately reflects the account-level impact.
+    const results = await Promise.all(batch.map(async (sourceEntry) => {
+      const latestRetry = latestRetryBySource.get(sourceEntry.id);
+      const effectiveMetadata = latestRetry?.metadata ?? sourceEntry.metadata;
+      const failedClerkIds = Array.isArray(effectiveMetadata.failedClerkIds)
+        ? (effectiveMetadata.failedClerkIds as string[]).filter((id) => typeof id === "string")
+        : [];
+      if (failedClerkIds.length === 0) return { removed: 0, failed: 0 };
+
+      const companyId = sourceEntry.target_id ?? "unknown";
+      const companyName = typeof sourceEntry.metadata.companyName === "string"
+        ? sourceEntry.metadata.companyName : companyId;
+      try {
+        return await executeClerkRetryForEntry(
+          req.portalUser!.id,
+          sourceEntry.id,
+          companyId,
+          companyName,
+          failedClerkIds,
+          { bulkRetry: true },
+        );
+      } catch (err) {
+        // Unexpected error (e.g. DB outage): report all attempted IDs as failed for accuracy.
+        req.log.warn({ err, sourceEntryId: sourceEntry.id }, "Bulk Clerk cleanup retry error for entry");
+        return { removed: 0, failed: failedClerkIds.length };
+      }
+    }));
+
+    for (const { removed, failed } of results) {
+      totalRemoved += removed;
+      totalFailed += failed;
+    }
+  }
+
+  res.json({ entriesRetried, totalRemoved, totalFailed });
+});
+
 // Retry Clerk account cleanup using the failed Clerk IDs stored in an audit log entry.
 // Works for both wipe_company and delete_company entries (even after the company is deleted)
 // because it reads the failedClerkIds directly from the audit entry metadata.
@@ -3191,49 +3359,122 @@ router.post("/global/audit/:entryId/retry-clerk-cleanup", requireGSA, async (req
     res.status(400).json({ message: "No failed Clerk IDs recorded in this audit entry" });
     return;
   }
-  const clerkCleanup = await deleteSpecificClerkAccounts(failedClerkIds);
   const companyId = entry.target_id ?? "unknown";
   const companyName = typeof entry.metadata.companyName === "string" ? entry.metadata.companyName : companyId;
-  await logGlobalAction(
+
+  // Normalize retriedEntryId: always point back to the original wipe/delete source entry so
+  // that bulk retry chain resolution (which iterates retryId → canonical source) works correctly
+  // regardless of how many prior retries exist. We walk the chain iteratively.
+  let canonicalSourceId = entryId;
+  if (entry.action === "retry_clerk_cleanup") {
+    let cursor: string | null = typeof entry.metadata.retriedEntryId === "string"
+      ? entry.metadata.retriedEntryId : null;
+    const visited = new Set<string>([entryId]);
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor);
+      const parentResult = await pool.query<{ id: string; action: string; metadata: Record<string, unknown> }>(
+        "select id, action, metadata from global_actions_log where id = $1",
+        [cursor],
+      );
+      const parent = parentResult.rows[0];
+      if (!parent) break;
+      if (parent.action !== "retry_clerk_cleanup") {
+        canonicalSourceId = parent.id; // found the wipe/delete root
+        break;
+      }
+      cursor = typeof parent.metadata.retriedEntryId === "string" ? parent.metadata.retriedEntryId : null;
+    }
+  }
+
+  const clerkResult = await executeClerkRetryForEntry(
     req.portalUser!.id,
-    "retry_clerk_cleanup",
-    "company",
+    canonicalSourceId,
     companyId,
-    `Retried Clerk cleanup for ${companyName}; removed ${clerkCleanup.removed} account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`,
-    {
-      companyName,
-      clerkAccountsRemoved: clerkCleanup.removed,
-      clerkAccountsFailed: clerkCleanup.failed,
-      failedClerkIds: clerkCleanup.failedClerkIds,
-      retriedEntryId: entryId,
-    },
+    companyName,
+    failedClerkIds,
   );
-  res.json({ entryId, removed: clerkCleanup.removed, failed: clerkCleanup.failed });
+  res.json({ entryId, removed: clerkResult.removed, failed: clerkResult.failed });
 });
 
 // Global audit log.
 router.get("/global/audit", requireGSA, async (_req, res) => {
   // portal_users join requires withAdminContext so actor_name is visible
   // across all tenants regardless of which tenant the actor belongs to.
-  const rows = await withAdminContext(async () =>
-    pool.query<{
-      id: string; actor_id: string; actor_name: string | null; action: string;
-      target_type: string; target_id: string | null; summary: string;
-      metadata: Record<string, unknown>; created_at: string;
-    }>(`
-      select g.*, u.name as actor_name
-        from global_actions_log g
-        left join portal_users u on u.id = g.actor_id
-       order by g.created_at desc
-       limit 200
-    `),
-  );
-  res.json({ entries: rows.rows.map((r) => ({
-    id: r.id, actorId: r.actor_id, actorName: r.actor_name ?? r.actor_id,
-    action: r.action, targetType: r.target_type, targetId: r.target_id ?? null,
-    summary: r.summary, metadata: r.metadata,
-    createdAt: new Date(r.created_at).toISOString(),
-  })) });
+  const [rows, countResult] = await Promise.all([
+    withAdminContext(async () =>
+      pool.query<{
+        id: string; actor_id: string; actor_name: string | null; action: string;
+        target_type: string; target_id: string | null; summary: string;
+        metadata: Record<string, unknown>; created_at: string;
+      }>(`
+        select g.*, u.name as actor_name
+          from global_actions_log g
+          left join portal_users u on u.id = g.actor_id
+         order by g.created_at desc
+         limit 200
+      `),
+    ),
+    // Count wipe/delete entries still unresolved, using the same chain-resolution logic
+    // as the bulk retry endpoint: walk the full retry chain to find the LATEST retry
+    // regardless of depth. A recursive CTE anchors on direct retries of each source
+    // entry and follows retriedEntryId links to arbitrary depth, capped at 50 to match
+    // the TypeScript MAX_DEPTH and prevent infinite loops on malformed legacy cycles.
+    pool.query<{ count: string }>(`
+      with recursive chain(id, metadata, created_at, source_id, depth) as (
+        -- Anchor: retries pointing directly to a wipe/delete source entry.
+        select r.id, r.metadata, r.created_at, s.id as source_id, 0 as depth
+          from global_actions_log r
+          join global_actions_log s on s.id = r.metadata->>'retriedEntryId'
+         where r.action = 'retry_clerk_cleanup'
+           and s.action = any($1)
+           and (s.metadata->>'clerkAccountsFailed')::int > 0
+           and jsonb_array_length(coalesce(s.metadata->'failedClerkIds','[]'::jsonb)) > 0
+        union all
+        -- Recursive: retries of retries (pre-normalization chains), keeping original source_id.
+        -- Depth capped at 50 (matches TypeScript bulk endpoint MAX_DEPTH) to prevent
+        -- infinite loops on cycles in malformed legacy data.
+        select r.id, r.metadata, r.created_at, c.source_id, c.depth + 1
+          from global_actions_log r
+          join chain c on r.metadata->>'retriedEntryId' = c.id
+         where r.action = 'retry_clerk_cleanup'
+           and c.depth < 50
+      ),
+      latest_retry as (
+        -- Most recent retry anywhere in the chain for each source entry.
+        select distinct on (source_id) source_id, metadata
+          from chain
+         order by source_id, created_at desc
+      )
+      select count(s.id)::int as count
+        from global_actions_log s
+        left join latest_retry lr on lr.source_id = s.id
+       where s.action = any($1)
+         and (s.metadata->>'clerkAccountsFailed')::int > 0
+         and jsonb_array_length(coalesce(s.metadata->'failedClerkIds','[]'::jsonb)) > 0
+         and (
+           -- No retry yet: source itself is unresolved (already filtered by failedClerkIds above).
+           lr.source_id is null
+           -- Latest retry still has failures AND has IDs to retry; matches bulk endpoint's
+           -- effectiveMetadata check which requires failedClerkIds to be non-empty.
+           or (
+             (lr.metadata->>'clerkAccountsFailed')::int > 0
+             and jsonb_array_length(coalesce(lr.metadata->'failedClerkIds','[]'::jsonb)) > 0
+           )
+         )
+    `, [["wipe_company", "delete_company"]]),
+  ]);
+
+  const unresolvedClerkFailureCount = Number(countResult.rows[0]?.count ?? 0);
+
+  res.json({
+    entries: rows.rows.map((r) => ({
+      id: r.id, actorId: r.actor_id, actorName: r.actor_name ?? r.actor_id,
+      action: r.action, targetType: r.target_type, targetId: r.target_id ?? null,
+      summary: r.summary, metadata: r.metadata,
+      createdAt: new Date(r.created_at).toISOString(),
+    })),
+    unresolvedClerkFailureCount,
+  });
 });
 
 router.use(tenantClient);
