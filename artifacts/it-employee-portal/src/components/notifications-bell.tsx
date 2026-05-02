@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useNotificationsRealtimeStatus } from "@/components/notifications-realtime-provider";
+import { CollapsibleNotificationLegend } from "@/components/notification-legend";
 
 function hrefForNotification(entityType?: string | null, entityId?: string | null): string | null {
   if (!entityType || !entityId) return null;
@@ -212,14 +213,17 @@ export function NotificationsBell() {
           )}
         </div>
 
-        <div className="border-t px-4 py-2 text-center">
-          <button
-            onClick={() => { setOpen(false); setLocation("/notifications"); }}
-            className="text-xs text-primary hover:underline"
-            data-testid="header-bell-view-all"
-          >
-            View all notifications
-          </button>
+        <div className="border-t px-4 py-2 space-y-2">
+          <div className="text-center">
+            <button
+              onClick={() => { setOpen(false); setLocation("/notifications"); }}
+              className="text-xs text-primary hover:underline"
+              data-testid="header-bell-view-all"
+            >
+              View all notifications
+            </button>
+          </div>
+          <CollapsibleNotificationLegend compact includeAnnouncement={false} />
         </div>
       </PopoverContent>
     </Popover>

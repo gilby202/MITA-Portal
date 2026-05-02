@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatDistanceToNow } from "date-fns";
 import { useDateFormat } from "@/hooks/use-date-format";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { NotificationLegend } from "@/components/notification-legend";
 
 function hrefForNotification(entityType: string | null | undefined, entityId: string | null | undefined): string | null {
   if (!entityType || !entityId) return null;
@@ -56,6 +57,13 @@ export default function Notifications() {
           </Button>
         </Link>
       </div>
+
+      <Card data-testid="notification-legend-card">
+        <CardContent className="p-4">
+          <p className="text-sm font-semibold mb-3 text-gray-900 dark:text-gray-100">Legend</p>
+          <NotificationLegend />
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="p-0">
