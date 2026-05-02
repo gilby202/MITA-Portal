@@ -11,7 +11,11 @@ export const DEFAULT_DATE_TIME_FORMAT: DateTimeFormatSettings = {
 
 function toDate(d: string | Date | null | undefined): Date | null {
   if (!d) return null;
-  if (d instanceof Date) return d;
+  // Guard against Date instances that are themselves Invalid (NaN time).
+  // date-fns' format() throws RangeError("Invalid time value") on these,
+  // which crashes the React tree. Returning null here funnels them into
+  // the "—" fallback path the formatXxx helpers already use.
+  if (d instanceof Date) return isNaN(d.getTime()) ? null : d;
   const parsed = new Date(d);
   return isNaN(parsed.getTime()) ? null : parsed;
 }

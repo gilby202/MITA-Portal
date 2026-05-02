@@ -468,11 +468,23 @@ function isSameLocalDay(a: string | Date, b: string | Date): boolean {
   );
 }
 
-// The timesheet API returns weekStart/weekEnd as ISO strings pinned to UTC
-// midnight (e.g. "2026-04-27T00:00:00.000Z"). Render them as short dates in
-// Parse a YYYY-MM-DD string as a local date to avoid timezone drift.
+// The timesheet API may return either a bare YYYY-MM-DD ("2026-04-27") OR a
+// full UTC-midnight ISO ("2026-04-27T00:00:00.000Z") for week/day boundaries
+// — the OpenAPI schema declares `format: date` but in practice the server
+// has serialized full ISO strings. Either way we render as a LOCAL date so a
+// PST user viewing their Monday timesheet doesn't see Sunday from a naive
+// `new Date(iso)` (which interprets the Z and shifts back 8 hours).
+//
+// We strip the time component if present, then split on "-" so the result is
+// always anchored to local midnight of the calendar day. If the input is
+// malformed (missing parts, non-numeric) we return an Invalid Date — callers
+// must check for it via the Invalid-Date guard in date-format.ts:toDate.
 function parseDateStr(s: string): Date {
-  const [y, m, d] = s.split("-").map(Number);
+  const datePart = (s ?? "").split("T")[0];
+  const [y, m, d] = datePart.split("-").map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return new Date(NaN);
+  }
   return new Date(y, m - 1, d);
 }
 
