@@ -1987,6 +1987,36 @@ export const ExportUserReportBody = zod.object({
     .boolean()
     .optional()
     .describe("Admin-only — include private manager notes in the export"),
+  delivery: zod
+    .enum(["download", "email"])
+    .optional()
+    .describe(
+      'How to deliver the report. \"download\" (default) returns the PDF\nbytes for the admin to download. \"email\" sends the PDF as an\nattachment to the target user\'s email address and returns JSON.\n',
+    ),
+  emailMessage: zod
+    .string()
+    .optional()
+    .describe(
+      'Optional note included in the body of the email when delivery is \"email\".',
+    ),
+});
+
+export const ExportUserReportResponse = zod.object({
+  delivered: zod.boolean(),
+  recipient: zod.string().describe("Email address the report was sent to."),
+  reportType: zod.enum([
+    "summary",
+    "time_attendance",
+    "tickets",
+    "tasks",
+    "assets",
+    "badges",
+    "full",
+  ]),
+  messageId: zod
+    .string()
+    .optional()
+    .describe("Mail transport message identifier (for logs \/ debugging)."),
 });
 
 /**

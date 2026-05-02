@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ReportFiltersDelivery } from "./reportFiltersDelivery";
 import type { ReportType } from "./reportType";
 
 export interface ReportFilters {
@@ -20,4 +21,11 @@ export interface ReportFilters {
   includeBadges?: boolean;
   /** Admin-only — include private manager notes in the export */
   includeManagerNotes?: boolean;
+  /** How to deliver the report. "download" (default) returns the PDF
+bytes for the admin to download. "email" sends the PDF as an
+attachment to the target user's email address and returns JSON.
+ */
+  delivery?: ReportFiltersDelivery;
+  /** Optional note included in the body of the email when delivery is "email". */
+  emailMessage?: string;
 }

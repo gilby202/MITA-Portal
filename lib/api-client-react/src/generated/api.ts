@@ -73,6 +73,7 @@ import type {
   DashboardResponse,
   DateTimeFormatSettings,
   DeleteCompanyResult,
+  EmailReportResult,
   ExportAssetsCsvParams,
   ExportLogInput,
   Feature,
@@ -5707,8 +5708,8 @@ export const exportUserReport = async (
   userId: string,
   reportFilters?: ReportFilters,
   options?: RequestInit,
-): Promise<Blob> => {
-  return customFetch<Blob>(getExportUserReportUrl(userId), {
+): Promise<Blob | EmailReportResult> => {
+  return customFetch<Blob | EmailReportResult>(getExportUserReportUrl(userId), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },

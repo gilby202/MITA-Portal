@@ -2314,6 +2314,20 @@ export const ReportType = {
   full: "full",
 } as const;
 
+/**
+ * How to deliver the report. "download" (default) returns the PDF
+bytes for the admin to download. "email" sends the PDF as an
+attachment to the target user's email address and returns JSON.
+
+ */
+export type ReportFiltersDelivery =
+  (typeof ReportFiltersDelivery)[keyof typeof ReportFiltersDelivery];
+
+export const ReportFiltersDelivery = {
+  download: "download",
+  email: "email",
+} as const;
+
 export interface ReportFilters {
   reportType?: ReportType;
   /** ISO date string (YYYY-MM-DD) — start of date range */
@@ -2327,6 +2341,22 @@ export interface ReportFilters {
   includeBadges?: boolean;
   /** Admin-only — include private manager notes in the export */
   includeManagerNotes?: boolean;
+  /** How to deliver the report. "download" (default) returns the PDF
+bytes for the admin to download. "email" sends the PDF as an
+attachment to the target user's email address and returns JSON.
+ */
+  delivery?: ReportFiltersDelivery;
+  /** Optional note included in the body of the email when delivery is "email". */
+  emailMessage?: string;
+}
+
+export interface EmailReportResult {
+  delivered: boolean;
+  /** Email address the report was sent to. */
+  recipient: string;
+  reportType: ReportType;
+  /** Mail transport message identifier (for logs / debugging). */
+  messageId?: string;
 }
 
 export type RoleQueryParameter = UserRole;

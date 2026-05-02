@@ -172,10 +172,12 @@ function defaultDateTo() {
 function ExportReportDialog({
   userId,
   targetName,
+  targetEmail,
   isAdminViewer,
 }: {
   userId: string;
   targetName: string;
+  targetEmail?: string | null;
   isAdminViewer: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -188,16 +190,20 @@ function ExportReportDialog({
   const [includeAssets, setIncludeAssets] = useState(true);
   const [includeBadges, setIncludeBadges] = useState(true);
   const [includeManagerNotes, setIncludeManagerNotes] = useState(false);
+  const [delivery, setDelivery] = useState<"download" | "email">("download");
+  const [emailMessage, setEmailMessage] = useState("");
   const [downloading, setDownloading] = useState(false);
   const { toast } = useToast();
 
   const selectedOpt = REPORT_TYPE_OPTIONS.find((o) => o.value === reportType)!;
   const needsDateRange = selectedOpt?.needsDateRange ?? false;
+  const canEmail = isAdminViewer && !!targetEmail;
+  const effectiveDelivery = canEmail ? delivery : "download";
 
-  const handleDownload = async () => {
+  const handleSubmit = async () => {
     setDownloading(true);
     try {
-      const body: Record<string, unknown> = { reportType };
+      const body: Record<string, unknown> = { reportType, delivery: effectiveDelivery };
       if (needsDateRange) {
         body.dateFrom = dateFrom;
         body.dateTo = dateTo;
@@ -209,6 +215,9 @@ function ExportReportDialog({
         body.includeAssets = includeAssets;
         body.includeBadges = includeBadges;
         if (isAdminViewer) body.includeManagerNotes = includeManagerNotes;
+      }
+      if (effectiveDelivery === "email" && emailMessage.trim()) {
+        body.emailMessage = emailMessage.trim();
       }
 
       const resp = await fetch(`/api/users/${userId}/report`, {
@@ -223,21 +232,30 @@ function ExportReportDialog({
         throw new Error((err as { message?: string }).message ?? `HTTP ${resp.status}`);
       }
 
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      const safeName = targetName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 40) || "user";
-      link.download = `report_${reportType}_${safeName}_${new Date().toISOString().slice(0, 10)}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      setOpen(false);
-      toast({ title: "Report downloaded successfully" });
+      if (effectiveDelivery === "email") {
+        await resp.json().catch(() => null);
+        setOpen(false);
+        toast({
+          title: "Report emailed",
+          description: `Sent to ${targetEmail}`,
+        });
+      } else {
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        const safeName = targetName.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 40) || "user";
+        link.download = `report_${reportType}_${safeName}_${new Date().toISOString().slice(0, 10)}.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        setOpen(false);
+        toast({ title: "Report downloaded successfully" });
+      }
     } catch (err) {
       toast({
-        title: "Export failed",
+        title: effectiveDelivery === "email" ? "Email failed" : "Export failed",
         description: err instanceof Error ? err.message : "Could not generate report",
         variant: "destructive",
       });
@@ -308,6 +326,51 @@ function ExportReportDialog({
                     value={dateTo}
                     onChange={(e) => setDateTo(e.target.value)}
                   />
+                </div>
+              </div>
+            )}
+
+            {isAdminViewer && (
+              <div className="space-y-1.5">
+                <Label>Delivery</Label>
+                <div className="space-y-2 rounded-md border p-3">
+                  <div className="flex items-start gap-2">
+                    <Switch
+                      id="export-delivery-email"
+                      checked={delivery === "email"}
+                      disabled={!canEmail}
+                      onCheckedChange={(v) => setDelivery(v ? "email" : "download")}
+                      data-testid="switch-send-email"
+                    />
+                    <div className="flex-1">
+                      <Label
+                        htmlFor="export-delivery-email"
+                        className={`font-normal cursor-pointer text-sm ${!canEmail ? "text-muted-foreground" : ""}`}
+                      >
+                        Send to employee's email
+                      </Label>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {targetEmail
+                          ? `Will email the PDF to ${targetEmail}.`
+                          : "This user has no email address on file."}
+                      </p>
+                    </div>
+                  </div>
+                  {delivery === "email" && canEmail && (
+                    <div className="space-y-1.5 pt-1">
+                      <Label htmlFor="export-email-message" className="text-xs">
+                        Optional message (included in the email body)
+                      </Label>
+                      <Textarea
+                        id="export-email-message"
+                        value={emailMessage}
+                        onChange={(e) => setEmailMessage(e.target.value)}
+                        placeholder="e.g. Here's your annual review summary."
+                        rows={3}
+                        data-testid="input-email-message"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -385,11 +448,16 @@ function ExportReportDialog({
             >
               Cancel
             </Button>
-            <Button onClick={handleDownload} disabled={downloading}>
+            <Button onClick={handleSubmit} disabled={downloading} data-testid="button-export-submit">
               {downloading ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                  Generating…
+                  {effectiveDelivery === "email" ? "Sending…" : "Generating…"}
+                </>
+              ) : effectiveDelivery === "email" ? (
+                <>
+                  <Mail className="h-3.5 w-3.5 mr-1.5" />
+                  Send by email
                 </>
               ) : (
                 <>
@@ -2678,6 +2746,7 @@ export default function PublicProfilePage() {
             <ExportReportDialog
               userId={userId}
               targetName={profile.name}
+              targetEmail={profile.email ?? null}
               isAdminViewer={isAdminish}
             />
           )}

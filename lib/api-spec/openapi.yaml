@@ -1108,12 +1108,17 @@ paths:
               $ref: "#/components/schemas/ReportFilters"
       responses:
         "200":
-          description: PDF report
+          description: PDF report (when delivery is "download") or email send result (when delivery is "email")
           content:
             application/pdf:
               schema:
                 type: string
                 format: binary
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailReportResult"
+        "400":
+          description: Invalid request (missing recipient email, etc.)
         "403":
           description: Forbidden
         "404":
@@ -5892,3 +5897,27 @@ components:
         includeManagerNotes:
           type: boolean
           description: Admin-only — include private manager notes in the export
+        delivery:
+          type: string
+          enum: [download, email]
+          description: |
+            How to deliver the report. "download" (default) returns the PDF
+            bytes for the admin to download. "email" sends the PDF as an
+            attachment to the target user's email address and returns JSON.
+        emailMessage:
+          type: string
+          description: Optional note included in the body of the email when delivery is "email".
+    EmailReportResult:
+      type: object
+      required: [delivered, recipient, reportType]
+      properties:
+        delivered:
+          type: boolean
+        recipient:
+          type: string
+          description: Email address the report was sent to.
+        reportType:
+          $ref: "#/components/schemas/ReportType"
+        messageId:
+          type: string
+          description: Mail transport message identifier (for logs / debugging).

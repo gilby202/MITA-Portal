@@ -49,6 +49,7 @@ import {
   type AssetRow,
   type BadgeRow,
 } from "../lib/pdfReport";
+import { sendMail } from "../lib/mailer";
 import {
   defaultLinkFor,
   notificationFromRow,
@@ -6738,6 +6739,20 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
     return;
   }
 
+  const delivery = body.delivery === "email" ? "email" : "download";
+  const emailMessage = typeof body.emailMessage === "string" ? body.emailMessage.trim() : "";
+
+  if (delivery === "email") {
+    if (!isAdminish) {
+      res.status(403).json({ message: "Only admins or the user's manager can email reports" });
+      return;
+    }
+    if (!user.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email)) {
+      res.status(400).json({ message: "Target user does not have a valid email address on file" });
+      return;
+    }
+  }
+
   const dateTo = body.dateTo ? new Date(String(body.dateTo)) : new Date();
   const dateFrom = body.dateFrom
     ? new Date(String(body.dateFrom))
@@ -6895,10 +6910,65 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
 
   const safeName = user.name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) || "user";
   const stamp = new Date().toISOString().slice(0, 10);
+  const filename = `report_${reportType}_${safeName}_${stamp}.pdf`;
+
+  if (delivery === "email") {
+    const recipient = user.email!;
+    const reportLabel = reportType.replace(/_/g, " ");
+    const intro = `Hi ${user.name},\n\n${viewer.name} has shared your ${reportLabel} report. The PDF is attached to this email.`;
+    const note = emailMessage ? `\n\nMessage from ${viewer.name}:\n${emailMessage}` : "";
+    const text = `${intro}${note}\n\n— My IT Assistance Employee Portal`;
+
+    let sendResult;
+    try {
+      sendResult = await sendMail({
+        to: recipient,
+        subject: `Your ${reportLabel} report`,
+        text,
+        category: "profile_report",
+        attachments: [
+          {
+            filename,
+            contentType: "application/pdf",
+            content: Buffer.from(bytes),
+          },
+        ],
+      });
+    } catch (err) {
+      logger.error({ err, userId, reportType }, "report.email.send_failed");
+      res.status(502).json({
+        message: err instanceof Error ? err.message : "Failed to send email",
+      });
+      return;
+    }
+
+    await pool.query(
+      `INSERT INTO profile_audit_log (id, actor_id, actor_role, target_user_id, scope, field, summary)
+       VALUES ($1, $2, $3, $4, 'report_email', $5, $6)`,
+      [
+        id("pal"),
+        viewer.id,
+        viewer.role,
+        userId,
+        reportType,
+        `${viewer.name} emailed a ${reportType} PDF report to ${user.name} <${recipient}>`,
+      ],
+    );
+
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json({
+      delivered: sendResult.delivered,
+      recipient,
+      reportType,
+      messageId: sendResult.messageId,
+    });
+    return;
+  }
+
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader(
     "Content-Disposition",
-    `attachment; filename="report_${reportType}_${safeName}_${stamp}.pdf"`,
+    `attachment; filename="${filename}"`,
   );
   res.setHeader("Content-Length", String(bytes.byteLength));
   res.setHeader("Cache-Control", "private, no-store");
