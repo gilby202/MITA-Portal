@@ -3,8 +3,8 @@ import { toPng } from "html-to-image";
 import {
   useGetSession,
   useGetTimeClockStatus,
-  useGetActivityMonitoringSettings,
-  getGetActivityMonitoringSettingsQueryKey,
+  useGetMyActivityMonitoringSettings,
+  getGetMyActivityMonitoringSettingsQueryKey,
   getGetTimeClockStatusQueryKey,
   customFetch,
 } from "@workspace/api-client-react";
@@ -185,9 +185,9 @@ async function postActivityEvent(kind: string, detail?: string): Promise<void> {
  */
 export function useActivityCapture(): void {
   const session = useGetSession();
-  const settings = useGetActivityMonitoringSettings({
+  const settings = useGetMyActivityMonitoringSettings({
     query: {
-      queryKey: getGetActivityMonitoringSettingsQueryKey(),
+      queryKey: getGetMyActivityMonitoringSettingsQueryKey(),
       refetchInterval: 60_000,
       refetchOnWindowFocus: true,
     },

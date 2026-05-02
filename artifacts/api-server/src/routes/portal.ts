@@ -4273,6 +4273,18 @@ router.get("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
   );
 });
 
+// Read-only mirror of the admin GET above, accessible to any authenticated
+// portal user. The capture pipeline + disclosure badge / acknowledgement
+// modal need to know the current cadence and retention so technicians can
+// be informed and so the loop knows when to fire — none of that is sensitive
+// (it's the very data we have to disclose to the user). Write access stays
+// on the /admin/ endpoint, gated by role.
+router.get("/me/activity-monitoring", async (_req: AuthedRequest, res) => {
+  res.json(
+    api.GetMyActivityMonitoringSettingsResponse.parse(await getActivityMonitoringSettings()),
+  );
+});
+
 router.put("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
   // Per Task #190 spec: both `admin` and `super_admin` may toggle and
   // configure activity monitoring. (Read-only GET above already allows

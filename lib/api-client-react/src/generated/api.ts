@@ -14267,6 +14267,90 @@ export const useUpdateActivityMonitoringSettings = <
 };
 
 /**
+ * Mirror of GET /admin/activity-monitoring, but readable by any authenticated
+portal user. Returns only the non-sensitive enabled/intervalMinutes/retentionDays
+triple — needed by the technician-facing capture loop and disclosure badge.
+
+ * @summary Get the read-only activity-monitoring config for the current user's tenant
+ */
+export const getGetMyActivityMonitoringSettingsUrl = () => {
+  return `/api/me/activity-monitoring`;
+};
+
+export const getMyActivityMonitoringSettings = async (
+  options?: RequestInit,
+): Promise<ActivityMonitoringSettings> => {
+  return customFetch<ActivityMonitoringSettings>(
+    getGetMyActivityMonitoringSettingsUrl(),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetMyActivityMonitoringSettingsQueryKey = () => {
+  return [`/api/me/activity-monitoring`] as const;
+};
+
+export const getGetMyActivityMonitoringSettingsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetMyActivityMonitoringSettingsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>
+  > = ({ signal }) =>
+    getMyActivityMonitoringSettings({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMyActivityMonitoringSettingsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>
+>;
+export type GetMyActivityMonitoringSettingsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the read-only activity-monitoring config for the current user's tenant
+ */
+
+export function useGetMyActivityMonitoringSettings<
+  TData = Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getMyActivityMonitoringSettings>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMyActivityMonitoringSettingsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
  * @summary Record a portal screenshot captured by the current user during an open shift
  */
 export const getRecordActivityScreenshotUrl = () => {

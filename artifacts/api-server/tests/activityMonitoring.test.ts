@@ -337,6 +337,32 @@ test("(3) /:id/file route enforces tenant + role: 403 for ALL non-admins, 404 cr
   assert.equal(cross.status, 404);
 });
 
+test("(3a) GET /me/activity-monitoring is readable by ALL authenticated portal users (incl. technicians)", async () => {
+  // The capture loop + disclosure badge live in the technician's tab, so
+  // technicians MUST be able to read enabled/intervalMinutes/retentionDays
+  // — otherwise capture never runs and disclosure never shows. The admin-
+  // only PUT is unaffected; this test covers the read path.
+  const tech = await api<{
+    enabled: boolean;
+    intervalMinutes: number;
+    retentionDays: number;
+  }>(`/me/activity-monitoring`, { userId: TECH_A });
+  assert.equal(tech.status, 200, "technician must be able to read /me/activity-monitoring");
+  assert.equal(typeof tech.body.enabled, "boolean");
+  assert.equal(typeof tech.body.intervalMinutes, "number");
+  assert.equal(typeof tech.body.retentionDays, "number");
+
+  // Admin sees the same shape via the same /me/ endpoint.
+  const admin = await api(`/me/activity-monitoring`, { userId: ADMIN_A });
+  assert.equal(admin.status, 200);
+
+  // The admin-only GET should still 403 for technicians (proves the two
+  // endpoints are independent and we did not accidentally widen the admin
+  // surface).
+  const adminGetAsTech = await api(`/admin/activity-monitoring`, { userId: TECH_A });
+  assert.equal(adminGetAsTech.status, 403);
+});
+
 test("(3b) /storage/objects/* denies screenshot paths even unauthenticated (RLS-bypass denylist)", async () => {
   // Pull an existing screenshot row directly so we can hit its object_path
   // through the generic /storage/objects/* route. We reach in via admin

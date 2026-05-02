@@ -1,9 +1,9 @@
 import { useState } from "react";
 import {
   useGetSession,
-  useGetActivityMonitoringSettings,
+  useGetMyActivityMonitoringSettings,
   getGetSessionQueryKey,
-  getGetActivityMonitoringSettingsQueryKey,
+  getGetMyActivityMonitoringSettingsQueryKey,
   customFetch,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -33,9 +33,9 @@ import {
  */
 export function ActivityMonitoringIndicator() {
   const session = useGetSession();
-  const settings = useGetActivityMonitoringSettings({
+  const settings = useGetMyActivityMonitoringSettings({
     query: {
-      queryKey: getGetActivityMonitoringSettingsQueryKey(),
+      queryKey: getGetMyActivityMonitoringSettingsQueryKey(),
       refetchInterval: 60_000,
     },
   });

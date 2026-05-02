@@ -2832,6 +2832,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/ActivityMonitoringSettings"
         "403": { description: Forbidden }
+  /me/activity-monitoring:
+    get:
+      operationId: getMyActivityMonitoringSettings
+      tags: [portal]
+      summary: Get the read-only activity-monitoring config for the current user's tenant
+      description: |
+        Mirror of GET /admin/activity-monitoring, but readable by any authenticated
+        portal user. Returns only the non-sensitive enabled/intervalMinutes/retentionDays
+        triple — needed by the technician-facing capture loop and disclosure badge.
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityMonitoringSettings"
   /activity-screenshots:
     post:
       operationId: recordActivityScreenshot

@@ -5259,6 +5259,43 @@ export const UpdateActivityMonitoringSettingsResponse = zod
   );
 
 /**
+ * Mirror of GET /admin/activity-monitoring, but readable by any authenticated
+portal user. Returns only the non-sensitive enabled/intervalMinutes/retentionDays
+triple — needed by the technician-facing capture loop and disclosure badge.
+
+ * @summary Get the read-only activity-monitoring config for the current user's tenant
+ */
+export const getMyActivityMonitoringSettingsResponseRetentionDaysMin = 7;
+export const getMyActivityMonitoringSettingsResponseRetentionDaysMax = 90;
+
+export const GetMyActivityMonitoringSettingsResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Master switch. Off by default. When off, no screenshots are captured for any user in the tenant.",
+      ),
+    intervalMinutes: zod
+      .union([
+        zod.literal(5),
+        zod.literal(10),
+        zod.literal(15),
+        zod.literal(30),
+      ])
+      .describe("How often a clocked-in user's portal viewport is rasterized."),
+    retentionDays: zod
+      .number()
+      .min(getMyActivityMonitoringSettingsResponseRetentionDaysMin)
+      .max(getMyActivityMonitoringSettingsResponseRetentionDaysMax)
+      .describe(
+        "Screenshots older than this are deleted by the daily retention sweep. Default 30, max 90.",
+      ),
+  })
+  .describe(
+    "Per-tenant config for the in-portal screenshot monitor. When `enabled` is false the capture pipeline is dormant; admins can still review historical screenshots.",
+  );
+
+/**
  * @summary Record a portal screenshot captured by the current user during an open shift
  */
 
