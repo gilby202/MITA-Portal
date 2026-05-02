@@ -27,6 +27,7 @@ export type PortalUser = {
   avatarUrl?: string | null;
   companyId: string;
   globalSuperAdmin?: boolean;
+  monitoringAcknowledgedAt?: string | null;
 };
 
 export type AuthedRequest = Request & {

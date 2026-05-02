@@ -2,6 +2,7 @@ import { useGetSession } from "@workspace/api-client-react";
 import { BrandingUpload } from "@/components/branding-upload";
 import { CompanyCodeCard } from "@/components/company-code-card";
 import { TimeClockSettingsCard } from "./time-clock-settings";
+import { ActivityMonitoringSettingsCard } from "./activity-monitoring-settings";
 import { SchedulesCard } from "./schedules";
 import { AdminTimesheetsCard } from "./timesheets";
 import { UsersCard } from "./users";
@@ -150,6 +151,13 @@ export default function Admin() {
                 description="Configure activity check intervals, auto-clock-out rules, and the schedule reminder banner."
               />
               <TimeClockSettingsCard />
+            </div>
+            <div>
+              <SectionHeader
+                title="Activity Screenshots"
+                description="Optional. When enabled, periodically captures the portal page each clocked-in employee is viewing for admin review."
+              />
+              <ActivityMonitoringSettingsCard />
             </div>
             <div>
               <SectionHeader

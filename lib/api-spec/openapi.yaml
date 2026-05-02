@@ -3760,6 +3760,10 @@ components:
         globalSuperAdmin:
           type: boolean
           description: True if this user has Global Super Admin access (above all per-company roles).
+        monitoringAcknowledgedAt:
+          type: string
+          nullable: true
+          description: Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.
       required: [id, name, email, role, department, status, ptoBalanceHours, isOnline]
     SessionResponse:
       type: object

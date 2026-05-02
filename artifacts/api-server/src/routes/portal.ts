@@ -115,6 +115,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     avatarUrl: row.avatar_url ?? null,
     companyId: row.company_id ?? "co-demo",
     globalSuperAdmin: Boolean(row.global_super_admin),
+    monitoringAcknowledgedAt: iso(row.monitoring_acknowledged_at),
   };
 }
 

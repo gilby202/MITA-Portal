@@ -46,6 +46,12 @@ export const GetSessionResponse = zod.object({
       .describe(
         "True if this user has Global Super Admin access (above all per-company roles).",
       ),
+    monitoringAcknowledgedAt: zod
+      .string()
+      .nullish()
+      .describe(
+        "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
+      ),
   }),
   permissions: zod.array(zod.string()),
   demoAccounts: zod.array(
@@ -76,6 +82,12 @@ export const GetSessionResponse = zod.object({
         .optional()
         .describe(
           "True if this user has Global Super Admin access (above all per-company roles).",
+        ),
+      monitoringAcknowledgedAt: zod
+        .string()
+        .nullish()
+        .describe(
+          "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
         ),
     }),
   ),
@@ -4856,6 +4868,12 @@ export const ListUsersResponseItem = zod.object({
     .describe(
       "True if this user has Global Super Admin access (above all per-company roles).",
     ),
+  monitoringAcknowledgedAt: zod
+    .string()
+    .nullish()
+    .describe(
+      "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
+    ),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
 
@@ -4933,6 +4951,12 @@ export const UpdateUserResponse = zod.object({
     .optional()
     .describe(
       "True if this user has Global Super Admin access (above all per-company roles).",
+    ),
+  monitoringAcknowledgedAt: zod
+    .string()
+    .nullish()
+    .describe(
+      "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
     ),
 });
 

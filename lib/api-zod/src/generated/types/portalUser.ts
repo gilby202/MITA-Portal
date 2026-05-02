@@ -23,4 +23,6 @@ export interface PortalUser {
   avatarUrl?: string | null;
   /** True if this user has Global Super Admin access (above all per-company roles). */
   globalSuperAdmin?: boolean;
+  /** Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged. */
+  monitoringAcknowledgedAt?: string | null;
 }

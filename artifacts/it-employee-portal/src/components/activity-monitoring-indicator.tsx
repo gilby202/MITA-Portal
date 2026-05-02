@@ -1,0 +1,123 @@
+import { useState } from "react";
+import {
+  useGetSession,
+  useGetActivityMonitoringSettings,
+  getGetSessionQueryKey,
+} from "@workspace/api-client-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Camera } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+/**
+ * Renders both the persistent "monitoring active" indicator badge and the
+ * one-time acknowledgement modal that's required before any capture can fire.
+ * Both pieces look at the same two queries so they stay in sync, but they're
+ * intentionally bundled into a single component so the App.tsx mount site
+ * stays a single line.
+ */
+export function ActivityMonitoringIndicator(): JSX.Element | null {
+  const session = useGetSession();
+  const settings = useGetActivityMonitoringSettings({
+    query: { refetchInterval: 60_000 },
+  });
+  const qc = useQueryClient();
+  const [submitting, setSubmitting] = useState(false);
+
+  const enabled = settings.data?.enabled === true;
+  const user = session.data?.user;
+  if (!enabled || !user) return null;
+
+  const acknowledged = Boolean(user.monitoringAcknowledgedAt);
+
+  const handleAcknowledge = async () => {
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/me/acknowledge-monitoring", { method: "POST" });
+      if (!res.ok) throw new Error("Failed to record acknowledgement");
+      // Refetch session so monitoringAcknowledgedAt flips immediately,
+      // unmounting the modal and unblocking the capture hook.
+      await qc.invalidateQueries({ queryKey: getGetSessionQueryKey() });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <>
+      {/* The persistent badge. The data-activity-monitor-ui attribute lets
+          the capture hook filter the indicator out of the rendered PNG so the
+          screenshot doesn't include this UI redundantly. */}
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div
+              data-activity-monitor-ui="true"
+              data-testid="activity-monitor-indicator"
+              className="fixed bottom-4 right-4 z-40 flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 shadow-md"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              Activity monitoring on
+            </div>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="max-w-xs">
+            Periodic screenshots of this portal page are recorded while you are
+            clocked in, so administrators can review your activity. They are
+            never captured outside this tab and never include your screen.
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+
+      <Dialog open={!acknowledged} onOpenChange={() => { /* blocking */ }}>
+        <DialogContent
+          data-testid="activity-monitor-ack-modal"
+          className="max-w-md"
+          onInteractOutside={(e) => e.preventDefault()}
+          onEscapeKeyDown={(e) => e.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle>Activity monitoring is on for this workspace</DialogTitle>
+            <DialogDescription className="space-y-3 pt-2 text-left">
+              <span className="block">
+                Your administrator has enabled activity screenshots. While you are
+                clocked in, this portal will periodically capture an image of the
+                page you are viewing and store it for review.
+              </span>
+              <span className="block">
+                Screenshots come <strong>only from this browser tab</strong>. They
+                do not capture your screen, other apps, your camera, or your
+                microphone. Captures pause when this tab is hidden and stop
+                entirely when you clock out.
+              </span>
+              <span className="block">
+                You must acknowledge this notice before continuing.
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              onClick={handleAcknowledge}
+              disabled={submitting}
+              data-testid="button-acknowledge-monitoring"
+            >
+              {submitting ? "Saving…" : "I understand, continue"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

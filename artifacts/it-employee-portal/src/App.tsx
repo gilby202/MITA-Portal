@@ -8,6 +8,8 @@ import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
 import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
+import { ActivityMonitoringIndicator } from "@/components/activity-monitoring-indicator";
+import { useActivityCapture } from "@/hooks/use-activity-capture";
 import Portal from "@/pages/portal";
 import Tickets from "@/pages/tickets";
 import TicketDetail from "@/pages/tickets/detail";
@@ -272,6 +274,17 @@ function MyProfileRedirect() {
   return <Redirect to={`/users/${session.user.id}`} />;
 }
 
+/**
+ * Mounts the activity-screenshot capture loop and the persistent indicator
+ * badge / acknowledgement modal. Lives inside ProtectedRoute (i.e. only when
+ * signed in) so the queries it makes always have credentials available.
+ * Renders nothing visible besides the indicator/modal.
+ */
+function ActivityMonitoringMount() {
+  useActivityCapture();
+  return <ActivityMonitoringIndicator />;
+}
+
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
 
@@ -281,6 +294,7 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
   return (
     <Layout>
       <Component />
+      <ActivityMonitoringMount />
     </Layout>
   );
 }
