@@ -3023,27 +3023,49 @@ const TENANT_WIPE_ORDER = [
 export async function wipeTenantData(companyId: string): Promise<void> {
   await withAdminContext(async () => {
     // SECURITY: delete the underlying object-storage files BEFORE the row
-    // cascade runs. The generic /storage/objects/* route uses the row in
+    // cascade runs, and ABORT the entire wipe if any file delete fails.
+    // The generic /storage/objects/* route uses the row in
     // activity_screenshots as a denylist marker — once the row is gone, the
-    // gate goes away. If the file delete failed and we'd already removed
-    // rows, an orphaned screenshot file would become servable to any
-    // authenticated user. By deleting files first we keep the denylist
-    // intact across any partial failure.
-    const screenshotRows = await pool.query<{ object_path: string; thumb_object_path: string }>(
-      "select object_path, thumb_object_path from activity_screenshots where company_id = $1",
+    // gate goes away. If we removed rows while a file failed to delete, the
+    // orphaned screenshot file would become servable to any authenticated
+    // user. By failing fast on any file-delete error we preserve the
+    // invariant that EVERY screenshot is either (file present + row present)
+    // or (file gone + row gone); the admin can retry the wipe and the
+    // already-deleted files are idempotent on the second pass.
+    const screenshotRows = await pool.query<{ id: string; object_path: string; thumb_object_path: string }>(
+      "select id, object_path, thumb_object_path from activity_screenshots where company_id = $1",
       [companyId],
     );
+    const failedRowIds: string[] = [];
     for (const row of screenshotRows.rows) {
+      let allFilesGone = true;
       for (const path of [row.object_path, row.thumb_object_path].filter(Boolean)) {
         try {
           await objectStorageService.deleteObjectByEntityPath(path);
         } catch (err) {
+          allFilesGone = false;
           logger.warn(
-            { err, companyId, objectPath: path },
+            { err, companyId, objectPath: path, screenshotId: row.id },
             "wipe.activity_screenshot_file_delete_failed",
           );
         }
       }
+      if (!allFilesGone) failedRowIds.push(row.id);
+    }
+    if (failedRowIds.length > 0) {
+      // Abort: do NOT delete any tenant rows. The screenshot rows we
+      // couldn't fully clean up stay in place to keep gating their orphan
+      // files; everything else for the tenant is also untouched so the
+      // wipe is atomic from the admin's perspective. Throw so the caller
+      // (route handler) surfaces a 5xx instead of falsely reporting
+      // success.
+      logger.error(
+        { companyId, unremovable: failedRowIds.length, total: screenshotRows.rows.length },
+        "wipe.aborted_due_to_file_delete_failures",
+      );
+      throw new Error(
+        `wipeTenantData aborted: ${failedRowIds.length}/${screenshotRows.rows.length} screenshot file(s) could not be deleted from object storage; retry after resolving the storage failure`,
+      );
     }
     for (const table of TENANT_WIPE_ORDER) {
       await pool.query(`delete from ${table} where company_id = $1`, [companyId]);

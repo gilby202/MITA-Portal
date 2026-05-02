@@ -90,13 +90,19 @@ async function api<T = unknown>(
 
 // Capture every deleteObjectByEntityPath call so we can assert wipe + retention
 // invoked it. We don't actually want to hit GCS from the test process, so we
-// stub the method to just record + resolve.
+// stub the method to just record + resolve. `failPaths` lets a single test
+// (4b) force a delete failure for specific paths to exercise the wipe abort
+// path; tests are responsible for clearing it after use.
 const deletedPaths: string[] = [];
+const failPaths = new Set<string>();
 const origDelete = ObjectStorageService.prototype.deleteObjectByEntityPath;
 ObjectStorageService.prototype.deleteObjectByEntityPath = async function (
   this: InstanceType<typeof ObjectStorageService>,
   objectPath: string,
 ): Promise<boolean> {
+  if (failPaths.has(objectPath)) {
+    throw new Error(`stub: forced delete failure for ${objectPath}`);
+  }
   deletedPaths.push(objectPath);
   return true;
 };
@@ -399,6 +405,106 @@ test("(3b) /storage/objects/* denies screenshot paths even unauthenticated (RLS-
   assert.equal(crossTenant.status, 403);
 });
 
+test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delete fails", async () => {
+  // Seed: ensure tenant A has at least one screenshot row by inserting via
+  // the capture endpoint as the clocked-in tech. Use a unique path so we
+  // can isolate the forced-failure target.
+  const failPath = `/objects/test-${RUN}-wipefail`;
+  const r = await api(
+    "/activity-screenshots",
+    {
+      method: "POST",
+      userId: TECH_A,
+      body: {
+        objectPath: failPath,
+        routePath: "/dashboard",
+        width: 1280,
+        height: 720,
+        bytes: 9_999,
+      },
+    },
+  );
+  assert.equal(r.status, 201);
+
+  // Force the stub to throw for this specific object path on the next
+  // delete call. This simulates a transient GCS / RLS error during wipe.
+  failPaths.add(failPath);
+
+  // Snapshot row count BEFORE wipe so we can assert nothing was deleted.
+  // We expect 2 rows: 1 from (1e) and 1 from this test's seed. tenantClient
+  // defers COMMIT to res.on("finish"), so poll until both are visible
+  // (otherwise we'd race and observe 1 row pre-wipe but 2 post-wipe,
+  // making the "no deletes" check spuriously fail).
+  let beforeRows = 0;
+  for (let i = 0; i < 50; i++) {
+    const q = await withAdminContext(() =>
+      pool.query<{ c: string }>(
+        "select count(*)::text as c from activity_screenshots where company_id = $1",
+        [COMPANY_A],
+      ),
+    );
+    beforeRows = Number(q.rows[0].c);
+    if (beforeRows >= 2) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(beforeRows >= 2, `expected ≥2 screenshot rows pre-wipe, got ${beforeRows}`);
+
+  // Snapshot a row count from a non-screenshot tenant table so we can
+  // also verify the abort is atomic — TENANT_WIPE_ORDER must not run.
+  const beforeUsers = await withAdminContext(() =>
+    pool.query<{ c: string }>(
+      "select count(*)::text as c from portal_users where company_id = $1",
+      [COMPANY_A],
+    ),
+  );
+
+  const portal = await import("../src/routes/portal");
+  type WithWipe = { wipeTenantData?: (companyId: string) => Promise<void> };
+  const wipeFn = (portal as WithWipe).wipeTenantData;
+  assert.ok(wipeFn, "wipeTenantData must be exported for this test");
+
+  await assert.rejects(
+    () => wipeFn!(COMPANY_A),
+    /wipeTenantData aborted/,
+    "wipe must throw when an object-storage delete fails",
+  );
+
+  // CRITICAL: clear the forced-failure set IMMEDIATELY after the wipe call
+  // completes, so that if any subsequent assertion in this test throws,
+  // the next test (4 — the success-path wipe) doesn't inherit our stub
+  // state. Also drop the captured deletes so (4)'s count is exact.
+  failPaths.clear();
+  deletedPaths.length = 0;
+
+  // The screenshot rows MUST still be there: this is the key invariant —
+  // the row continues to gate /storage/objects/* against the orphaned file.
+  const afterRows = await withAdminContext(() =>
+    pool.query<{ c: string }>(
+      "select count(*)::text as c from activity_screenshots where company_id = $1",
+      [COMPANY_A],
+    ),
+  );
+  assert.equal(
+    Number(afterRows.rows[0].c),
+    beforeRows,
+    "screenshot rows must NOT be deleted when their object-storage file delete failed",
+  );
+
+  // Tenant atomicity: portal_users for COMPANY_A must also be untouched
+  // since wipe aborted before TENANT_WIPE_ORDER ran.
+  const afterUsers = await withAdminContext(() =>
+    pool.query<{ c: string }>(
+      "select count(*)::text as c from portal_users where company_id = $1",
+      [COMPANY_A],
+    ),
+  );
+  assert.equal(
+    afterUsers.rows[0].c,
+    beforeUsers.rows[0].c,
+    "wipe must be atomic: non-screenshot tables must not be touched when abort fires",
+  );
+});
+
 test("(4) wipeTenantData clears rows AND invokes object-storage delete per row", async () => {
   // Capture two more screenshots so we can verify the wipe clears multiple
   // rows in one pass. We're already clocked in.
@@ -427,6 +533,9 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
   // before the next test starts. Poll briefly until the inserts are visible
   // to admin-context reads to avoid a race window between fetch resolution
   // and the underlying transaction commit on the server side.
+  // Tenant has 4 screenshots at this point: 1 from (1e), 1 from (4a)'s
+  // seed (whose wipe failed and rolled back, leaving the row), and 2 we
+  // just inserted above.
   let beforeCount = 0;
   for (let i = 0; i < 50; i++) {
     const r = await withAdminContext(() =>
@@ -436,10 +545,10 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
       ),
     );
     beforeCount = Number(r.rows[0].c);
-    if (beforeCount >= 3) break;
+    if (beforeCount >= 4) break;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.equal(beforeCount, 3);
+  assert.equal(beforeCount, 4);
   deletedPaths.length = 0;
 
   // Trigger a tenant wipe via the super_admin Global Admin route. This
@@ -496,11 +605,11 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
     "all screenshot event rows for tenant A should be gone",
   );
 
-  // Object-storage delete called exactly 3 times — one per row that existed.
+  // Object-storage delete called exactly 4 times — one per row that existed.
   assert.equal(
     deletedPaths.length,
-    3,
-    `expected 3 GCS deletes, got ${deletedPaths.length}: ${deletedPaths.join(",")}`,
+    4,
+    `expected 4 GCS deletes, got ${deletedPaths.length}: ${deletedPaths.join(",")}`,
   );
   assert.ok(
     deletedPaths.every((p) => p.startsWith(`/objects/test-${RUN}-`)),
