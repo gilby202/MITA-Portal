@@ -2593,6 +2593,12 @@ function ScreenshotsTab({ userId }: { userId: string }) {
   const PAGE_SIZE = 60;
   const [extraScreens, setExtraScreens] = useState<ActivityScreenshot[]>([]);
   const [extraEvents, setExtraEvents] = useState<ActivityScreenshotEvent[]>([]);
+  // Track the size of the LAST page fetched per resource, not the cumulative
+  // total. We're "done" when the most recent page came up short (< PAGE_SIZE).
+  // Initialized to null so the initial query's first-page length is what
+  // drives the gate before any extra pages have been fetched.
+  const [lastScreensPageSize, setLastScreensPageSize] = useState<number | null>(null);
+  const [lastEventsPageSize, setLastEventsPageSize] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
   // Symmetric local-day → instant conversion (mirrors ActivityTab) so a user
@@ -2616,6 +2622,8 @@ function ScreenshotsTab({ userId }: { userId: string }) {
   useEffect(() => {
     setExtraScreens([]);
     setExtraEvents([]);
+    setLastScreensPageSize(null);
+    setLastEventsPageSize(null);
   }, [params.from, params.to]);
 
   const screenshotsQuery = useListUserActivityScreenshots(userId, params, {
@@ -2645,15 +2653,15 @@ function ScreenshotsTab({ userId }: { userId: string }) {
   );
 
   // We have more to fetch IFF the most recent fetch returned a full page —
-  // any short response means we hit the end of the result set.
+  // any short response means we hit the end of the result set. Crucially we
+  // track the LAST PAGE'S size, not cumulative `extraScreens.length`, because
+  // cumulative loops past PAGE_SIZE on every additional full page (so the
+  // old `=== PAGE_SIZE` check would falsely return `hasMore = false` after
+  // the second full page even when more rows existed on the server).
   const moreScreens =
-    (extraScreens.length > 0
-      ? extraScreens.length
-      : firstPageScreens.length) === PAGE_SIZE;
+    (lastScreensPageSize ?? firstPageScreens.length) === PAGE_SIZE;
   const moreEvents =
-    (extraEvents.length > 0
-      ? extraEvents.length
-      : firstPageEvents.length) === PAGE_SIZE;
+    (lastEventsPageSize ?? firstPageEvents.length) === PAGE_SIZE;
   const hasMore = moreScreens || moreEvents;
 
   const loadMore = async () => {
@@ -2673,7 +2681,9 @@ function ScreenshotsTab({ userId }: { userId: string }) {
           customFetch<ActivityScreenshot[]>(
             `/api/users/${userId}/activity-screenshots?${qs.toString()}`,
           ).then((rows) => {
-            setExtraScreens((prev) => [...prev, ...(rows ?? [])]);
+            const page = rows ?? [];
+            setExtraScreens((prev) => [...prev, ...page]);
+            setLastScreensPageSize(page.length);
           }),
         );
       }
@@ -2687,7 +2697,9 @@ function ScreenshotsTab({ userId }: { userId: string }) {
           customFetch<ActivityScreenshotEvent[]>(
             `/api/users/${userId}/activity-events?${qs.toString()}`,
           ).then((rows) => {
-            setExtraEvents((prev) => [...prev, ...(rows ?? [])]);
+            const page = rows ?? [];
+            setExtraEvents((prev) => [...prev, ...page]);
+            setLastEventsPageSize(page.length);
           }),
         );
       }
