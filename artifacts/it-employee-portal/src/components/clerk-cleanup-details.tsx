@@ -1,0 +1,97 @@
+import { useRetryClerkCleanup, useGetClerkOrphans, getGetClerkOrphansQueryKey } from "@workspace/api-client-react";
+import { Button } from "@/components/ui/button";
+import { AlertTriangle, UserMinus, RotateCcw } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { useQueryClient } from "@tanstack/react-query";
+
+export interface ClerkCleanupDetailsProps {
+  metadata: Record<string, unknown> | undefined;
+  entryId: string;
+  showOrphanCount?: boolean;
+}
+
+export function ClerkCleanupDetails({ metadata, entryId, showOrphanCount = false }: ClerkCleanupDetailsProps) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const hasFailedIdsEarly = Array.isArray(metadata?.failedClerkIds) && (metadata!.failedClerkIds as unknown[]).length > 0;
+  const orphanEntryId = showOrphanCount && hasFailedIdsEarly ? entryId : "";
+  const { data: orphanData, isLoading: orphanLoading } = useGetClerkOrphans(orphanEntryId);
+
+  const retryMutation = useRetryClerkCleanup({
+    mutation: {
+      onSuccess: (result) => {
+        queryClient.invalidateQueries({ queryKey: ["/api/global/audit"] });
+        if (showOrphanCount) {
+          queryClient.invalidateQueries({ queryKey: getGetClerkOrphansQueryKey(entryId) });
+        }
+        const removed = result.removed;
+        const failed = result.failed;
+        const clerkSummary = removed === 1 ? "1 Clerk account removed." : `${removed} Clerk accounts removed.`;
+        if (failed > 0) {
+          toast({
+            title: "Clerk cleanup partially succeeded",
+            description: `${clerkSummary} ${failed} account${failed === 1 ? "" : "s"} still failed — manual cleanup may be needed.`,
+            variant: "destructive",
+          });
+        } else {
+          toast({ title: "Clerk cleanup succeeded", description: clerkSummary });
+        }
+      },
+      onError: () => {
+        toast({ title: "Clerk cleanup retry failed", variant: "destructive" });
+      },
+    },
+  });
+
+  if (!metadata) return null;
+
+  const removed = typeof metadata.clerkAccountsRemoved === "number" ? metadata.clerkAccountsRemoved : null;
+  const failed = typeof metadata.clerkAccountsFailed === "number" ? metadata.clerkAccountsFailed : null;
+  const hasFailedIds = hasFailedIdsEarly;
+
+  if (removed === null && failed === null) return null;
+
+  const canRetry = failed !== null && failed > 0 && hasFailedIds;
+  const orphanCount = showOrphanCount ? (orphanData?.orphanCount ?? null) : null;
+
+  return (
+    <div className="flex items-center gap-2 mt-1 flex-wrap">
+      {removed !== null && (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <UserMinus className="h-3 w-3" />
+          {removed} Clerk account{removed !== 1 ? "s" : ""} removed
+        </span>
+      )}
+      {failed !== null && failed > 0 && (
+        <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+          <AlertTriangle className="h-3 w-3" />
+          {failed} account{failed !== 1 ? "s" : ""} failed to remove
+        </span>
+      )}
+      {failed !== null && failed > 0 && !hasFailedIds && (
+        <span className="text-xs text-muted-foreground italic">
+          Manual cleanup required — retry unavailable for older entries
+        </span>
+      )}
+      {canRetry && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 px-2 text-xs gap-1"
+          disabled={retryMutation.isPending}
+          onClick={() => retryMutation.mutate({ entryId })}
+        >
+          <RotateCcw className={`h-3 w-3 ${retryMutation.isPending ? "animate-spin" : ""}`} />
+          {retryMutation.isPending
+            ? "Retrying…"
+            : showOrphanCount && orphanLoading
+              ? "Retry Clerk cleanup"
+              : showOrphanCount && orphanCount !== null
+                ? `${orphanCount} orphaned account${orphanCount !== 1 ? "s" : ""} remaining · Retry Clerk cleanup`
+                : "Retry Clerk cleanup"}
+        </Button>
+      )}
+    </div>
+  );
+}
