@@ -169,6 +169,446 @@ function defaultDateTo() {
   return new Date().toISOString().slice(0, 10);
 }
 
+// ────────────────────────────────────────────────────────────────────────
+// Scheduled monthly reports (Task #133)
+// ────────────────────────────────────────────────────────────────────────
+
+type ReportSchedule = {
+  id: string;
+  ownerId: string;
+  ownerName: string | null;
+  scope: "user" | "team";
+  targetUserId: string | null;
+  targetUserName: string | null;
+  reportType: ReportType;
+  includeTime: boolean;
+  includeTickets: boolean;
+  includeTasks: boolean;
+  includeAssets: boolean;
+  includeBadges: boolean;
+  includeManagerNotes: boolean;
+  delivery: "store" | "email";
+  recipientEmail: string | null;
+  cadence: string;
+  dayOfMonth: number;
+  timeOfDay: string;
+  active: boolean;
+  label: string;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+};
+
+type ScheduledReportRun = {
+  id: string;
+  scheduleId: string;
+  targetUserId: string;
+  reportType: ReportType;
+  filename: string;
+  fileSize: number;
+  delivery: "store" | "email";
+  deliveredTo: string | null;
+  status: "success" | "failed";
+  errorMessage: string | null;
+  generatedAt: string;
+  scheduleLabel: string | null;
+};
+
+function ScheduleReportDialog({
+  open,
+  onOpenChange,
+  userId,
+  targetName,
+  targetEmail,
+  allowTeamScope,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  userId: string;
+  targetName: string;
+  targetEmail: string | null;
+  allowTeamScope: boolean;
+  onCreated: () => void;
+}) {
+  const [scope, setScope] = useState<"user" | "team">("user");
+  const [reportType, setReportType] = useState<ReportType>("full");
+  const [includeTime, setIncludeTime] = useState(true);
+  const [includeTickets, setIncludeTickets] = useState(true);
+  const [includeTasks, setIncludeTasks] = useState(true);
+  const [includeAssets, setIncludeAssets] = useState(true);
+  const [includeBadges, setIncludeBadges] = useState(true);
+  const [includeManagerNotes, setIncludeManagerNotes] = useState(false);
+  const [delivery, setDelivery] = useState<"store" | "email">("store");
+  const [recipientEmail, setRecipientEmail] = useState(targetEmail ?? "");
+  const [dayOfMonth, setDayOfMonth] = useState<number>(1);
+  const [timeOfDay, setTimeOfDay] = useState<string>("06:00");
+  const [label, setLabel] = useState<string>("");
+  const [saving, setSaving] = useState(false);
+  const { toast } = useToast();
+
+  useEffect(() => { if (open) setRecipientEmail(targetEmail ?? ""); }, [open, targetEmail]);
+
+  const handleSubmit = async () => {
+    setSaving(true);
+    try {
+      const body: Record<string, unknown> = {
+        scope,
+        targetUserId: scope === "user" ? userId : null,
+        reportType,
+        includeTime, includeTickets, includeTasks, includeAssets, includeBadges,
+        includeManagerNotes,
+        delivery,
+        recipientEmail: delivery === "email" ? recipientEmail : null,
+        dayOfMonth,
+        timeOfDay,
+        label,
+        active: true,
+      };
+      const resp = await fetch(`/api/report-schedules`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({ message: "Unknown error" }));
+        throw new Error((err as { message?: string }).message ?? `HTTP ${resp.status}`);
+      }
+      onCreated();
+      onOpenChange(false);
+      toast({
+        title: "Schedule created",
+        description: scope === "team"
+          ? `Monthly ${reportType} report for your team`
+          : `Monthly ${reportType} report for ${targetName}`,
+      });
+    } catch (err) {
+      toast({
+        title: "Failed to create schedule",
+        description: err instanceof Error ? err.message : "Unknown error",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !saving && onOpenChange(v)}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Schedule monthly report</DialogTitle>
+          <DialogDescription>
+            Automatically generate a PDF report for {targetName} every month.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {allowTeamScope && (
+            <div className="space-y-1.5">
+              <Label>Scope</Label>
+              <Select value={scope} onValueChange={(v) => setScope(v as "user" | "team")}>
+                <SelectTrigger data-testid="select-schedule-scope"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="user">Just {targetName}</SelectItem>
+                  <SelectItem value="team">My entire team (all direct reports)</SelectItem>
+                </SelectContent>
+              </Select>
+              {scope === "team" && (
+                <p className="text-xs text-muted-foreground">
+                  Generates one PDF per active direct report each month.
+                </p>
+              )}
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label>Report type</Label>
+            <Select value={reportType} onValueChange={(v) => setReportType(v as ReportType)}>
+              <SelectTrigger data-testid="select-schedule-report-type"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {REPORT_TYPE_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {reportType === "full" && (
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={includeTime} onChange={(e) => setIncludeTime(e.target.checked)} /> Time entries</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={includeTickets} onChange={(e) => setIncludeTickets(e.target.checked)} /> Tickets</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={includeTasks} onChange={(e) => setIncludeTasks(e.target.checked)} /> Tasks</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={includeAssets} onChange={(e) => setIncludeAssets(e.target.checked)} /> Assets</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={includeBadges} onChange={(e) => setIncludeBadges(e.target.checked)} /> Badges</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={includeManagerNotes} onChange={(e) => setIncludeManagerNotes(e.target.checked)} /> Manager notes</label>
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <Label>Day of month</Label>
+              <Input type="number" min={1} max={28} value={dayOfMonth} onChange={(e) => setDayOfMonth(Math.min(28, Math.max(1, Number(e.target.value) || 1)))} data-testid="input-schedule-day" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Time (HH:MM)</Label>
+              <Input value={timeOfDay} onChange={(e) => setTimeOfDay(e.target.value)} placeholder="06:00" data-testid="input-schedule-time" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Delivery</Label>
+            <Select value={delivery} onValueChange={(v) => setDelivery(v as "store" | "email")}>
+              <SelectTrigger data-testid="select-schedule-delivery"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="store">Store on profile</SelectItem>
+                <SelectItem value="email">Email PDF attachment</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {delivery === "email" && (
+            <div className="space-y-1.5">
+              <Label>Recipient email</Label>
+              <Input value={recipientEmail} onChange={(e) => setRecipientEmail(e.target.value)} placeholder="manager@example.com" data-testid="input-schedule-recipient" />
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label>Label (optional)</Label>
+            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Monthly performance review" data-testid="input-schedule-label" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
+          <Button onClick={handleSubmit} disabled={saving} data-testid="button-create-schedule">
+            {saving && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
+            Create schedule
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ScheduledReportsCard({
+  userId,
+  targetName,
+  targetEmail,
+  canManage,
+  allowTeamScope,
+  viewerId,
+}: {
+  userId: string;
+  targetName: string;
+  targetEmail: string | null;
+  canManage: boolean;
+  allowTeamScope: boolean;
+  viewerId: string;
+}) {
+  const { toast } = useToast();
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [schedules, setSchedules] = useState<ReportSchedule[]>([]);
+  const [runs, setRuns] = useState<ScheduledReportRun[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const [schedRes, runsRes] = await Promise.all([
+        canManage
+          ? fetch(`/api/report-schedules`, { credentials: "include" })
+          : Promise.resolve(null),
+        fetch(`/api/users/${userId}/scheduled-reports`, { credentials: "include" }),
+      ]);
+      if (schedRes && schedRes.ok) {
+        const all: ReportSchedule[] = await schedRes.json();
+        // Show schedules that apply to this user:
+        //  - user-scoped pointed at userId
+        //  - team-scoped owned by the viewer (the viewer can manage their
+        //    own team-level schedules; shown on this profile when this user
+        //    is a member of that team — or on the viewer's own profile so
+        //    it's always discoverable).
+        setSchedules(all.filter((s) => {
+          if (s.scope === "user" && s.targetUserId === userId) return true;
+          if (s.scope === "team" && s.ownerId === viewerId) return true;
+          return false;
+        }));
+      } else {
+        setSchedules([]);
+      }
+      if (runsRes.ok) {
+        setRuns(await runsRes.json());
+      }
+    } catch (err) {
+      toast({ title: "Failed to load scheduled reports", description: err instanceof Error ? err.message : "", variant: "destructive" });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [userId, canManage]);
+
+  const handleToggle = async (schedule: ReportSchedule) => {
+    setBusyId(schedule.id);
+    try {
+      const resp = await fetch(`/api/report-schedules/${schedule.id}`, {
+        method: "PATCH", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: !schedule.active }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      await refresh();
+    } catch (err) {
+      toast({ title: "Update failed", description: err instanceof Error ? err.message : "", variant: "destructive" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (schedule: ReportSchedule) => {
+    if (!confirm("Delete this schedule? Existing generated reports will be kept.")) return;
+    setBusyId(schedule.id);
+    try {
+      const resp = await fetch(`/api/report-schedules/${schedule.id}`, { method: "DELETE", credentials: "include" });
+      if (!resp.ok && resp.status !== 204) throw new Error(`HTTP ${resp.status}`);
+      await refresh();
+      toast({ title: "Schedule deleted" });
+    } catch (err) {
+      toast({ title: "Delete failed", description: err instanceof Error ? err.message : "", variant: "destructive" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRunNow = async (schedule: ReportSchedule) => {
+    setBusyId(schedule.id);
+    try {
+      const resp = await fetch(`/api/report-schedules/${schedule.id}/run`, { method: "POST", credentials: "include" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const result = await resp.json();
+      toast({ title: "Schedule executed", description: `${result.generated} report(s) generated` });
+      await refresh();
+    } catch (err) {
+      toast({ title: "Run failed", description: err instanceof Error ? err.message : "", variant: "destructive" });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDownload = async (run: ScheduledReportRun) => {
+    try {
+      const resp = await fetch(`/api/scheduled-reports/${run.id}/download`, { credentials: "include" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = run.filename || "report.pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast({ title: "Download failed", description: err instanceof Error ? err.message : "", variant: "destructive" });
+    }
+  };
+
+  return (
+    <Card data-testid="card-scheduled-reports">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+        <div>
+          <CardTitle className="text-base flex items-center gap-2">
+            <CalendarDays className="h-4 w-4" /> Scheduled reports
+          </CardTitle>
+          <CardDescription>Automatically generated monthly PDF reports.</CardDescription>
+        </div>
+        {canManage && (
+          <Button size="sm" variant="outline" onClick={() => setDialogOpen(true)} data-testid="button-open-schedule-dialog">
+            <Plus className="h-3.5 w-3.5 mr-1.5" /> Schedule
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {loading ? (
+          <div className="flex justify-center py-4"><Loader2 className="h-4 w-4 animate-spin" /></div>
+        ) : (
+          <>
+            {canManage && (
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Active schedules</div>
+                {schedules.length === 0 ? (
+                  <div className="text-sm text-muted-foreground italic">No schedules yet.</div>
+                ) : (
+                  <div className="space-y-2">
+                    {schedules.map((s) => (
+                      <div key={s.id} className="border rounded-md p-2.5 text-sm space-y-1" data-testid={`row-schedule-${s.id}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-medium">
+                            {s.label || `Monthly ${s.reportType.replace(/_/g, " ")}`}
+                            {s.scope === "team" && <Badge variant="secondary" className="ml-2">Team</Badge>}
+                            {!s.active && <Badge variant="outline" className="ml-2">Paused</Badge>}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Button size="sm" variant="ghost" disabled={busyId === s.id} onClick={() => handleRunNow(s)} data-testid={`button-run-now-${s.id}`}>Run now</Button>
+                            <Button size="sm" variant="ghost" disabled={busyId === s.id} onClick={() => handleToggle(s)}>{s.active ? "Pause" : "Resume"}</Button>
+                            <Button size="sm" variant="ghost" disabled={busyId === s.id} onClick={() => handleDelete(s)} data-testid={`button-delete-schedule-${s.id}`}>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          Day {s.dayOfMonth} at {s.timeOfDay} · {s.delivery === "email" ? `Email to ${s.recipientEmail ?? "—"}` : "Stored on profile"}
+                          {s.nextRunAt && <> · Next: {new Date(s.nextRunAt).toLocaleString()}</>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Generated reports</div>
+              {runs.length === 0 ? (
+                <div className="text-sm text-muted-foreground italic">No reports generated yet.</div>
+              ) : (
+                <div className="space-y-1.5">
+                  {runs.map((run) => (
+                    <div key={run.id} className="flex items-center justify-between gap-2 border rounded-md px-2.5 py-1.5 text-sm" data-testid={`row-report-run-${run.id}`}>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{run.filename || `${run.reportType} report`}</span>
+                          {run.status === "failed" && <Badge variant="destructive">Failed</Badge>}
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          {new Date(run.generatedAt).toLocaleString()}
+                          {run.deliveredTo && <> · emailed to {run.deliveredTo}</>}
+                          {run.errorMessage && <> · {run.errorMessage}</>}
+                        </div>
+                      </div>
+                      {run.status === "success" && (
+                        <Button size="sm" variant="ghost" onClick={() => handleDownload(run)} data-testid={`button-download-report-${run.id}`}>
+                          <Download className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </CardContent>
+      {canManage && (
+        <ScheduleReportDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          userId={userId}
+          targetName={targetName}
+          targetEmail={targetEmail}
+          allowTeamScope={allowTeamScope}
+          onCreated={refresh}
+        />
+      )}
+    </Card>
+  );
+}
+
 function ExportReportDialog({
   userId,
   targetName,
@@ -2823,6 +3263,24 @@ export default function PublicProfilePage() {
                 <InternalWorkloadCard profile={profile} />
               )}
               {mode === "internal" && canSeeInternal && <AuditCard userId={userId} />}
+              {profile && (() => {
+                const viewerId = session?.user.id ?? "";
+                const isAdminLike = viewerRole === "super_admin" || viewerRole === "admin";
+                const isManagerOfTarget = viewerRole === "manager" && profile.managerId === viewerId;
+                const canManage = isAdminLike || isManagerOfTarget || (viewerRole === "manager" && isSelf);
+                const showCard = isSelf || isAdminLike || isManagerOfTarget;
+                if (!showCard) return null;
+                return (
+                  <ScheduledReportsCard
+                    userId={userId}
+                    targetName={profile.name}
+                    targetEmail={profile.email ?? null}
+                    canManage={canManage}
+                    allowTeamScope={viewerRole === "manager" || isAdminLike}
+                    viewerId={viewerId}
+                  />
+                );
+              })()}
             </div>
             <div className="space-y-4">
               <ContactCard profile={profile} />

@@ -5,6 +5,7 @@ import {
   ACTIVITY_RETENTION_SWEEP_INTERVAL_MS,
   bootstrap,
   runDueRecurringRules,
+  runDueReportSchedules,
   runNotificationSweeps,
   runActivityRetentionSweep,
 } from "./routes/portal";
@@ -39,8 +40,10 @@ app.listen(port, (err) => {
   // RLS policies are actually enforced — postgres superuser bypasses RLS.
   void bootstrap().then(() => {
     void runDueRecurringRules();
+    void runDueReportSchedules();
     setInterval(() => {
       void runDueRecurringRules();
+      void runDueReportSchedules();
     }, RECURRING_TICK_MS).unref();
 
     void runNotificationSweeps();

@@ -1757,6 +1757,69 @@ async function doSeed() {
   await pool.query("create index if not exists badge_audit_badge_idx on badge_audit_log (badge_key, created_at desc)");
   await pool.query("create index if not exists badge_audit_user_idx on badge_audit_log (user_id, created_at desc)");
   await pool.query("create index if not exists badge_audit_actor_idx on badge_audit_log (actor_id, created_at desc)");
+
+  // ---- Scheduled reports (Task #133) ---------------------------------
+  // Managers/admins can schedule recurring (monthly) PDF report generation
+  // for a single user, an entire role, or all users they manage. The cron
+  // sweep `runDueReportSchedules()` (called from index.ts on the same 60s
+  // tick as recurring rules) generates and persists the PDFs and, when
+  // delivery is "email", emails them to the recipient. Generated PDFs are
+  // listed/downloadable from the user's profile page.
+  await pool.query(`
+    create table if not exists report_schedules (
+      id text primary key,
+      owner_id text not null,
+      scope text not null,
+      target_user_id text,
+      target_role text,
+      report_type text not null default 'full',
+      include_time boolean not null default true,
+      include_tickets boolean not null default true,
+      include_tasks boolean not null default true,
+      include_assets boolean not null default true,
+      include_badges boolean not null default true,
+      include_manager_notes boolean not null default false,
+      delivery text not null default 'store',
+      recipient_email text,
+      cadence text not null default 'monthly',
+      day_of_month integer not null default 1,
+      time_of_day text not null default '06:00',
+      active boolean not null default true,
+      label text not null default '',
+      last_run_at timestamptz,
+      next_run_at timestamptz not null default now(),
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      company_id text
+    )
+  `);
+  // company_id NOT NULL is enforced by the TENANT_TABLES seed loop further
+  // below, which also attaches the BEFORE-INSERT trigger that auto-stamps
+  // company_id from the tenant GUC and the row-level security policy.
+  await pool.query("create index if not exists report_schedules_owner_idx on report_schedules (owner_id)");
+  await pool.query("create index if not exists report_schedules_target_user_idx on report_schedules (target_user_id)");
+  await pool.query("create index if not exists report_schedules_next_run_idx on report_schedules (active, next_run_at)");
+
+  await pool.query(`
+    create table if not exists scheduled_report_runs (
+      id text primary key,
+      schedule_id text not null,
+      target_user_id text not null,
+      report_type text not null,
+      filename text not null default '',
+      file_size integer not null default 0,
+      pdf_bytes bytea,
+      delivery text not null default 'store',
+      delivered_to text,
+      status text not null default 'success',
+      error_message text,
+      generated_at timestamptz not null default now(),
+      company_id text
+    )
+  `);
+  // company_id NOT NULL + trigger + RLS attached by the TENANT_TABLES loop.
+  await pool.query("create index if not exists scheduled_report_runs_user_idx on scheduled_report_runs (target_user_id, generated_at desc)");
+  await pool.query("create index if not exists scheduled_report_runs_schedule_idx on scheduled_report_runs (schedule_id, generated_at desc)");
   // Backfill schedule defaults for legacy recurring rules created before the
   // day_of_week / day_of_month / time_of_day / priority columns existed. These
   // updates only touch rows where the column is still NULL, so they are safe
@@ -1931,6 +1994,8 @@ async function doSeed() {
     "system_settings",
     "app_settings",
     "active_impersonations",
+    "report_schedules",
+    "scheduled_report_runs",
   ];
 
   // Define the trigger function that auto-fills company_id.
@@ -3095,6 +3160,8 @@ const TENANT_WIPE_ORDER = [
   "system_settings",
   "app_settings",
   "tenant_objects",              // ACL registry (Task #193)
+  "scheduled_report_runs",
+  "report_schedules",
   "portal_users",
 ] as const;
 
@@ -6974,6 +7041,609 @@ router.post("/users/:userId/report", async (req: AuthedRequest, res) => {
   res.setHeader("Cache-Control", "private, no-store");
   res.end(Buffer.from(bytes));
 });
+
+// ────────────────────────────────────────────────────────────────────────
+// Scheduled reports (Task #133)
+// ────────────────────────────────────────────────────────────────────────
+
+type ReportIncludeFlags = {
+  includeTime: boolean;
+  includeTickets: boolean;
+  includeTasks: boolean;
+  includeAssets: boolean;
+  includeBadges: boolean;
+  includeManagerNotes: boolean;
+};
+
+async function generateUserReportPDF(args: {
+  user: ProfileUserRow;
+  reportType: ReportType;
+  dateFrom: Date;
+  dateTo: Date;
+  generatedBy: string;
+  flags: ReportIncludeFlags;
+}): Promise<{ bytes: Uint8Array; filename: string }> {
+  const { user, reportType, dateFrom, dateTo, generatedBy, flags } = args;
+  const isFull = reportType === "full";
+  const wantTime = isFull ? flags.includeTime : reportType === "time_attendance";
+  const wantTickets = isFull ? flags.includeTickets : reportType === "tickets";
+  const wantTasks = isFull ? flags.includeTasks : reportType === "tasks";
+  const wantAssets = isFull ? flags.includeAssets : reportType === "assets";
+  const wantBadges = isFull ? flags.includeBadges : reportType === "badges";
+  const wantManagerNotes = flags.includeManagerNotes;
+
+  const logoRow = await pool.query<{ value: string | null }>(
+    "SELECT value FROM app_settings WHERE key = 'logo_data_url'",
+  );
+  const logoDataUrl = logoRow.rows[0]?.value ?? null;
+
+  const [statsRow, timeRows, ticketRows, taskRows, assetRows, badgeRows, notesRow] =
+    await Promise.all([
+      pool.query<{
+        ticketsClosed: string;
+        activeTickets: string;
+        totalTimeWorked: string;
+        totalAssignedAssets: string;
+        avgResolutionTime: string | null;
+      }>(
+        `SELECT
+          (SELECT COUNT(*)::text FROM tickets WHERE assigned_to_id = $1 AND status IN ('Closed','Resolved'))            AS "ticketsClosed",
+          (SELECT COUNT(*)::text FROM tickets WHERE assigned_to_id = $1 AND status NOT IN ('Closed','Resolved','Cancelled')) AS "activeTickets",
+          (SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(clock_out_at, NOW()) - clock_in_at))/60), 0)::int::text
+           FROM time_entries WHERE user_id = $1)                                                                         AS "totalTimeWorked",
+          (SELECT COUNT(*)::text FROM assets WHERE assigned_user_id = $1 AND status = 'Active')                          AS "totalAssignedAssets",
+          (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at))/3600)::numeric, 1)::text
+           FROM tickets WHERE assigned_to_id = $1 AND resolved_at IS NOT NULL)                                           AS "avgResolutionTime"`,
+        [user.id],
+      ),
+      wantTime
+        ? pool.query<TimeEntryRow>(
+            `SELECT clock_in_at AS "clockInAt", clock_out_at AS "clockOutAt",
+                    entry_type AS "entryType", note
+             FROM time_entries
+             WHERE user_id = $1 AND clock_in_at >= $2 AND clock_in_at <= $3
+             ORDER BY clock_in_at DESC LIMIT 500`,
+            [user.id, dateFrom, dateTo],
+          )
+        : Promise.resolve({ rows: [] as TimeEntryRow[] }),
+      wantTickets
+        ? pool.query<TicketRow>(
+            `SELECT t.ticket_number AS "ticketNumber", t.title, c.business_name AS "clientName",
+                    t.status, t.priority, t.created_at AS "createdAt", t.resolved_at AS "resolvedAt"
+             FROM tickets t
+             LEFT JOIN clients c ON c.id = t.client_id
+             WHERE t.assigned_to_id = $1 AND t.created_at >= $2 AND t.created_at <= $3
+             ORDER BY t.created_at DESC LIMIT 500`,
+            [user.id, dateFrom, dateTo],
+          )
+        : Promise.resolve({ rows: [] as TicketRow[] }),
+      wantTasks
+        ? pool.query<TaskRow>(
+            `SELECT title, status, priority, due_date AS "dueDate"
+             FROM tasks
+             WHERE assigned_to_id = $1 AND created_at >= $2 AND created_at <= $3
+             ORDER BY due_date ASC NULLS LAST LIMIT 500`,
+            [user.id, dateFrom, dateTo],
+          )
+        : Promise.resolve({ rows: [] as TaskRow[] }),
+      wantAssets
+        ? pool.query<AssetRow>(
+            `SELECT asset_tag AS "assetTag", category, serial_number AS "serialNumber",
+                    location, status
+             FROM assets
+             WHERE assigned_user_id = $1 AND status = 'Active'
+             ORDER BY asset_tag`,
+            [user.id],
+          )
+        : Promise.resolve({ rows: [] as AssetRow[] }),
+      wantBadges
+        ? pool.query<BadgeRow>(
+            `SELECT COALESCE(bd.name, ub.badge_key) AS name, bd.description,
+                    ub.earned_at AS "earnedAt", ub.reason
+             FROM user_badges ub
+             LEFT JOIN badge_definitions bd ON bd.key = ub.badge_key
+             WHERE ub.user_id = $1 AND ub.hidden = false
+             ORDER BY ub.earned_at DESC`,
+            [user.id],
+          )
+        : Promise.resolve({ rows: [] as BadgeRow[] }),
+      wantManagerNotes
+        ? pool.query<{ adminNotes: string | null }>(
+            `SELECT admin_notes AS "adminNotes"
+             FROM user_profile_overrides WHERE user_id = $1 LIMIT 1`,
+            [user.id],
+          )
+        : Promise.resolve({ rows: [] as Array<{ adminNotes: string | null }> }),
+    ]);
+
+  const bytes = await renderUserReport({
+    name: user.name,
+    role: user.role,
+    reportType,
+    generatedAt: new Date(),
+    generatedBy,
+    logoDataUrl,
+    jobTitle: user.job_title ?? undefined,
+    department: user.department ?? undefined,
+    bio: user.bio ?? undefined,
+    skills: Array.isArray(user.skills) ? user.skills : [],
+    email: user.email ?? undefined,
+    phone: user.contact_phone ?? undefined,
+    dateFrom,
+    dateTo,
+    stats: statsRow.rows[0] ?? null,
+    timeEntries: timeRows.rows,
+    tickets: ticketRows.rows,
+    tasks: taskRows.rows,
+    assets: assetRows.rows,
+    badges: badgeRows.rows,
+    managerNotes: notesRow.rows[0]?.adminNotes ?? null,
+  });
+
+  const safeName = user.name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 60) || "user";
+  const stamp = new Date().toISOString().slice(0, 10);
+  const filename = `report_${reportType}_${safeName}_${stamp}.pdf`;
+  return { bytes, filename };
+}
+
+const VALID_REPORT_TYPES: ReportType[] = [
+  "summary", "time_attendance", "tickets", "tasks", "assets", "badges", "full",
+];
+
+function reportScheduleRow(row: any) {
+  return {
+    id: row.id as string,
+    ownerId: row.owner_id as string,
+    ownerName: (row.owner_name ?? null) as string | null,
+    scope: row.scope as "user" | "team",
+    targetUserId: (row.target_user_id ?? null) as string | null,
+    targetUserName: (row.target_user_name ?? null) as string | null,
+    targetRole: (row.target_role ?? null) as string | null,
+    reportType: row.report_type as ReportType,
+    includeTime: Boolean(row.include_time),
+    includeTickets: Boolean(row.include_tickets),
+    includeTasks: Boolean(row.include_tasks),
+    includeAssets: Boolean(row.include_assets),
+    includeBadges: Boolean(row.include_badges),
+    includeManagerNotes: Boolean(row.include_manager_notes),
+    delivery: row.delivery as "store" | "email",
+    recipientEmail: (row.recipient_email ?? null) as string | null,
+    cadence: row.cadence as string,
+    dayOfMonth: Number(row.day_of_month),
+    timeOfDay: row.time_of_day as string,
+    active: Boolean(row.active),
+    label: (row.label ?? "") as string,
+    lastRunAt: iso(row.last_run_at),
+    nextRunAt: iso(row.next_run_at),
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+  };
+}
+
+const REPORT_SCHEDULE_SELECT = `
+  select rs.*,
+         ow.name as owner_name,
+         tu.name as target_user_name
+  from report_schedules rs
+  left join portal_users ow on ow.id = rs.owner_id
+  left join portal_users tu on tu.id = rs.target_user_id
+`;
+
+function canManageSchedules(viewer: PortalUser): boolean {
+  return viewer.role === "super_admin" || viewer.role === "admin" || viewer.role === "manager";
+}
+
+router.get("/report-schedules", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  if (!canManageSchedules(viewer)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  const params: unknown[] = [];
+  let where = "";
+  if (!isAdminish) { where = "where rs.owner_id = $1"; params.push(viewer.id); }
+  const r = await pool.query(
+    `${REPORT_SCHEDULE_SELECT} ${where} order by rs.created_at desc`,
+    params,
+  );
+  res.json(r.rows.map(reportScheduleRow));
+});
+
+router.post("/report-schedules", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  if (!canManageSchedules(viewer)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const scope = body.scope === "team" ? "team" : "user";
+  const targetUserId = scope === "user" ? (body.targetUserId ? String(body.targetUserId) : null) : null;
+  // Only admins/super_admins may target a role; managers' team scope is
+  // always restricted to manager_id = viewer.id (enforced in
+  // runReportSchedule by passing null target_role).
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  const targetRole = scope === "team" && isAdminish && body.targetRole ? String(body.targetRole) : null;
+  const reportType = (VALID_REPORT_TYPES as string[]).includes(String(body.reportType ?? "full"))
+    ? (String(body.reportType ?? "full") as ReportType)
+    : "full";
+  const delivery = body.delivery === "email" ? "email" : "store";
+  const recipientEmail = typeof body.recipientEmail === "string" ? body.recipientEmail.trim() || null : null;
+  const dayOfMonth = Math.min(28, Math.max(1, Number(body.dayOfMonth ?? 1) || 1));
+  const timeOfDay = typeof body.timeOfDay === "string" && /^\d{1,2}:\d{2}$/.test(body.timeOfDay)
+    ? body.timeOfDay
+    : "06:00";
+  const label = typeof body.label === "string" ? body.label.slice(0, 200) : "";
+  const active = body.active === false ? false : true;
+
+  if (scope === "user") {
+    if (!targetUserId) { res.status(400).json({ message: "targetUserId required for user scope" }); return; }
+    // Authorization: managers can only schedule for users they manage (or themselves).
+    if (viewer.role === "manager") {
+      const r = await pool.query<{ manager_id: string | null }>("select manager_id from portal_users where id = $1", [targetUserId]);
+      const mgrId = r.rows[0]?.manager_id ?? null;
+      if (mgrId !== viewer.id && targetUserId !== viewer.id) {
+        res.status(403).json({ message: "You can only schedule reports for users you manage" });
+        return;
+      }
+    }
+  }
+  if (delivery === "email" && !recipientEmail) {
+    res.status(400).json({ message: "recipientEmail required when delivery is email" });
+    return;
+  }
+
+  const flags: ReportIncludeFlags = {
+    includeTime: body.includeTime !== false,
+    includeTickets: body.includeTickets !== false,
+    includeTasks: body.includeTasks !== false,
+    includeAssets: body.includeAssets !== false,
+    includeBadges: body.includeBadges !== false,
+    includeManagerNotes: body.includeManagerNotes === true,
+  };
+
+  const scheduleId = id("rsch");
+  const nextRun = computeNextRunAt("monthly", null, dayOfMonth, timeOfDay);
+  await pool.query(
+    `insert into report_schedules
+       (id, owner_id, scope, target_user_id, target_role, report_type,
+        include_time, include_tickets, include_tasks, include_assets, include_badges, include_manager_notes,
+        delivery, recipient_email, cadence, day_of_month, time_of_day, active, label, next_run_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'monthly',$15,$16,$17,$18,$19)`,
+    [
+      scheduleId, viewer.id, scope, targetUserId, targetRole, reportType,
+      flags.includeTime, flags.includeTickets, flags.includeTasks, flags.includeAssets, flags.includeBadges, flags.includeManagerNotes,
+      delivery, recipientEmail, dayOfMonth, timeOfDay, active, label, nextRun,
+    ],
+  );
+  await audit(viewer.id, "report_schedule_create", "report_schedule", scheduleId,
+    `${viewer.name} scheduled monthly ${reportType} report (${scope}${targetUserId ? `:${targetUserId}` : ""})`);
+  if (targetUserId) {
+    await pool.query(
+      `INSERT INTO profile_audit_log (id, actor_id, actor_role, target_user_id, scope, field, summary)
+       VALUES ($1, $2, $3, $4, 'report_schedule_create', $5, $6)`,
+      [id("pal"), viewer.id, viewer.role, targetUserId, reportType,
+        `${viewer.name} scheduled a monthly ${reportType} report for this user`],
+    );
+  }
+  const r = await pool.query(`${REPORT_SCHEDULE_SELECT} where rs.id = $1`, [scheduleId]);
+  res.status(201).json(reportScheduleRow(r.rows[0]));
+});
+
+router.patch("/report-schedules/:id", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  if (!canManageSchedules(viewer)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const scheduleId = String(req.params.id);
+  const cur = await pool.query<{ owner_id: string; day_of_month: number; time_of_day: string; cadence: string }>(
+    "select owner_id, day_of_month, time_of_day, cadence from report_schedules where id = $1", [scheduleId],
+  );
+  if (cur.rowCount === 0) { res.status(404).json({ message: "Schedule not found" }); return; }
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  if (!isAdminish && cur.rows[0]!.owner_id !== viewer.id) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const dayOfMonth = body.dayOfMonth !== undefined
+    ? Math.min(28, Math.max(1, Number(body.dayOfMonth) || 1))
+    : cur.rows[0]!.day_of_month;
+  const timeOfDay = typeof body.timeOfDay === "string" && /^\d{1,2}:\d{2}$/.test(body.timeOfDay)
+    ? body.timeOfDay : cur.rows[0]!.time_of_day;
+  const recompute = body.dayOfMonth !== undefined || body.timeOfDay !== undefined;
+  const nextRun = recompute ? computeNextRunAt("monthly", null, dayOfMonth, timeOfDay) : null;
+  await pool.query(
+    `update report_schedules set
+       active = coalesce($1, active),
+       day_of_month = $2,
+       time_of_day = $3,
+       label = coalesce($4, label),
+       recipient_email = case when $5::boolean then $6 else recipient_email end,
+       delivery = coalesce($7, delivery),
+       report_type = coalesce($8, report_type),
+       include_time = coalesce($9, include_time),
+       include_tickets = coalesce($10, include_tickets),
+       include_tasks = coalesce($11, include_tasks),
+       include_assets = coalesce($12, include_assets),
+       include_badges = coalesce($13, include_badges),
+       include_manager_notes = coalesce($14, include_manager_notes),
+       next_run_at = coalesce($15, next_run_at),
+       updated_at = now()
+     where id = $16`,
+    [
+      typeof body.active === "boolean" ? body.active : null,
+      dayOfMonth, timeOfDay,
+      typeof body.label === "string" ? body.label.slice(0, 200) : null,
+      Object.prototype.hasOwnProperty.call(body, "recipientEmail"),
+      typeof body.recipientEmail === "string" ? body.recipientEmail.trim() || null : null,
+      body.delivery === "store" || body.delivery === "email" ? body.delivery : null,
+      typeof body.reportType === "string" && (VALID_REPORT_TYPES as string[]).includes(body.reportType) ? body.reportType : null,
+      typeof body.includeTime === "boolean" ? body.includeTime : null,
+      typeof body.includeTickets === "boolean" ? body.includeTickets : null,
+      typeof body.includeTasks === "boolean" ? body.includeTasks : null,
+      typeof body.includeAssets === "boolean" ? body.includeAssets : null,
+      typeof body.includeBadges === "boolean" ? body.includeBadges : null,
+      typeof body.includeManagerNotes === "boolean" ? body.includeManagerNotes : null,
+      nextRun, scheduleId,
+    ],
+  );
+  await audit(viewer.id, "report_schedule_update", "report_schedule", scheduleId, `${viewer.name} updated report schedule ${scheduleId}`);
+  const r = await pool.query(`${REPORT_SCHEDULE_SELECT} where rs.id = $1`, [scheduleId]);
+  res.json(reportScheduleRow(r.rows[0]));
+});
+
+router.delete("/report-schedules/:id", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  if (!canManageSchedules(viewer)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const scheduleId = String(req.params.id);
+  const cur = await pool.query<{ owner_id: string }>("select owner_id from report_schedules where id = $1", [scheduleId]);
+  if (cur.rowCount === 0) { res.status(404).json({ message: "Schedule not found" }); return; }
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  if (!isAdminish && cur.rows[0]!.owner_id !== viewer.id) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  await pool.query("delete from report_schedules where id = $1", [scheduleId]);
+  await audit(viewer.id, "report_schedule_delete", "report_schedule", scheduleId, `${viewer.name} deleted report schedule ${scheduleId}`);
+  res.status(204).send();
+});
+
+router.post("/report-schedules/:id/run", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  if (!canManageSchedules(viewer)) { res.status(403).json({ message: "Forbidden" }); return; }
+  const scheduleId = String(req.params.id);
+  const cur = await pool.query<{ owner_id: string }>("select owner_id from report_schedules where id = $1", [scheduleId]);
+  if (cur.rowCount === 0) { res.status(404).json({ message: "Schedule not found" }); return; }
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  if (!isAdminish && cur.rows[0]!.owner_id !== viewer.id) {
+    res.status(403).json({ message: "Forbidden" }); return;
+  }
+  const result = await runReportSchedule(scheduleId, { triggeredBy: viewer.name, advanceNextRun: false });
+  await audit(viewer.id, "report_schedule_run", "report_schedule", scheduleId,
+    `${viewer.name} manually ran report schedule ${scheduleId} (${result.generated} report(s) generated)`);
+  res.json(result);
+});
+
+router.get("/users/:userId/scheduled-reports", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  const userId = String(req.params.userId);
+  const isSelf = viewer.id === userId;
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  let allowed = isSelf || isAdminish;
+  if (!allowed && viewer.role === "manager") {
+    const r = await pool.query<{ manager_id: string | null }>("select manager_id from portal_users where id = $1", [userId]);
+    allowed = r.rows[0]?.manager_id === viewer.id;
+  }
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  const r = await pool.query(
+    `select srr.id, srr.schedule_id as "scheduleId", srr.target_user_id as "targetUserId",
+            srr.report_type as "reportType", srr.filename, srr.file_size as "fileSize",
+            srr.delivery, srr.delivered_to as "deliveredTo", srr.status, srr.error_message as "errorMessage",
+            srr.generated_at as "generatedAt", rs.label as "scheduleLabel"
+     from scheduled_report_runs srr
+     left join report_schedules rs on rs.id = srr.schedule_id
+     where srr.target_user_id = $1
+     order by srr.generated_at desc
+     limit 100`,
+    [userId],
+  );
+  res.json(r.rows.map((row) => ({ ...row, generatedAt: iso(row.generatedAt) })));
+});
+
+router.get("/scheduled-reports/:id/download", async (req: AuthedRequest, res) => {
+  const viewer = req.portalUser;
+  if (!viewer) { res.status(401).json({ message: "Unauthorized" }); return; }
+  const runId = String(req.params.id);
+  const r = await pool.query<{
+    target_user_id: string; filename: string; pdf_bytes: Buffer | null;
+  }>(
+    "select target_user_id, filename, pdf_bytes from scheduled_report_runs where id = $1",
+    [runId],
+  );
+  if (r.rowCount === 0 || !r.rows[0]!.pdf_bytes) {
+    res.status(404).json({ message: "Report not found" }); return;
+  }
+  const targetUserId = r.rows[0]!.target_user_id;
+  const isSelf = viewer.id === targetUserId;
+  const isAdminish = viewer.role === "super_admin" || viewer.role === "admin";
+  let allowed = isSelf || isAdminish;
+  if (!allowed && viewer.role === "manager") {
+    const m = await pool.query<{ manager_id: string | null }>("select manager_id from portal_users where id = $1", [targetUserId]);
+    allowed = m.rows[0]?.manager_id === viewer.id;
+  }
+  if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
+  const bytes = r.rows[0]!.pdf_bytes!;
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${r.rows[0]!.filename || "report.pdf"}"`);
+  res.setHeader("Content-Length", String(bytes.length));
+  res.setHeader("Cache-Control", "private, no-store");
+  res.end(bytes);
+});
+
+// Run a single schedule (used by both the cron sweep and the "Run now" route).
+// Must be called inside an existing tenant context (or pass companyId so we
+// can establish one). The cron sets up withTenantContext per row; the
+// in-request "Run now" handler is already inside tenantClient's tx.
+async function runReportSchedule(
+  scheduleId: string,
+  opts: { triggeredBy: string; advanceNextRun: boolean },
+): Promise<{ generated: number; failed: number; runIds: string[] }> {
+  const sch = await pool.query<{
+    id: string; owner_id: string; scope: string; target_user_id: string | null; target_role: string | null;
+    report_type: string; include_time: boolean; include_tickets: boolean; include_tasks: boolean;
+    include_assets: boolean; include_badges: boolean; include_manager_notes: boolean;
+    delivery: string; recipient_email: string | null;
+    day_of_month: number; time_of_day: string;
+  }>(
+    `select id, owner_id, scope, target_user_id, target_role, report_type,
+            include_time, include_tickets, include_tasks, include_assets, include_badges, include_manager_notes,
+            delivery, recipient_email, day_of_month, time_of_day
+       from report_schedules where id = $1`,
+    [scheduleId],
+  );
+  if (sch.rowCount === 0) return { generated: 0, failed: 0, runIds: [] };
+  const s = sch.rows[0]!;
+
+  // Resolve target user list
+  const targetIds: string[] = [];
+  if (s.scope === "user" && s.target_user_id) {
+    targetIds.push(s.target_user_id);
+  } else if (s.scope === "team") {
+    if (s.target_role) {
+      const r = await pool.query<{ id: string }>(
+        "select id from portal_users where role = $1 and status = 'active'", [s.target_role],
+      );
+      targetIds.push(...r.rows.map((row) => row.id));
+    } else {
+      const r = await pool.query<{ id: string }>(
+        "select id from portal_users where manager_id = $1 and status = 'active'", [s.owner_id],
+      );
+      targetIds.push(...r.rows.map((row) => row.id));
+    }
+  }
+
+  const flags: ReportIncludeFlags = {
+    includeTime: s.include_time,
+    includeTickets: s.include_tickets,
+    includeTasks: s.include_tasks,
+    includeAssets: s.include_assets,
+    includeBadges: s.include_badges,
+    includeManagerNotes: s.include_manager_notes,
+  };
+
+  // Align reports to the previous calendar month: from the first day of
+  // last month (00:00 UTC) through the last moment of last month. This
+  // matches what users intuitively expect from a "monthly report".
+  const now = new Date();
+  const dateFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 0, 0, 0, 0));
+  const dateTo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0) - 1);
+  const runIds: string[] = [];
+  let generated = 0;
+  let failed = 0;
+
+  for (const userId of targetIds) {
+    try {
+      const user = await loadProfileUser(userId);
+      if (!user) {
+        failed++;
+        continue;
+      }
+      const { bytes, filename } = await generateUserReportPDF({
+        user, reportType: s.report_type as ReportType, dateFrom, dateTo,
+        generatedBy: `Scheduled (${opts.triggeredBy})`, flags,
+      });
+      let deliveredTo: string | null = null;
+      let status: "success" | "failed" = "success";
+      let errorMessage: string | null = null;
+      if (s.delivery === "email") {
+        const recipient = s.recipient_email || user.email || null;
+        if (!recipient) {
+          status = "failed";
+          errorMessage = "No recipient email available";
+        } else {
+          try {
+            await sendMail({
+              to: recipient,
+              subject: `Scheduled monthly ${s.report_type.replace(/_/g, " ")} report — ${user.name}`,
+              text: `Hi,\n\nAttached is the monthly ${s.report_type.replace(/_/g, " ")} report for ${user.name}, generated automatically by My IT Assistance Employee Portal.`,
+              category: "profile_report",
+              attachments: [{ filename, contentType: "application/pdf", content: Buffer.from(bytes) }],
+            });
+            deliveredTo = recipient;
+          } catch (err) {
+            status = "failed";
+            errorMessage = err instanceof Error ? err.message : "Email delivery failed";
+            logger.error({ err, scheduleId, userId }, "scheduled_report.email.failed");
+          }
+        }
+      }
+      const runId = id("srrun");
+      await pool.query(
+        `insert into scheduled_report_runs
+           (id, schedule_id, target_user_id, report_type, filename, file_size, pdf_bytes, delivery, delivered_to, status, error_message)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [runId, s.id, userId, s.report_type, filename, bytes.byteLength, Buffer.from(bytes), s.delivery, deliveredTo, status, errorMessage],
+      );
+      runIds.push(runId);
+      // Audit log entry per scheduled run (visible in profile audit tab).
+      await pool.query(
+        `INSERT INTO profile_audit_log (id, actor_id, actor_role, target_user_id, scope, field, summary)
+         VALUES ($1, $2, $3, $4, 'scheduled_report', $5, $6)`,
+        [id("pal"), s.owner_id, "system", userId, s.report_type,
+          `Scheduled ${s.report_type} report generated${deliveredTo ? ` and emailed to ${deliveredTo}` : ""} (status: ${status})`],
+      );
+      if (status === "success") generated++; else failed++;
+    } catch (err) {
+      failed++;
+      logger.error({ err, scheduleId, userId }, "scheduled_report.generate.failed");
+    }
+  }
+
+  const updates: string[] = ["last_run_at = now()", "updated_at = now()"];
+  const params: unknown[] = [];
+  if (opts.advanceNextRun) {
+    const nextRun = computeNextRunAt("monthly", null, s.day_of_month, s.time_of_day);
+    updates.push(`next_run_at = $${params.length + 1}`);
+    params.push(nextRun);
+  }
+  params.push(s.id);
+  await pool.query(`update report_schedules set ${updates.join(", ")} where id = $${params.length}`, params);
+
+  return { generated, failed, runIds };
+}
+
+let runReportSchedulesPromise: Promise<{ generated: number }> | null = null;
+
+export async function runDueReportSchedules(): Promise<{ generated: number }> {
+  if (runReportSchedulesPromise) return runReportSchedulesPromise;
+  runReportSchedulesPromise = (async () => {
+    let totalGenerated = 0;
+    try {
+      // Cold start: cron may fire before any HTTP request has triggered seed().
+      // The schedule tables are created in seed() so we ensure it has run.
+      await seed();
+      const due = await withAdminContext(async () =>
+        pool.query<{ id: string; company_id: string }>(
+          `select id, company_id from report_schedules
+            where active = true and next_run_at <= now()
+            order by next_run_at asc
+            limit 200`,
+        ),
+      );
+      for (const row of due.rows) {
+        try {
+          await withTenantContext(row.company_id, async () => {
+            const result = await runReportSchedule(row.id, { triggeredBy: "system", advanceNextRun: true });
+            totalGenerated += result.generated;
+          });
+        } catch (err) {
+          logger.error({ err, scheduleId: row.id }, "report_schedule.run.failed");
+        }
+      }
+    } finally {
+      runReportSchedulesPromise = null;
+    }
+    return { generated: totalGenerated };
+  })();
+  return runReportSchedulesPromise;
+}
 
 router.get("/users/:userId/profile/audit", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
