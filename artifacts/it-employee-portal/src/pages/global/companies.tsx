@@ -293,14 +293,17 @@ export default function GlobalCompaniesPage() {
                 // The company the GSA is actively cross-company viewing — hide
                 // wipe/delete entirely to prevent accidental self-wipe mid-session.
                 const isActivelyViewing = company.id === gsaViewingId;
-                const isProtected = isDemoCompany;
+                // The primary company can be WIPED (data reset, GSAs auto-reseed)
+                // but cannot be permanently DELETED — deleting it would remove
+                // the global super admin's home tenant entirely.
+                const isProtectedFromDelete = isDemoCompany;
                 return (
                   <TableRow key={company.id}>
                     <TableCell>
                       <div className="font-medium flex items-center gap-1.5">
                         {company.name}
-                        {isProtected && (
-                          <span title="Primary company — protected">
+                        {isDemoCompany && (
+                          <span title="Primary company — can be wiped, but cannot be permanently deleted">
                             <Lock className="h-3 w-3 text-muted-foreground" />
                           </span>
                         )}
@@ -383,20 +386,19 @@ export default function GlobalCompaniesPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => !isProtected && setConfirmWipe(company)}
-                              disabled={isProtected}
-                              title={isProtected ? "Primary company cannot be wiped" : "Wipe all data (keep company record)"}
-                              className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-amber-500 hover:text-amber-600"}
+                              onClick={() => setConfirmWipe(company)}
+                              title={isDemoCompany ? "Wipe all data on the primary company (resets it; you remain signed in)" : "Wipe all data (keep company record)"}
+                              className="hover:border-amber-500 hover:text-amber-600"
                             >
                               <Eraser className="h-3.5 w-3.5" />
                             </Button>
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => !isProtected && openDeleteDialog(company)}
-                              disabled={isProtected}
-                              title={isProtected ? "Primary company cannot be deleted" : "Permanently delete company and all data"}
-                              className={isProtected ? "opacity-40 cursor-not-allowed" : "hover:border-destructive hover:text-destructive"}
+                              onClick={() => !isProtectedFromDelete && openDeleteDialog(company)}
+                              disabled={isProtectedFromDelete}
+                              title={isProtectedFromDelete ? "Primary company cannot be permanently deleted" : "Permanently delete company and all data"}
+                              className={isProtectedFromDelete ? "opacity-40 cursor-not-allowed" : "hover:border-destructive hover:text-destructive"}
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>

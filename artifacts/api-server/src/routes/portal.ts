@@ -3116,12 +3116,16 @@ router.get("/global/companies/:id/export", requireGSA, async (req: AuthedRequest
 });
 
 // Wipe all tenant data for a company (keeps the companies row).
+//
+// The primary `co-demo` company is NOT blocked here. Wiping co-demo is safe
+// for global super admins because: (1) seedCompanyDefaults re-seeds GSAs
+// into co-demo automatically after the wipe, and (2) the GSA-preservation
+// branch below already excludes global_super_admin rows from the manual
+// re-insert list specifically because seedCompanyDefaults handles them.
+// Permanent DELETE of co-demo IS still blocked further down — that's a
+// different, irreversible operation that would remove Kyle's home tenant.
 router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest, res) => {
   const companyId = req.params.id as string;
-  if (companyId === "co-demo") {
-    res.status(400).json({ message: "The primary My IT Assistance company cannot be wiped" });
-    return;
-  }
   const co = await pool.query<{ id: string; name: string; owner_user_id: string | null }>(
     "select id, name, owner_user_id from companies where id = $1", [companyId]);
   if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
