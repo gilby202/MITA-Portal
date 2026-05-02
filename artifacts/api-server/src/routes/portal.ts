@@ -2064,9 +2064,28 @@ function getClerkApiClient() {
   return _clerkApiClient;
 }
 
+// Test-only auth bypass for the multi-tenant isolation suite. Active only
+// when BOTH guards are satisfied:
+//   * NODE_ENV !== "production"
+//   * PORTAL_TEST_AUTH_BYPASS === "1"
+// In a deployed environment either guard alone (a missing env var, or a
+// production build) keeps the bypass dormant — even if a request arrives
+// with the x-test-portal-user-id header, currentUser will simply ignore it
+// and fall through to real Clerk auth. This is enforced by both checks
+// being read on every request (no module-level caching of the decision).
+function readTestBypassUserId(req: AuthedRequest): string | null {
+  if (process.env.NODE_ENV === "production") return null;
+  if (process.env.PORTAL_TEST_AUTH_BYPASS !== "1") return null;
+  const raw = req.header("x-test-portal-user-id");
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : null;
+}
+
 async function currentUser(req: AuthedRequest, res: Response, next: NextFunction) {
   await seed();
   const auth = getAuth(req);
+  const testBypassUserId = readTestBypassUserId(req);
 
   // All DB queries in currentUser run before tenantClient middleware sets a
   // company GUC. We use withAdminContext so the admin_mode RLS bypass lets us
@@ -2100,7 +2119,20 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     let user: PortalUser | null = null;
     let freshClerkAuth = false;
 
-    if (auth?.userId) {
+    // Test-only auth bypass (see readTestBypassUserId for the strict guards).
+    // Resolves the seeded portal user directly by primary key so the multi-
+    // tenant isolation suite can act as different tenants' users without
+    // standing up real Clerk sessions. Skipped entirely when the bypass is
+    // not active.
+    if (testBypassUserId) {
+      const result = await pool.query(
+        "select * from portal_users where id = $1 and status = 'active'",
+        [testBypassUserId],
+      );
+      if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
+    }
+
+    if (!user && auth?.userId) {
       // 1. Look up by clerk_id GLOBALLY (no company narrowing). Clerk userIds
       //    are globally unique so a hit is unambiguous regardless of tenant.
       const result = await pool.query(

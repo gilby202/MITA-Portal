@@ -1,0 +1,96 @@
+name: Tenant Isolation (api-server)
+
+# Runs the multi-tenant isolation suite (Task #148) on every PR / push to
+# main that touches the api-server, the database schema, or the workflow
+# itself. The suite proves that:
+#   (a) rows created via the public API in tenant A are invisible to tenant
+#       B from both the API surface and direct DB reads;
+#   (b) background-job code paths (recurring rules, notification sweeps)
+#       stamp the correct company_id on generated rows;
+#   (c) a single-row failure mid-sweep does NOT abort the sweep loop and
+#       notification_sweep_status bookkeeping still advances.
+#
+# A failure here BLOCKS MERGES via the standard required-status-check
+# mechanism in branch protection.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "artifacts/api-server/**"
+      - "lib/db/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/tenant-isolation.yml"
+  pull_request:
+    paths:
+      - "artifacts/api-server/**"
+      - "lib/db/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/tenant-isolation.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: tenant-isolation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolation:
+    name: Multi-tenant isolation suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: portal_isolation
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      CI: "true"
+      NODE_ENV: test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/portal_isolation
+      # Strictly-guarded test auth bypass: currentUser only honors the
+      # x-test-portal-user-id header when BOTH this flag is set AND
+      # NODE_ENV !== "production". Either guard alone keeps the bypass
+      # dormant, so this env var has no effect in any deployed environment.
+      PORTAL_TEST_AUTH_BYPASS: "1"
+      # Public test placeholders — the isolation suite never authenticates
+      # against Clerk; it acts as seeded portal users via the bypass header.
+      CLERK_PUBLISHABLE_KEY: pk_test_placeholder
+      CLERK_SECRET_KEY: sk_test_placeholder
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build TypeScript project references
+        run: pnpm run typecheck:libs
+
+      - name: Apply database schema (Drizzle push)
+        run: pnpm --filter @workspace/db run push-force
+
+      - name: Run multi-tenant isolation suite
+        run: pnpm --filter @workspace/api-server exec tsx --test tests/tenantIsolation.test.ts
