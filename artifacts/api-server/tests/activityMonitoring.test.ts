@@ -335,7 +335,7 @@ test("(3a) GET /me/activity-monitoring is readable by ALL authenticated portal u
   assert.equal(adminGetAsTech.status, 403);
 });
 
-test("(3b) /storage/objects/* denies screenshot paths even unauthenticated (RLS-bypass denylist)", async () => {
+test("(3b) /storage/objects/* requires auth AND denies screenshot paths for any caller", async () => {
   // Pull an existing screenshot row directly so we can hit its object_path
   // through the generic /storage/objects/* route. We reach in via admin
   // context to avoid RLS in this test process.
@@ -347,23 +347,30 @@ test("(3b) /storage/objects/* denies screenshot paths even unauthenticated (RLS-
   );
   const objPath = existing.rows[0]?.object_path;
   assert.ok(objPath, "expected at least one screenshot row from earlier tests");
-  // /storage/objects/<path> route registration uses the leading "/objects/"
-  // as part of the wildcard, so we strip it and append the rest.
   const wildcardSuffix = objPath.replace(/^\/objects\//, "");
 
-  // Hit the route with no auth headers at all — the request is unauth-
-  // enticated and has no tenant GUC. The denylist must STILL match
-  // (because we run the lookup under withAdminContext) and return 403.
+  // Defense layer 1: unauthenticated request is rejected by the auth gate
+  // (Task #193) before the screenshot denylist even runs. A leaked plain-
+  // text object_path is no longer fetchable without a Clerk session.
   const noAuth = await fetch(`${baseUrl}/api/storage/objects/${wildcardSuffix}`);
+  assert.equal(noAuth.status, 401, "anonymous /storage/objects/* must 401");
+
+  // Defense layer 2: a same-tenant non-admin (technician) is authenticated
+  // but the screenshot denylist still refuses to hand them the bytes. They
+  // would have to go through /activity-screenshots/:id/file, which is also
+  // role-gated to admin/super_admin.
+  const sameTenantTech = await fetch(
+    `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
+    { headers: { "x-test-portal-user-id": TECH_A2 } },
+  );
   assert.equal(
-    noAuth.status,
+    sameTenantTech.status,
     403,
-    "/storage/objects/* must refuse to serve a screenshot path even when the caller is unauthenticated",
+    "authenticated non-admin must NOT be able to fetch a screenshot via /storage/objects/*",
   );
 
-  // Same path, but as a different tenant's admin: also 403. The gate is
-  // role/tenant-agnostic — screenshots only flow through /activity-screenshots
-  // /:id/file regardless of who's asking.
+  // Defense layer 3: a different tenant's admin is also denied — the gate
+  // is role/tenant-agnostic for screenshot paths.
   const crossTenant = await fetch(
     `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
     { headers: { "x-test-portal-user-id": ADMIN_B } },

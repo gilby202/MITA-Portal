@@ -1,9 +1,33 @@
-import { Router, type IRouter, type Request, type Response } from "express";
+import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { Readable } from "stream";
 import { z } from "zod";
+import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { withAdminContext } from "./portal";
+
+// Defense-in-depth gate for /storage/objects/*. Mirrors the bypass guards
+// used by portal.currentUser: in production we require a real Clerk session;
+// otherwise we honor the x-test-portal-user-id test header only when both
+// PORTAL_TEST_AUTH_BYPASS=1 and NODE_ENV!=='production'.
+function requireAuthForStorage(req: Request, res: Response, next: NextFunction) {
+  if (
+    process.env.NODE_ENV !== "production" &&
+    process.env.PORTAL_TEST_AUTH_BYPASS === "1"
+  ) {
+    const raw = req.header("x-test-portal-user-id");
+    if (typeof raw === "string" && raw.trim()) {
+      next();
+      return;
+    }
+  }
+  const auth = getAuth(req);
+  if (!auth?.userId) {
+    res.status(401).json({ error: "Authentication required" });
+    return;
+  }
+  next();
+}
 
 const RequestUploadUrlBody = z.object({
   name: z.string(),
@@ -89,11 +113,13 @@ router.get("/storage/public-objects/*filePath", async (req: Request, res: Respon
 /**
  * GET /storage/objects/*
  *
- * Serve object entities from PRIVATE_OBJECT_DIR.
- * These are served from a separate path from /public-objects and can optionally
- * be protected with authentication or ACL checks based on the use case.
+ * Serve object entities from PRIVATE_OBJECT_DIR. Requires a signed-in portal
+ * user (requireAuthForStorage) so a leaked plaintext object_path cannot be
+ * fetched anonymously. Activity-screenshot paths are additionally denied
+ * regardless of the caller — those bytes flow only through the gated
+ * /activity-screenshots/:id/file route.
  */
-router.get("/storage/objects/*path", async (req: Request, res: Response) => {
+router.get("/storage/objects/*path", requireAuthForStorage, async (req: Request, res: Response) => {
   try {
     const raw = req.params.path;
     const wildcardPath = Array.isArray(raw) ? raw.join("/") : raw;
@@ -124,22 +150,6 @@ router.get("/storage/objects/*path", async (req: Request, res: Response) => {
     }
 
     const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
-
-    // --- Protected route example (uncomment when using replit-auth) ---
-    // if (!req.isAuthenticated()) {
-    //   res.status(401).json({ error: "Unauthorized" });
-    //   return;
-    // }
-    // const canAccess = await objectStorageService.canAccessObjectEntity({
-    //   userId: req.user.id,
-    //   objectFile,
-    //   requestedPermission: ObjectPermission.READ,
-    // });
-    // if (!canAccess) {
-    //   res.status(403).json({ error: "Forbidden" });
-    //   return;
-    // }
-
     const response = await objectStorageService.downloadObject(objectFile);
 
     res.status(response.status);
