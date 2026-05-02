@@ -3400,26 +3400,30 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
   if (!co.rows[0]) { res.status(404).json({ message: "Company not found" }); return; }
   const companyName = co.rows[0].name;
 
-  // Save ALL super_admin users before wiping so they can log back in and re-provision.
-  // Exclude global super admins (Kyle etc.) from this re-insert list — seedCompanyDefaults
-  // re-seeds them automatically. NOTE: their Clerk accounts must STILL be preserved
-  // below, otherwise the re-seeded portal_users row ends up with a stale/null clerk_id
-  // and the GSA loses sign-in entirely (regression: wipe of co-demo deleted Kyle's
-  // Clerk account because he wasn't in superAdminClerkIds).
-  type SuperAdminRow = {
+  // Save admin and super_admin users before wiping so they can log back in
+  // and re-provision the company. Exclude global super admins (Kyle etc.)
+  // from this re-insert list — seedCompanyDefaults re-seeds them automatically.
+  // NOTE: GSA Clerk accounts must STILL be preserved below, otherwise the
+  // re-seeded portal_users row ends up with a stale/null clerk_id and the
+  // GSA loses sign-in entirely (regression: wipe of co-demo deleted Kyle's
+  // Clerk account because he wasn't in the preserve list).
+  type PreservedAdminRow = {
     id: string; clerk_id: string | null; name: string; email: string;
-    department: string | null; status: string;
+    role: "admin" | "super_admin"; department: string | null; status: string;
   };
-  const superAdminResult = await withAdminContext(() =>
-    pool.query<SuperAdminRow>(
-      `select id, clerk_id, name, email, department, status
+  const preservedAdminResult = await withAdminContext(() =>
+    pool.query<PreservedAdminRow>(
+      `select id, clerk_id, name, email, role, department, status
        from portal_users
-       where company_id = $1 and role = 'super_admin'
+       where company_id = $1
+         and role in ('admin', 'super_admin')
          and (global_super_admin is null or global_super_admin = false)`,
       [companyId],
     ),
   );
-  const superAdmins = superAdminResult.rows;
+  const preservedAdmins = preservedAdminResult.rows;
+  const preservedSuperAdmins = preservedAdmins.filter((u) => u.role === "super_admin").length;
+  const preservedRegularAdmins = preservedAdmins.filter((u) => u.role === "admin").length;
 
   // Separately collect GSA clerk_ids so we can spare them from Clerk deletion
   // even though their portal_users rows are handled by seedCompanyDefaults
@@ -3435,24 +3439,25 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
     ),
   );
 
-  // Preserve all super admin Clerk accounts (including GSAs) so they can still log in after the wipe.
+  // Preserve admin/super_admin Clerk accounts (including GSAs) so they can still log in after the wipe.
   const preserveClerkIds = [
-    ...superAdmins.map((u) => u.clerk_id),
+    ...preservedAdmins.map((u) => u.clerk_id),
     ...gsaClerkResult.rows.map((r) => r.clerk_id),
   ].filter((id): id is string => id !== null);
   const clerkCleanup = await deleteCompanyClerkAccounts(companyId, preserveClerkIds);
 
   await wipeTenantData(companyId);
 
-  // Re-create all super_admin users so they can sign back in and re-provision the company.
-  if (superAdmins.length > 0) {
+  // Re-create all preserved admin/super_admin users so they can sign back in
+  // and re-provision the company. Each user keeps their original role.
+  if (preservedAdmins.length > 0) {
     await withTenantContext(companyId, async () => {
-      for (const admin of superAdmins) {
+      for (const admin of preservedAdmins) {
         await pool.query(
           `insert into portal_users (id, clerk_id, name, email, role, department, status, company_id)
-           values ($1, $2, $3, $4, 'super_admin', $5, 'active', $6)
+           values ($1, $2, $3, $4, $5, $6, 'active', $7)
            on conflict (id) do nothing`,
-          [admin.id, admin.clerk_id, admin.name, admin.email, admin.department || "Executive", companyId],
+          [admin.id, admin.clerk_id, admin.name, admin.email, admin.role, admin.department || "Executive", companyId],
         );
       }
     });
@@ -3460,14 +3465,20 @@ router.post("/global/companies/:id/wipe", requireGSA, async (req: AuthedRequest,
 
   // Re-seed defaults so the company has a usable baseline (PTO policy, SLA levels, etc.)
   await seedCompanyDefaults(companyId);
-  // Audit summary distinguishes the two preserve buckets so ops can tell at a
-  // glance whether GSA accounts were spared (relevant if a GSA wipes their
-  // own home tenant — Kyle's lockout regression).
+  // Audit summary distinguishes preserve buckets so ops can tell at a glance
+  // whether GSA accounts were spared (relevant if a GSA wipes their own home
+  // tenant — Kyle's lockout regression) and how many regular admins were kept.
   const gsaPreserved = gsaClerkResult.rows.length;
+  const preservedSummaryParts = [
+    `${preservedSuperAdmins} super admin(s)`,
+    `${preservedRegularAdmins} admin(s)`,
+  ];
+  if (gsaPreserved > 0) preservedSummaryParts.push(`${gsaPreserved} global super admin Clerk account(s)`);
   await logGlobalAction(req.portalUser!.id, "wipe_company", "company", companyId,
-    `Wiped all tenant data for ${companyName}; preserved ${superAdmins.length} super admin(s)${gsaPreserved > 0 ? ` and ${gsaPreserved} global super admin Clerk account(s)` : ""}; removed ${clerkCleanup.removed} Clerk account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`, {
+    `Wiped all tenant data for ${companyName}; preserved ${preservedSummaryParts.join(", ")}; removed ${clerkCleanup.removed} Clerk account(s)${clerkCleanup.failed > 0 ? `, ${clerkCleanup.failed} failed` : ""}`, {
       companyName,
-      superAdminsPreserved: superAdmins.length,
+      superAdminsPreserved: preservedSuperAdmins,
+      adminsPreserved: preservedRegularAdmins,
       gsaClerkAccountsPreserved: gsaPreserved,
       clerkAccountsRemoved: clerkCleanup.removed,
       clerkAccountsFailed: clerkCleanup.failed,
