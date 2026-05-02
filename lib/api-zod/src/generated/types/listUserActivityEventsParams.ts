@@ -9,4 +9,13 @@
 export type ListUserActivityEventsParams = {
   from?: Date;
   to?: Date;
+  /**
+   * Pass the `occurredAt` of the last item from the previous page to fetch older results.
+   */
+  cursor?: Date;
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
 };

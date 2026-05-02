@@ -329,6 +329,15 @@ export default function Admin() {
             {isAdmin && (
               <div>
                 <SectionHeader
+                  title="Activity Screenshots"
+                  description="Optional. When enabled, periodically captures the portal page each clocked-in employee is viewing for admin review."
+                />
+                <ActivityMonitoringSettingsCard />
+              </div>
+            )}
+            {isAdmin && (
+              <div>
+                <SectionHeader
                   title="Time Off Policy"
                   description="Set notice period, max consecutive days, balance cap, team coverage limit, and blackout windows enforced when employees request PTO."
                 />

@@ -5196,7 +5196,7 @@ export const GetActivityMonitoringSettingsResponse = zod
   );
 
 /**
- * @summary Update activity-screenshot monitoring settings (super_admin only)
+ * @summary Update activity-screenshot monitoring settings (admin or super_admin)
  */
 export const updateActivityMonitoringSettingsBodyRetentionDaysMin = 7;
 export const updateActivityMonitoringSettingsBodyRetentionDaysMax = 90;
@@ -5270,6 +5270,12 @@ export const RecordActivityScreenshotBody = zod.object({
     .describe(
       "Path returned by `\/storage\/uploads\/request-url` (`normalizeObjectEntityPath`). Must start with `\/objects\/`.",
     ),
+  thumbObjectPath: zod
+    .string()
+    .optional()
+    .describe(
+      "Optional `\/objects\/...` path for the 240px JPEG thumbnail uploaded alongside the full PNG. Used by `\/activity-screenshots\/:id\/file?thumb=1` to serve a low-bandwidth preview to admin grids.",
+    ),
   routePath: zod
     .string()
     .optional()
@@ -5289,15 +5295,45 @@ export const AcknowledgeMonitoringResponse = zod.object({
 });
 
 /**
+ * @summary Record a client-side activity event (e.g. tab hidden) during an open shift
+ */
+export const RecordActivityEventBody = zod.object({
+  kind: zod
+    .enum(["tab_hidden", "tab_visible", "skipped:hidden"])
+    .describe(
+      "Allowed client-reported event kinds. Server rejects other values.",
+    ),
+  detail: zod
+    .string()
+    .optional()
+    .describe(
+      "Optional free-form detail (e.g. the route path at the moment of the event).",
+    ),
+});
+
+/**
  * @summary List screenshots captured for a user (admin/super_admin only)
  */
 export const ListUserActivityScreenshotsParamsPathParams = zod.object({
   userId: zod.coerce.string(),
 });
 
+export const listUserActivityScreenshotsQueryLimitMax = 200;
+
 export const ListUserActivityScreenshotsQueryParams = zod.object({
   from: zod.date().optional(),
   to: zod.date().optional(),
+  cursor: zod
+    .date()
+    .optional()
+    .describe(
+      "Pass the `capturedAt` of the last item from the previous page to fetch older results.",
+    ),
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listUserActivityScreenshotsQueryLimitMax)
+    .optional(),
 });
 
 export const ListUserActivityScreenshotsResponseItem = zod.object({
@@ -5307,6 +5343,7 @@ export const ListUserActivityScreenshotsResponseItem = zod.object({
   capturedAt: zod.coerce.date(),
   routePath: zod.string(),
   objectPath: zod.string(),
+  thumbObjectPath: zod.string().optional(),
   width: zod.number(),
   height: zod.number(),
   bytes: zod.number(),
@@ -5322,9 +5359,22 @@ export const ListUserActivityEventsParamsPathParams = zod.object({
   userId: zod.coerce.string(),
 });
 
+export const listUserActivityEventsQueryLimitMax = 500;
+
 export const ListUserActivityEventsQueryParams = zod.object({
   from: zod.date().optional(),
   to: zod.date().optional(),
+  cursor: zod
+    .date()
+    .optional()
+    .describe(
+      "Pass the `occurredAt` of the last item from the previous page to fetch older results.",
+    ),
+  limit: zod.coerce
+    .number()
+    .min(1)
+    .max(listUserActivityEventsQueryLimitMax)
+    .optional(),
 });
 
 export const ListUserActivityEventsResponseItem = zod.object({

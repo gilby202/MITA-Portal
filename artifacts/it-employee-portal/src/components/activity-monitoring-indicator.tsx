@@ -47,6 +47,8 @@ export function ActivityMonitoringIndicator() {
   if (!enabled || !user) return null;
 
   const acknowledged = Boolean(user.monitoringAcknowledgedAt);
+  const intervalMin = settings.data?.intervalMinutes ?? 10;
+  const retentionDays = settings.data?.retentionDays ?? 30;
 
   const handleAcknowledge = async () => {
     setSubmitting(true);
@@ -77,13 +79,15 @@ export function ActivityMonitoringIndicator() {
               className="fixed bottom-4 right-4 z-40 flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 shadow-md"
             >
               <Camera className="h-3.5 w-3.5" />
-              Activity monitoring on
+              Activity capture on — every {intervalMin}m
             </div>
           </TooltipTrigger>
           <TooltipContent side="left" className="max-w-xs">
-            Periodic screenshots of this portal page are recorded while you are
-            clocked in, so administrators can review your activity. They are
-            never captured outside this tab and never include your screen.
+            While you are clocked in, this portal captures an image of this tab
+            every {intervalMin} minutes and stores it for {retentionDays} days
+            for administrator review. Captures never include your screen, other
+            apps, your camera, or your microphone, and they pause automatically
+            when this tab is hidden.
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
@@ -100,8 +104,9 @@ export function ActivityMonitoringIndicator() {
             <DialogDescription className="space-y-3 pt-2 text-left">
               <span className="block">
                 Your administrator has enabled activity screenshots. While you are
-                clocked in, this portal will periodically capture an image of the
-                page you are viewing and store it for review.
+                clocked in, this portal will capture an image of the page you are
+                viewing <strong>every {intervalMin} minutes</strong> and store it
+                for <strong>{retentionDays} days</strong> for review.
               </span>
               <span className="block">
                 Screenshots come <strong>only from this browser tab</strong>. They

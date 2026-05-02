@@ -2536,10 +2536,14 @@ function ScreenshotImage({
   id,
   alt,
   className,
+  thumb,
 }: {
   id: string;
   alt: string;
   className?: string;
+  /** When true, request the 240px JPEG thumbnail (cheap grid render). The
+   *  lightbox/full view leaves this off so the full PNG streams. */
+  thumb?: boolean;
 }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
@@ -2548,7 +2552,7 @@ function ScreenshotImage({
     (async () => {
       try {
         const blob = await customFetch<Blob>(
-          `/api/activity-screenshots/${id}/file`,
+          `/api/activity-screenshots/${id}/file${thumb ? "?thumb=1" : ""}`,
           { responseType: "blob" },
         );
         if (cancelled) return;
@@ -2562,7 +2566,7 @@ function ScreenshotImage({
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id]);
+  }, [id, thumb]);
   if (!src) return <div className={className} aria-label={alt} />;
   return <img src={src} alt={alt} loading="lazy" className={className} />;
 }
@@ -2584,6 +2588,12 @@ function ScreenshotsTab({ userId }: { userId: string }) {
   const [from, setFrom] = useState<string>(sevenDaysAgo);
   const [to, setTo] = useState<string>(today);
   const [lightbox, setLightbox] = useState<ActivityScreenshot | null>(null);
+  // Cursor-pagination state: each "Load more" click pushes the next chunk
+  // into the cumulative array. Reset whenever the date filter changes.
+  const PAGE_SIZE = 60;
+  const [extraScreens, setExtraScreens] = useState<ActivityScreenshot[]>([]);
+  const [extraEvents, setExtraEvents] = useState<ActivityScreenshotEvent[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   // Symmetric local-day → instant conversion (mirrors ActivityTab) so a user
   // in PST viewing "today" doesn't get cut off at 4pm UTC midnight.
@@ -2598,8 +2608,15 @@ function ScreenshotsTab({ userId }: { userId: string }) {
       const [y, m, d] = s.split("-").map(Number);
       return new Date(y, m - 1, d, 23, 59, 59, 999).toISOString();
     };
-    return { from: localStart(from), to: localEnd(to) };
+    return { from: localStart(from), to: localEnd(to), limit: PAGE_SIZE };
   }, [from, to]);
+
+  // Reset accumulated pages whenever the date window changes — otherwise
+  // pages from the previous filter would leak into the new one.
+  useEffect(() => {
+    setExtraScreens([]);
+    setExtraEvents([]);
+  }, [params.from, params.to]);
 
   const screenshotsQuery = useListUserActivityScreenshots(userId, params, {
     query: {
@@ -2614,8 +2631,71 @@ function ScreenshotsTab({ userId }: { userId: string }) {
     },
   });
 
-  const screenshots = screenshotsQuery.data ?? [];
-  const events = eventsQuery.data ?? [];
+  const firstPageScreens = screenshotsQuery.data ?? [];
+  const firstPageEvents = eventsQuery.data ?? [];
+  // Combine first page + any additional pages already loaded. The server
+  // returns descending by capturedAt/occurredAt; we just concat.
+  const screenshots = useMemo(
+    () => [...firstPageScreens, ...extraScreens],
+    [firstPageScreens, extraScreens],
+  );
+  const events = useMemo(
+    () => [...firstPageEvents, ...extraEvents],
+    [firstPageEvents, extraEvents],
+  );
+
+  // We have more to fetch IFF the most recent fetch returned a full page —
+  // any short response means we hit the end of the result set.
+  const moreScreens =
+    (extraScreens.length > 0
+      ? extraScreens.length
+      : firstPageScreens.length) === PAGE_SIZE;
+  const moreEvents =
+    (extraEvents.length > 0
+      ? extraEvents.length
+      : firstPageEvents.length) === PAGE_SIZE;
+  const hasMore = moreScreens || moreEvents;
+
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const lastScreen = screenshots[screenshots.length - 1];
+      const lastEvent = events[events.length - 1];
+      const fetches: Array<Promise<void>> = [];
+      if (moreScreens && lastScreen) {
+        const qs = new URLSearchParams();
+        if (params.from) qs.set("from", params.from);
+        if (params.to) qs.set("to", params.to);
+        qs.set("cursor", lastScreen.capturedAt);
+        qs.set("limit", String(PAGE_SIZE));
+        fetches.push(
+          customFetch<ActivityScreenshot[]>(
+            `/api/users/${userId}/activity-screenshots?${qs.toString()}`,
+          ).then((rows) => {
+            setExtraScreens((prev) => [...prev, ...(rows ?? [])]);
+          }),
+        );
+      }
+      if (moreEvents && lastEvent) {
+        const qs = new URLSearchParams();
+        if (params.from) qs.set("from", params.from);
+        if (params.to) qs.set("to", params.to);
+        qs.set("cursor", lastEvent.occurredAt);
+        qs.set("limit", String(PAGE_SIZE));
+        fetches.push(
+          customFetch<ActivityScreenshotEvent[]>(
+            `/api/users/${userId}/activity-events?${qs.toString()}`,
+          ).then((rows) => {
+            setExtraEvents((prev) => [...prev, ...(rows ?? [])]);
+          }),
+        );
+      }
+      await Promise.all(fetches);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   // Group both screenshots and events by their shift id so each shift section
   // can render its grid + event log without rescanning the full arrays.
@@ -2697,7 +2777,8 @@ function ScreenshotsTab({ userId }: { userId: string }) {
             No screenshots or monitoring events recorded in this date range.
           </div>
         ) : (
-          byShift.map(([shiftId, group]) => (
+          <>
+          {byShift.map(([shiftId, group]) => (
             <div key={shiftId} className="space-y-3" data-testid={`shift-${shiftId}`}>
               <div className="flex items-center justify-between">
                 <h4 className="text-sm font-semibold">
@@ -2730,6 +2811,7 @@ function ScreenshotsTab({ userId }: { userId: string }) {
                       >
                         <ScreenshotImage
                           id={s.id}
+                          thumb
                           alt={`Capture at ${s.capturedAt}`}
                           className="block h-40 w-full bg-muted object-cover"
                         />
@@ -2779,7 +2861,29 @@ function ScreenshotsTab({ userId }: { userId: string }) {
                 </div>
               )}
             </div>
-          ))
+          ))}
+          {hasMore && (
+            <div className="flex justify-center">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={loadMore}
+                disabled={loadingMore}
+                data-testid="screenshots-load-more"
+              >
+                {loadingMore ? (
+                  <>
+                    <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                    Loading…
+                  </>
+                ) : (
+                  "Load more"
+                )}
+              </Button>
+            </div>
+          )}
+          </>
         )}
       </CardContent>
 

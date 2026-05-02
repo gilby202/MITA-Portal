@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./activityEventInput";
+export * from "./activityEventInputKind";
 export * from "./activityItem";
 export * from "./activityMonitoringSettings";
 export * from "./activityMonitoringSettingsIntervalMinutes";

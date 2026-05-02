@@ -2817,7 +2817,7 @@ paths:
     put:
       operationId: updateActivityMonitoringSettings
       tags: [portal]
-      summary: Update activity-screenshot monitoring settings (super_admin only)
+      summary: Update activity-screenshot monitoring settings (admin or super_admin)
       requestBody:
         required: true
         content:
@@ -2864,6 +2864,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MonitoringAcknowledgement"
+  /activity-events:
+    post:
+      operationId: recordActivityEvent
+      tags: [portal]
+      summary: Record a client-side activity event (e.g. tab hidden) during an open shift
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivityEventInput"
+      responses:
+        "204":
+          description: Event recorded
+        "400":
+          description: Not clocked in, monitoring disabled, or unknown event kind
+        "403":
+          description: Acknowledgement required
   /users/{userId}/activity-screenshots:
     get:
       operationId: listUserActivityScreenshots
@@ -2882,6 +2900,15 @@ paths:
           in: query
           required: false
           schema: { type: string, format: date-time }
+        - name: cursor
+          in: query
+          required: false
+          description: Pass the `capturedAt` of the last item from the previous page to fetch older results.
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200 }
       responses:
         "200":
           description: Screenshots
@@ -2910,6 +2937,15 @@ paths:
           in: query
           required: false
           schema: { type: string, format: date-time }
+        - name: cursor
+          in: query
+          required: false
+          description: Pass the `occurredAt` of the last item from the previous page to fetch older results.
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500 }
       responses:
         "200":
           description: Events
@@ -3515,6 +3551,9 @@ components:
         objectPath:
           type: string
           description: Path returned by `/storage/uploads/request-url` (`normalizeObjectEntityPath`). Must start with `/objects/`.
+        thumbObjectPath:
+          type: string
+          description: Optional `/objects/...` path for the 240px JPEG thumbnail uploaded alongside the full PNG. Used by `/activity-screenshots/:id/file?thumb=1` to serve a low-bandwidth preview to admin grids.
         routePath:
           type: string
           description: Portal route the user was on when the capture fired (e.g. `/tickets/T-123`).
@@ -3537,10 +3576,22 @@ components:
         capturedAt: { type: string, format: date-time }
         routePath: { type: string }
         objectPath: { type: string }
+        thumbObjectPath: { type: string }
         width: { type: integer }
         height: { type: integer }
         bytes: { type: integer }
       required: [id, userId, timeEntryId, capturedAt, routePath, objectPath, width, height, bytes]
+    ActivityEventInput:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum: [tab_hidden, tab_visible, "skipped:hidden"]
+          description: Allowed client-reported event kinds. Server rejects other values.
+        detail:
+          type: string
+          description: Optional free-form detail (e.g. the route path at the moment of the event).
+      required: [kind]
     ActivityScreenshotEvent:
       type: object
       properties:

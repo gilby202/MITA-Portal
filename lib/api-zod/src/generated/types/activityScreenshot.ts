@@ -13,6 +13,7 @@ export interface ActivityScreenshot {
   capturedAt: Date;
   routePath: string;
   objectPath: string;
+  thumbObjectPath?: string;
   width: number;
   height: number;
   bytes: number;

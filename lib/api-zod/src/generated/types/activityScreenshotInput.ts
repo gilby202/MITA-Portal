@@ -9,6 +9,8 @@
 export interface ActivityScreenshotInput {
   /** Path returned by `/storage/uploads/request-url` (`normalizeObjectEntityPath`). Must start with `/objects/`. */
   objectPath: string;
+  /** Optional `/objects/...` path for the 240px JPEG thumbnail uploaded alongside the full PNG. Used by `/activity-screenshots/:id/file?thumb=1` to serve a low-bandwidth preview to admin grids. */
+  thumbObjectPath?: string;
   /** Portal route the user was on when the capture fired (e.g. `/tickets/T-123`). */
   routePath?: string;
   /** @minimum 1 */

@@ -10,6 +10,8 @@ import {
 } from "@workspace/api-client-react";
 
 const DATA_URL_PREFIX = "data:image/png;base64,";
+const THUMB_WIDTH = 240;
+const THUMB_QUALITY = 0.7;
 
 function dataUrlToBlob(dataUrl: string): Blob {
   if (!dataUrl.startsWith(DATA_URL_PREFIX)) {
@@ -20,6 +22,56 @@ function dataUrlToBlob(dataUrl: string): Blob {
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new Blob([bytes], { type: "image/png" });
+}
+
+/**
+ * Generate a 240px-wide JPEG preview from the full-resolution PNG so the
+ * admin Screenshots tab can render thumbnails without paying the bandwidth
+ * cost of the full image. The full PNG remains the source of truth and the
+ * lightbox view drops the `?thumb=1` query param to fetch it.
+ */
+async function generateThumbBlob(fullDataUrl: string): Promise<Blob | null> {
+  try {
+    const probe = new Image();
+    probe.src = fullDataUrl;
+    await probe.decode();
+    const ratio = probe.naturalHeight / Math.max(probe.naturalWidth, 1);
+    const w = Math.min(THUMB_WIDTH, probe.naturalWidth);
+    const h = Math.max(1, Math.round(w * ratio));
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(probe, 0, 0, w, h);
+    return await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/jpeg", THUMB_QUALITY),
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function uploadBlob(
+  blob: Blob,
+  filename: string,
+  contentType: string,
+): Promise<string> {
+  const upload = await customFetch<{ uploadURL: string; objectPath: string }>(
+    "/api/storage/uploads/request-url",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: filename, size: blob.size, contentType }),
+    },
+  );
+  const putRes = await fetch(upload.uploadURL, {
+    method: "PUT",
+    body: blob,
+    headers: { "Content-Type": contentType },
+  });
+  if (!putRes.ok) throw new Error(`Failed to upload ${filename}`);
+  return upload.objectPath;
 }
 
 /**
@@ -60,27 +112,28 @@ async function captureAndUpload(routePath: string): Promise<void> {
     },
   });
   const blob = dataUrlToBlob(dataUrl);
-  const filename = `activity-${Date.now()}.png`;
+  const ts = Date.now();
   // customFetch attaches the Clerk bearer + tenant headers automatically;
-  // raw fetch would 401 (Clerk is bearer-only in this app — no auth cookie).
-  const upload = await customFetch<{ uploadURL: string; objectPath: string }>(
-    "/api/storage/uploads/request-url",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: filename, size: blob.size, contentType: "image/png" }),
-    },
-  );
-  const { uploadURL, objectPath } = upload;
-  // The PUT goes directly to a presigned GCS URL — DO NOT route this through
-  // customFetch, since GCS rejects requests carrying our app's Authorization
-  // header (the presigned signature is the auth).
-  const putRes = await fetch(uploadURL, {
-    method: "PUT",
-    body: blob,
-    headers: { "Content-Type": "image/png" },
-  });
-  if (!putRes.ok) throw new Error("Failed to upload screenshot");
+  // the underlying PUT to GCS uses raw fetch (presigned signature is the
+  // auth — bearer header would break it).
+  const objectPath = await uploadBlob(blob, `activity-${ts}.png`, "image/png");
+  // Generate + upload a low-bandwidth 240px JPEG so the admin grid can render
+  // dozens of previews without each one downloading a multi-MB PNG. Best
+  // effort: if it fails, the full image still works (server falls back to
+  // serving the full PNG when thumb_object_path is empty).
+  let thumbObjectPath: string | undefined;
+  const thumbBlob = await generateThumbBlob(dataUrl);
+  if (thumbBlob) {
+    try {
+      thumbObjectPath = await uploadBlob(
+        thumbBlob,
+        `activity-${ts}-thumb.jpg`,
+        "image/jpeg",
+      );
+    } catch {
+      thumbObjectPath = undefined;
+    }
+  }
   // Best-effort image dimensions — fall back to 0 if decoding fails so the row
   // still gets recorded (the actual bytes are what matter for review).
   let width = 0;
@@ -99,12 +152,30 @@ async function captureAndUpload(routePath: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       objectPath,
+      thumbObjectPath,
       routePath,
       width,
       height,
       bytes: blob.size,
     }),
   });
+}
+
+/**
+ * Best-effort recorder for client-side activity events. Used by the capture
+ * loop to log when captures were skipped because the tab was hidden. Errors
+ * are swallowed — these events are diagnostic, not load-bearing.
+ */
+async function postActivityEvent(kind: string, detail?: string): Promise<void> {
+  try {
+    await customFetch("/api/activity-events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, detail: detail ?? "" }),
+    });
+  } catch {
+    /* diagnostic — never block the user */
+  }
 }
 
 /**
@@ -136,9 +207,37 @@ export function useActivityCapture(): void {
   const inFlight = useRef(false);
 
   useEffect(() => {
+    // Predicate guards reused by both the interval tick and the
+    // visibilitychange handler. We can't reliably capture when the tab is
+    // hidden (html-to-image deopts), so we record an event for the admin
+    // timeline and skip the capture this round.
+    const isMonitoringActive = (): boolean => {
+      const s = latest.current.settings.data;
+      const u = latest.current.session.data?.user;
+      const c = latest.current.clock.data;
+      return Boolean(
+        s?.enabled && u?.monitoringAcknowledgedAt && c?.isClockedIn,
+      );
+    };
+
     const tick = async () => {
       if (inFlight.current) return;
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        // Persist the skipped capture so admins can correlate gaps in the
+        // grid with hidden-tab periods. Throttle to one event per interval
+        // window via the same localStorage slot used by capture itself.
+        if (isMonitoringActive()) {
+          const u = latest.current.session.data?.user;
+          const s = latest.current.settings.data;
+          if (u && s && tryClaimCaptureSlot(`hidden_${u.id}`, s.intervalMinutes * 60 * 1000)) {
+            void postActivityEvent("skipped:hidden", window.location.pathname);
+          }
+        }
+        return;
+      }
       const s = latest.current.settings.data;
       const u = latest.current.session.data?.user;
       const c = latest.current.clock.data;
@@ -160,10 +259,26 @@ export function useActivityCapture(): void {
         inFlight.current = false;
       }
     };
+
+    // Surface tab visibility transitions on the timeline so admins can see
+    // exactly when the user was actively viewing the portal versus another
+    // tab/window. Each transition fires once per change (browsers debounce
+    // visibilitychange themselves) so we don't need our own throttle here.
+    const onVisibility = () => {
+      if (!isMonitoringActive()) return;
+      const kind =
+        document.visibilityState === "hidden" ? "tab_hidden" : "tab_visible";
+      void postActivityEvent(kind, window.location.pathname);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     // Light cadence — the interval gate inside `tick` handles the real timing
     // and lets us react quickly to settings flips without waiting a full
     // intervalMinutes window.
     const handle = window.setInterval(tick, 30_000);
-    return () => window.clearInterval(handle);
+    return () => {
+      window.clearInterval(handle);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 }

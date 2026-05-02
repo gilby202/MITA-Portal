@@ -361,13 +361,23 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
   // Sanity: confirm row count + capture stub state before wipe. Wrap in
   // withAdminContext so RLS doesn't strip every row (no tenant GUC is set
   // in the test process's default async slot).
-  const before = await withAdminContext(() =>
-    pool.query<{ c: string }>(
-      "select count(*)::text as c from activity_screenshots where company_id = $1",
-      [COMPANY_A],
-    ),
-  );
-  assert.equal(Number(before.rows[0].c), 3);
+  // tenantClient defers COMMIT to res.on("finish"), which may not complete
+  // before the next test starts. Poll briefly until the inserts are visible
+  // to admin-context reads to avoid a race window between fetch resolution
+  // and the underlying transaction commit on the server side.
+  let beforeCount = 0;
+  for (let i = 0; i < 50; i++) {
+    const r = await withAdminContext(() =>
+      pool.query<{ c: string }>(
+        "select count(*)::text as c from activity_screenshots where company_id = $1",
+        [COMPANY_A],
+      ),
+    );
+    beforeCount = Number(r.rows[0].c);
+    if (beforeCount >= 3) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(beforeCount, 3);
   deletedPaths.length = 0;
 
   // Trigger a tenant wipe via the super_admin Global Admin route. This

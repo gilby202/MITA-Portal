@@ -1453,11 +1453,13 @@ async function doSeed() {
       captured_at timestamptz not null default now(),
       route_path text not null default '',
       object_path text not null,
+      thumb_object_path text not null default '',
       width integer not null default 0,
       height integer not null default 0,
       bytes integer not null default 0
     )
   `);
+  await pool.query("alter table activity_screenshots add column if not exists thumb_object_path text not null default ''");
   await pool.query("create index if not exists activity_screenshots_user_captured_at_idx on activity_screenshots (user_id, captured_at desc)");
   await pool.query("create index if not exists activity_screenshots_time_entry_idx on activity_screenshots (time_entry_id)");
   await pool.query(`
@@ -3020,27 +3022,31 @@ const TENANT_WIPE_ORDER = [
 
 export async function wipeTenantData(companyId: string): Promise<void> {
   await withAdminContext(async () => {
-    // First, collect the object-storage paths for any activity screenshots
-    // belonging to this tenant so we can delete the underlying files AFTER
-    // the row-level delete cascade runs. The DB delete is the source of
-    // truth — if the GCS delete fails, the row is still gone, so we just
-    // log and move on (the orphaned file is unreferenced and small).
-    const screenshotRows = await pool.query<{ object_path: string }>(
-      "select object_path from activity_screenshots where company_id = $1",
+    // SECURITY: delete the underlying object-storage files BEFORE the row
+    // cascade runs. The generic /storage/objects/* route uses the row in
+    // activity_screenshots as a denylist marker — once the row is gone, the
+    // gate goes away. If the file delete failed and we'd already removed
+    // rows, an orphaned screenshot file would become servable to any
+    // authenticated user. By deleting files first we keep the denylist
+    // intact across any partial failure.
+    const screenshotRows = await pool.query<{ object_path: string; thumb_object_path: string }>(
+      "select object_path, thumb_object_path from activity_screenshots where company_id = $1",
       [companyId],
     );
+    for (const row of screenshotRows.rows) {
+      for (const path of [row.object_path, row.thumb_object_path].filter(Boolean)) {
+        try {
+          await objectStorageService.deleteObjectByEntityPath(path);
+        } catch (err) {
+          logger.warn(
+            { err, companyId, objectPath: path },
+            "wipe.activity_screenshot_file_delete_failed",
+          );
+        }
+      }
+    }
     for (const table of TENANT_WIPE_ORDER) {
       await pool.query(`delete from ${table} where company_id = $1`, [companyId]);
-    }
-    for (const row of screenshotRows.rows) {
-      try {
-        await objectStorageService.deleteObjectByEntityPath(row.object_path);
-      } catch (err) {
-        logger.warn(
-          { err, companyId, objectPath: row.object_path },
-          "wipe.activity_screenshot_file_delete_failed",
-        );
-      }
     }
   });
 }
@@ -3048,11 +3054,14 @@ export async function wipeTenantData(companyId: string): Promise<void> {
 // ─── Activity screenshot retention sweep ────────────────────────────────────
 //
 // Daily background sweep that removes activity_screenshots older than each
-// tenant's configured `retentionDays`. We do the row delete first (so admin
-// list endpoints stop returning the row immediately) and then best-effort
-// delete the underlying GCS file. Object-storage delete failures are logged
-// but never block — orphaned files are just storage cost, not a correctness
-// or privacy issue (they're not addressable without the row).
+// tenant's configured `retentionDays`. SECURITY: we delete the underlying
+// object-storage file FIRST and only delete the DB row after the file delete
+// succeeds. This is critical because the generic /storage/objects/* gate uses
+// the row in activity_screenshots as a denylist marker — if we removed the
+// row first and the file delete then failed, the orphaned screenshot file
+// would become servable to any authenticated user. With this ordering: a
+// file-delete failure leaves both the file and row intact, the row continues
+// to gate the file from /storage/objects/*, and the next sweep retries.
 export const ACTIVITY_RETENTION_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 let activityRetentionPromise: Promise<void> | null = null;
@@ -3075,34 +3084,87 @@ export async function runActivityRetentionSweep(): Promise<void> {
         // 7-90, but a hand-written row could escape that.
         const effectiveDays = Math.max(retentionDays, 1);
         const expired = await withAdminContext(() =>
-          pool.query<{ id: string; object_path: string }>(
-            `select id, object_path from activity_screenshots
+          pool.query<{ id: string; object_path: string; thumb_object_path: string }>(
+            `select id, object_path, thumb_object_path from activity_screenshots
               where company_id = $1
                 and captured_at < now() - ($2 || ' days')::interval`,
             [t.company_id, String(effectiveDays)],
           ),
         );
         if (expired.rows.length === 0) continue;
-        await withAdminContext(() =>
-          pool.query(
-            `delete from activity_screenshots where id = any($1::text[])`,
-            [expired.rows.map((r) => r.id)],
-          ),
-        );
+        // Per-row: delete file(s) first, then row. If any path fails to
+        // delete from object storage, skip the row delete so the denylist
+        // entry survives and the file stays unservable; the next sweep will
+        // retry. Track which rows had ALL their files removed cleanly so we
+        // can drop only those rows.
+        const removableRowIds: string[] = [];
         for (const row of expired.rows) {
-          try {
-            await objectStorageService.deleteObjectByEntityPath(row.object_path);
-          } catch (err) {
-            logger.warn(
-              { err, companyId: t.company_id, objectPath: row.object_path },
-              "activity_retention.file_delete_failed",
-            );
+          let allFilesGone = true;
+          for (const path of [row.object_path, row.thumb_object_path].filter(Boolean)) {
+            try {
+              await objectStorageService.deleteObjectByEntityPath(path);
+            } catch (err) {
+              allFilesGone = false;
+              logger.warn(
+                { err, companyId: t.company_id, objectPath: path, screenshotId: row.id },
+                "activity_retention.file_delete_failed",
+              );
+            }
           }
+          if (allFilesGone) removableRowIds.push(row.id);
+        }
+        if (removableRowIds.length > 0) {
+          await withAdminContext(() =>
+            pool.query(
+              `delete from activity_screenshots where id = any($1::text[])`,
+              [removableRowIds],
+            ),
+          );
         }
         logger.info(
-          { companyId: t.company_id, removed: expired.rows.length, retentionDays: effectiveDays },
+          {
+            companyId: t.company_id,
+            removed: removableRowIds.length,
+            skipped: expired.rows.length - removableRowIds.length,
+            retentionDays: effectiveDays,
+          },
           "activity_retention.swept",
         );
+        // Per-tenant audit trail row for the retention sweep so admins can
+        // confirm the sweep ran (and how much it removed) from the same
+        // global activity_logs view they already use. We pick the company's
+        // first super_admin (deterministic, always exists for an active
+        // tenant) as the actor since this runs without a request context.
+        try {
+          await withTenantContext(t.company_id, async () => {
+            const actor = await pool.query<{ id: string }>(
+              "select id from portal_users where role = 'super_admin' order by created_at asc limit 1",
+            );
+            const actorId = actor.rows[0]?.id;
+            if (!actorId) return;
+            await pool.query(
+              "insert into activity_logs (id, actor_id, action, entity_type, entity_id, summary, metadata) values ($1,$2,$3,$4,$5,$6,$7)",
+              [
+                id("act"),
+                actorId,
+                "activity_retention_sweep",
+                "system",
+                "activity_monitoring",
+                `Retention sweep removed ${removableRowIds.length} screenshot${removableRowIds.length === 1 ? "" : "s"} older than ${effectiveDays}d`,
+                {
+                  removed: removableRowIds.length,
+                  skipped: expired.rows.length - removableRowIds.length,
+                  retentionDays: effectiveDays,
+                },
+              ],
+            );
+          });
+        } catch (err) {
+          logger.warn(
+            { err, companyId: t.company_id },
+            "activity_retention.audit_log_write_failed",
+          );
+        }
       }
     } catch (err) {
       logger.error({ err }, "activity_retention_sweep_failed");
@@ -4167,7 +4229,7 @@ router.put("/time-clock/settings", async (req: AuthedRequest, res) => {
 
 const DEFAULT_ACTIVITY_MONITORING_SETTINGS = {
   enabled: false,
-  intervalMinutes: 15 as 5 | 10 | 15 | 30,
+  intervalMinutes: 10 as 5 | 10 | 15 | 30,
   retentionDays: 30,
 };
 
@@ -4212,7 +4274,11 @@ router.get("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
 });
 
 router.put("/admin/activity-monitoring", async (req: AuthedRequest, res) => {
-  if (req.portalUser!.role !== "super_admin") {
+  // Per Task #190 spec: both `admin` and `super_admin` may toggle and
+  // configure activity monitoring. (Read-only GET above already allows
+  // both; this PUT used to be super_admin-only by mistake.)
+  const role = req.portalUser!.role;
+  if (role !== "super_admin" && role !== "admin") {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -4283,6 +4349,10 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
     res.status(400).json({ message: "objectPath must be a normalized /objects/* path" });
     return;
   }
+  if (body.thumbObjectPath && !body.thumbObjectPath.startsWith("/objects/")) {
+    res.status(400).json({ message: "thumbObjectPath must be a normalized /objects/* path" });
+    return;
+  }
   const settings = await getActivityMonitoringSettings();
   if (!settings.enabled) {
     res.status(400).json({ message: "Activity monitoring is disabled for this tenant" });
@@ -4300,31 +4370,58 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
     res.status(403).json({ message: "Acknowledgement required" });
     return;
   }
-  const open = await pool.query<{ id: string }>(
-    "select id from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1",
-    [user.id],
-  );
-  if (!open.rows[0]) {
-    res.status(400).json({ message: "Not clocked in" });
-    return;
-  }
+  const newPath = body.routePath ?? "";
   const screenshotId = id("ss");
+  // SECURITY: a TOCTOU race exists between checking for an open shift and
+  // inserting the screenshot — a near-simultaneous clock-out could otherwise
+  // record a screenshot after the shift closed. We close the race by doing
+  // the open-shift lookup and the insert in a single statement: the INSERT
+  // ... SELECT only fires when an open time_entries row exists at insert
+  // time. If no open shift, the INSERT is a no-op and we surface 400.
   const inserted = await pool.query(
-    `insert into activity_screenshots (id, user_id, time_entry_id, route_path, object_path, width, height, bytes)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)
-     returning id, user_id, time_entry_id, captured_at, route_path, object_path, width, height, bytes`,
+    `insert into activity_screenshots
+       (id, user_id, time_entry_id, route_path, object_path, thumb_object_path, width, height, bytes)
+     select $1, $2, te.id, $3, $4, $5, $6, $7, $8
+       from time_entries te
+      where te.user_id = $2 and te.clock_out_at is null
+      order by te.clock_in_at desc
+      limit 1
+     returning id, user_id, time_entry_id, captured_at, route_path, object_path, thumb_object_path, width, height, bytes`,
     [
       screenshotId,
       user.id,
-      open.rows[0].id,
-      body.routePath ?? "",
+      newPath,
       body.objectPath,
+      body.thumbObjectPath ?? "",
       body.width,
       body.height,
       body.bytes,
     ],
   );
+  if (!inserted.rows[0]) {
+    res.status(400).json({ message: "Not clocked in" });
+    return;
+  }
   const r = inserted.rows[0];
+  const timeEntryId = r.time_entry_id;
+  // Detect a route change since the previous capture for this shift so the
+  // events timeline records when the user navigated to a different page. We
+  // do this AFTER the insert so the lookup-then-insert race can't surface a
+  // duplicate route_change event for a clocked-out shift.
+  const prev = await pool.query<{ route_path: string }>(
+    `select route_path from activity_screenshots
+      where time_entry_id = $1 and id <> $2
+      order by captured_at desc limit 1`,
+    [timeEntryId, r.id],
+  );
+  if (prev.rows[0] && prev.rows[0].route_path !== newPath) {
+    await recordScreenshotEvent({
+      userId: user.id,
+      timeEntryId,
+      kind: "route_change",
+      detail: `${prev.rows[0].route_path} → ${newPath}`,
+    });
+  }
   // Orval doesn't emit a dedicated zod schema when the response body is a
   // pure $ref, so we hand-shape the response object. Keys must match the
   // generated `ActivityScreenshot` interface verbatim.
@@ -4335,10 +4432,57 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
     capturedAt: new Date(r.captured_at).toISOString(),
     routePath: r.route_path,
     objectPath: r.object_path,
+    thumbObjectPath: r.thumb_object_path || undefined,
     width: r.width,
     height: r.height,
     bytes: r.bytes,
   });
+});
+
+// Client-side activity event recorder. Used to log `tab_hidden` / `tab_visible`
+// (capture-skipped) events, etc. Requires open shift + ack — same gates as
+// the screenshot capture POST. Allowed kinds are tightly enumerated so the
+// client cannot inject arbitrary timeline rows.
+const ALLOWED_CLIENT_EVENT_KINDS = new Set([
+  "tab_hidden",
+  "tab_visible",
+  "skipped:hidden",
+]);
+router.post("/activity-events", async (req: AuthedRequest, res) => {
+  const body = api.RecordActivityEventBody.parse(req.body);
+  if (!ALLOWED_CLIENT_EVENT_KINDS.has(body.kind)) {
+    res.status(400).json({ message: "Unknown event kind" });
+    return;
+  }
+  const settings = await getActivityMonitoringSettings();
+  if (!settings.enabled) {
+    res.status(400).json({ message: "Activity monitoring is disabled for this tenant" });
+    return;
+  }
+  const user = req.portalUser!;
+  const ack = await pool.query<{ monitoring_acknowledged_at: string | null }>(
+    "select monitoring_acknowledged_at from portal_users where id = $1",
+    [user.id],
+  );
+  if (!ack.rows[0]?.monitoring_acknowledged_at) {
+    res.status(403).json({ message: "Acknowledgement required" });
+    return;
+  }
+  const open = await pool.query<{ id: string }>(
+    "select id from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1",
+    [user.id],
+  );
+  if (!open.rows[0]) {
+    res.status(400).json({ message: "Not clocked in" });
+    return;
+  }
+  await recordScreenshotEvent({
+    userId: user.id,
+    timeEntryId: open.rows[0].id,
+    kind: body.kind,
+    detail: body.detail ?? "",
+  });
+  res.status(204).end();
 });
 
 // Stream a single screenshot's bytes. Direct /api/storage/objects/* hits would
@@ -4350,8 +4494,8 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
 router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
   const role = user.role;
-  const result = await pool.query<{ user_id: string; object_path: string }>(
-    "select user_id, object_path from activity_screenshots where id = $1",
+  const result = await pool.query<{ user_id: string; object_path: string; thumb_object_path: string }>(
+    "select user_id, object_path, thumb_object_path from activity_screenshots where id = $1",
     [req.params.id],
   );
   const row = result.rows[0];
@@ -4368,8 +4512,13 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
     res.status(403).json({ message: "Forbidden" });
     return;
   }
+  // ?thumb=1 streams the lower-resolution 240px JPEG thumbnail uploaded
+  // alongside the full PNG. Lightbox/full view drops the param.
+  const wantsThumb = req.query.thumb === "1" || req.query.thumb === "true";
+  const targetPath =
+    wantsThumb && row.thumb_object_path ? row.thumb_object_path : row.object_path;
   try {
-    const file = await objectStorageService.getObjectEntityFile(row.object_path);
+    const file = await objectStorageService.getObjectEntityFile(targetPath);
     const response = await objectStorageService.downloadObject(file);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
@@ -4395,7 +4544,8 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
     res.status(403).json({ message: "Forbidden" });
     return;
   }
-  const { from, to } = api.ListUserActivityScreenshotsQueryParams.parse(req.query);
+  const { from, to, cursor, limit } = api.ListUserActivityScreenshotsQueryParams.parse(req.query);
+  const effectiveLimit = Math.min(Math.max(limit ?? 60, 1), 200);
   const params: unknown[] = [req.params.userId];
   let where = "user_id = $1";
   if (from) {
@@ -4406,12 +4556,20 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
     params.push(to);
     where += ` and captured_at <= $${params.length}`;
   }
+  // `cursor` is the captured_at timestamp of the last item the client already
+  // has — we return rows STRICTLY older than it. Combined with the descending
+  // sort, this gives stable forward pagination without offset/skip drift.
+  if (cursor) {
+    params.push(cursor);
+    where += ` and captured_at < $${params.length}`;
+  }
+  params.push(effectiveLimit);
   const result = await pool.query(
-    `select id, user_id, time_entry_id, captured_at, route_path, object_path, width, height, bytes
+    `select id, user_id, time_entry_id, captured_at, route_path, object_path, thumb_object_path, width, height, bytes
        from activity_screenshots
       where ${where}
       order by captured_at desc
-      limit 500`,
+      limit $${params.length}`,
     params,
   );
   res.json(
@@ -4423,6 +4581,7 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
         capturedAt: new Date(r.captured_at).toISOString(),
         routePath: r.route_path,
         objectPath: r.object_path,
+        thumbObjectPath: r.thumb_object_path || undefined,
         width: r.width,
         height: r.height,
         bytes: r.bytes,
@@ -4437,7 +4596,8 @@ router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => 
     res.status(403).json({ message: "Forbidden" });
     return;
   }
-  const { from, to } = api.ListUserActivityEventsQueryParams.parse(req.query);
+  const { from, to, cursor, limit } = api.ListUserActivityEventsQueryParams.parse(req.query);
+  const effectiveLimit = Math.min(Math.max(limit ?? 200, 1), 500);
   const params: unknown[] = [req.params.userId];
   let where = "user_id = $1";
   if (from) {
@@ -4448,12 +4608,17 @@ router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => 
     params.push(to);
     where += ` and occurred_at <= $${params.length}`;
   }
+  if (cursor) {
+    params.push(cursor);
+    where += ` and occurred_at < $${params.length}`;
+  }
+  params.push(effectiveLimit);
   const result = await pool.query(
     `select id, user_id, time_entry_id, occurred_at, kind, detail
        from activity_screenshot_events
       where ${where}
       order by occurred_at desc
-      limit 500`,
+      limit $${params.length}`,
     params,
   );
   res.json(

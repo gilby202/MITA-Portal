@@ -9,4 +9,13 @@
 export type ListUserActivityScreenshotsParams = {
   from?: Date;
   to?: Date;
+  /**
+   * Pass the `capturedAt` of the last item from the previous page to fetch older results.
+   */
+  cursor?: Date;
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
 };

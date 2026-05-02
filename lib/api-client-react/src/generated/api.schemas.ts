@@ -131,6 +131,8 @@ export interface ActivityMonitoringSettings {
 export interface ActivityScreenshotInput {
   /** Path returned by `/storage/uploads/request-url` (`normalizeObjectEntityPath`). Must start with `/objects/`. */
   objectPath: string;
+  /** Optional `/objects/...` path for the 240px JPEG thumbnail uploaded alongside the full PNG. Used by `/activity-screenshots/:id/file?thumb=1` to serve a low-bandwidth preview to admin grids. */
+  thumbObjectPath?: string;
   /** Portal route the user was on when the capture fired (e.g. `/tickets/T-123`). */
   routePath?: string;
   /** @minimum 1 */
@@ -148,9 +150,29 @@ export interface ActivityScreenshot {
   capturedAt: string;
   routePath: string;
   objectPath: string;
+  thumbObjectPath?: string;
   width: number;
   height: number;
   bytes: number;
+}
+
+/**
+ * Allowed client-reported event kinds. Server rejects other values.
+ */
+export type ActivityEventInputKind =
+  (typeof ActivityEventInputKind)[keyof typeof ActivityEventInputKind];
+
+export const ActivityEventInputKind = {
+  tab_hidden: "tab_hidden",
+  tab_visible: "tab_visible",
+  "skipped:hidden": "skipped:hidden",
+} as const;
+
+export interface ActivityEventInput {
+  /** Allowed client-reported event kinds. Server rejects other values. */
+  kind: ActivityEventInputKind;
+  /** Optional free-form detail (e.g. the route path at the moment of the event). */
+  detail?: string;
 }
 
 export interface ActivityScreenshotEvent {
@@ -2441,11 +2463,29 @@ export type GetMyTimesheetParams = {
 export type ListUserActivityScreenshotsParams = {
   from?: string;
   to?: string;
+  /**
+   * Pass the `capturedAt` of the last item from the previous page to fetch older results.
+   */
+  cursor?: string;
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
 };
 
 export type ListUserActivityEventsParams = {
   from?: string;
   to?: string;
+  /**
+   * Pass the `occurredAt` of the last item from the previous page to fetch older results.
+   */
+  cursor?: string;
+  /**
+   * @minimum 1
+   * @maximum 500
+   */
+  limit?: number;
 };
 
 export type ListAdminTimesheetsParams = {

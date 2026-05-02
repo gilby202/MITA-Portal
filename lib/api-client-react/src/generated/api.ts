@@ -17,6 +17,7 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  ActivityEventInput,
   ActivityItem,
   ActivityMonitoringSettings,
   ActivityScreenshot,
@@ -14174,7 +14175,7 @@ export function useGetActivityMonitoringSettings<
 }
 
 /**
- * @summary Update activity-screenshot monitoring settings (super_admin only)
+ * @summary Update activity-screenshot monitoring settings (admin or super_admin)
  */
 export const getUpdateActivityMonitoringSettingsUrl = () => {
   return `/api/admin/activity-monitoring`;
@@ -14241,7 +14242,7 @@ export type UpdateActivityMonitoringSettingsMutationBody =
 export type UpdateActivityMonitoringSettingsMutationError = ErrorType<void>;
 
 /**
- * @summary Update activity-screenshot monitoring settings (super_admin only)
+ * @summary Update activity-screenshot monitoring settings (admin or super_admin)
  */
 export const useUpdateActivityMonitoringSettings = <
   TError = ErrorType<void>,
@@ -14431,6 +14432,92 @@ export const useAcknowledgeMonitoring = <
   TContext
 > => {
   return useMutation(getAcknowledgeMonitoringMutationOptions(options));
+};
+
+/**
+ * @summary Record a client-side activity event (e.g. tab hidden) during an open shift
+ */
+export const getRecordActivityEventUrl = () => {
+  return `/api/activity-events`;
+};
+
+export const recordActivityEvent = async (
+  activityEventInput: ActivityEventInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getRecordActivityEventUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(activityEventInput),
+  });
+};
+
+export const getRecordActivityEventMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordActivityEvent>>,
+    TError,
+    { data: BodyType<ActivityEventInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof recordActivityEvent>>,
+  TError,
+  { data: BodyType<ActivityEventInput> },
+  TContext
+> => {
+  const mutationKey = ["recordActivityEvent"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof recordActivityEvent>>,
+    { data: BodyType<ActivityEventInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return recordActivityEvent(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RecordActivityEventMutationResult = NonNullable<
+  Awaited<ReturnType<typeof recordActivityEvent>>
+>;
+export type RecordActivityEventMutationBody = BodyType<ActivityEventInput>;
+export type RecordActivityEventMutationError = ErrorType<void>;
+
+/**
+ * @summary Record a client-side activity event (e.g. tab hidden) during an open shift
+ */
+export const useRecordActivityEvent = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof recordActivityEvent>>,
+    TError,
+    { data: BodyType<ActivityEventInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof recordActivityEvent>>,
+  TError,
+  { data: BodyType<ActivityEventInput> },
+  TContext
+> => {
+  return useMutation(getRecordActivityEventMutationOptions(options));
 };
 
 /**

@@ -1,6 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { Readable } from "stream";
 import { z } from "zod";
+import { pool } from "@workspace/db";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 
 const RequestUploadUrlBody = z.object({
@@ -96,6 +97,23 @@ router.get("/storage/objects/*path", async (req: Request, res: Response) => {
     const raw = req.params.path;
     const wildcardPath = Array.isArray(raw) ? raw.join("/") : raw;
     const objectPath = `/objects/${wildcardPath}`;
+
+    // Activity screenshots use the same object-storage bucket as everything
+    // else, but per Task #190 they must NEVER be served through this generic
+    // route — they have to flow through the gated /activity-screenshots/:id
+    // /file route which enforces admin/super_admin role + RLS tenant scoping.
+    // We refuse to serve any object that's referenced by the activity_screenshots
+    // table from this route, regardless of caller. This closes the high-severity
+    // ACL bypass flagged in code review.
+    const screenshotMatch = await pool.query<{ id: string }>(
+      "select id from activity_screenshots where object_path = $1 or thumb_object_path = $1 limit 1",
+      [objectPath],
+    );
+    if (screenshotMatch.rows[0]) {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+
     const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
 
     // --- Protected route example (uncomment when using replit-auth) ---
