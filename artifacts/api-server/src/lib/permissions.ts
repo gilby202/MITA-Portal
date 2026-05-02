@@ -56,13 +56,24 @@ export function can(role: Role, permission: string): boolean {
 }
 
 type PermCache = Record<string, Record<string, boolean>>;
-let dbPermCache: { roles: Record<Role, PermCache>; expiresAt: number } | null = null;
+
+// Cache is keyed by companyId — role_permissions is per-tenant. Mixing
+// rows across tenants would let one company's customizations leak into
+// another's permission decisions (the original cross-tenant bug).
+const dbPermCache = new Map<string, { roles: Record<Role, PermCache>; expiresAt: number }>();
 const PERM_CACHE_TTL_MS = 60_000;
 
-export async function loadDbPermissions(): Promise<Record<Role, PermCache>> {
-  if (dbPermCache && Date.now() < dbPermCache.expiresAt) return dbPermCache.roles;
+export async function loadDbPermissions(companyId: string): Promise<Record<Role, PermCache>> {
+  const cached = dbPermCache.get(companyId);
+  if (cached && Date.now() < cached.expiresAt) return cached.roles;
+  // RLS on role_permissions requires either matching app.current_company_id
+  // GUC or app.admin_mode. Within a request handler the GUC is set by
+  // tenantClient and matches user.companyId, so the explicit WHERE is
+  // redundant for filtering but defends against future callers without
+  // tenant context (and against developer error).
   const result = await pool.query<{ role: string; feature_key: string; action: string; allowed: boolean }>(
-    `SELECT role, feature_key, action, allowed FROM role_permissions`
+    `SELECT role, feature_key, action, allowed FROM role_permissions WHERE company_id = $1`,
+    [companyId],
   );
   const roles: Record<Role, PermCache> = {} as any;
   for (const row of result.rows) {
@@ -71,34 +82,35 @@ export async function loadDbPermissions(): Promise<Record<Role, PermCache>> {
     if (!roles[r][row.feature_key]) roles[r][row.feature_key] = {};
     roles[r][row.feature_key][row.action] = row.allowed;
   }
-  dbPermCache = { roles, expiresAt: Date.now() + PERM_CACHE_TTL_MS };
+  dbPermCache.set(companyId, { roles, expiresAt: Date.now() + PERM_CACHE_TTL_MS });
   return roles;
 }
 
-export function invalidatePermCache(): void {
-  dbPermCache = null;
+export function invalidatePermCache(companyId?: string): void {
+  if (companyId) dbPermCache.delete(companyId);
+  else dbPermCache.clear();
 }
 
-export async function canDb(role: Role, featureKey: string, action: string): Promise<boolean> {
+export async function canDb(companyId: string, role: Role, featureKey: string, action: string): Promise<boolean> {
   if (role === "super_admin") return true;
   try {
-    const perms = await loadDbPermissions();
+    const perms = await loadDbPermissions(companyId);
     return perms[role]?.[featureKey]?.[action] === true;
   } catch {
     return can(role, featureKey);
   }
 }
 
-export async function canDbWithOverride(userId: string, role: Role, featureKey: string, action: string): Promise<boolean> {
+export async function canDbWithOverride(companyId: string, userId: string, role: Role, featureKey: string, action: string): Promise<boolean> {
   if (role === "super_admin") return true;
   try {
     const override = await pool.query<{ allowed: boolean }>(
       `SELECT allowed FROM user_permission_overrides WHERE user_id = $1 AND feature_key = $2 AND action = $3`,
-      [userId, featureKey, action]
+      [userId, featureKey, action],
     );
     if (override.rows.length > 0) return override.rows[0].allowed;
   } catch { /* fall through */ }
-  return canDb(role, featureKey, action);
+  return canDb(companyId, role, featureKey, action);
 }
 
 export function requirePermission(permission: string) {
@@ -119,7 +131,7 @@ export function requirePermissionDb(featureKey: string, action: string) {
       res.status(401).json({ message: "Unauthorized" });
       return;
     }
-    const allowed = await canDbWithOverride(user.id, user.role, featureKey, action);
+    const allowed = await canDbWithOverride(user.companyId, user.id, user.role, featureKey, action);
     if (!allowed) {
       res.status(403).json({ message: "Forbidden" });
       return;

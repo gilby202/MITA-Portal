@@ -1,0 +1,10 @@
+Tenant admins can change role permissions for every company
+High
+Access Control and Permission Issues
+A company administrator can change role-based feature permissions in a way that affects every tenant, not just their own company. This lets one tenant weaken access controls for other companies and grant users in other tenants access to protected features such as asset export or deletion.
+
+The permissions administration routes are mounted after tenantClient, but they read and update the global role_permissions table without any tenant discriminator. In artifacts/api-server/src/routes/portal.ts, GET /permissions/roles/:role selects from role_permissions where role = $1, and PUT /permissions/roles/:role loops over client-supplied entries and executes update role_permissions set allowed = $1 where feature_key = $2 and role = $3 and action = $4. There is no company_id filter, and role_permissions is not included in the tenant-scoped TENANT_TABLES RLS list, unlike role_profile_permissions and user_permission_overrides.
+
+The authorization guard for these endpoints is only requirePermission("manage_users"), which is granted to ordinary tenant admin users by the static rolePermissions map. As a result, an admin from tenant A can call PUT /api/permissions/roles/technician and enable or disable DB-backed permissions for that role globally. artifacts/api-server/src/lib/permissions.ts compounds the issue: loadDbPermissions() performs SELECT role, feature_key, action, allowed FROM role_permissions with no tenant context and stores the result in a single process-wide cache. canDb() and canDbWithOverride() then enforce those global values for all tenants.
+
+This is a cross-tenant authorization and integrity failure. A malicious or compromised tenant admin could enable assets/export, assets/delete, leaderboards/view, or any other DB-backed feature for roles across every customer environment, or disable features for all tenants. The frontend page artifacts/it-employee-portal/src/pages/admin/permissions.tsx exposes these APIs as normal tenant administration functionality, but the backend state being modified is platform-wide rather than tenant-local.

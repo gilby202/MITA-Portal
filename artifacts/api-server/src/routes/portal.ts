@@ -711,6 +711,33 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       on conflict (company_id, id) do nothing
     `);
   });
+
+  // ── Per-tenant role_permissions seed ─────────────────────────────────
+  // role_permissions is per-tenant (see "Per-tenant role_permissions
+  // migration" in doSeed). For brand-new tenants we copy the co-demo
+  // template so they get a working baseline of feature/action toggles
+  // for every role; admins can then customize via the Permissions UI
+  // without affecting any other tenant. Skipped for co-demo itself,
+  // which is seeded by doSeed (and via the migration backfill).
+  //
+  // We deliberately run this OUTSIDE withTenantContext: the SELECT side
+  // reads co-demo rows, which RLS would block under the new tenant's
+  // GUC. withAdminContext bypasses RLS for the duration of the copy;
+  // the explicit `c.id, ...` projection still anchors every inserted
+  // row to the new tenant.
+  if (companyId !== "co-demo") {
+    await withAdminContext(async () => {
+      await pool.query(
+        `insert into role_permissions (id, company_id, role, feature_key, action, allowed)
+         select 'rp-' || $1 || '-' || rp.role || '-' || rp.feature_key || '-' || rp.action,
+                $1, rp.role, rp.feature_key, rp.action, rp.allowed
+           from role_permissions rp
+          where rp.company_id = 'co-demo'
+         on conflict (company_id, role, feature_key, action) do nothing`,
+        [companyId]
+      );
+    });
+  }
 }
 
 async function tenantClient(req: AuthedRequest, res: Response, next: NextFunction) {
@@ -1726,20 +1753,37 @@ async function doSeed() {
     values ('leaderboards','leaderboards','Leaderboards','Performance leaderboards across the team','operations')
     on conflict (key) do nothing
   `);
+  // Make sure the per-tenant column exists before any seed below tries to
+  // populate it. The full migration (drop old uniq, replicate per-company,
+  // add new uniq, NOT NULL via TENANT_TABLES) runs after the companies
+  // upsert further down.
+  await pool.query(`alter table role_permissions add column if not exists company_id text`);
+
   // role_permissions has a NOT NULL `id text` PK with no default, so each row
-  // needs an explicit id. We compose it as `<feature>-<role>-<action>` to
-  // match the deterministic shape used elsewhere in this codebase.
+  // needs an explicit id. These 8 leaderboard rows are seeded for the demo
+  // tenant explicitly; they get replicated to every other tenant by the
+  // per-tenant role_permissions migration further down (see "Per-tenant
+  // role_permissions migration"), and to brand-new tenants by
+  // seedCompanyDefaults.
+  //
+  // The id format `rp-<companyId>-<role>-<feature_key>-<action>` matches
+  // the format the migration uses when it replicates legacy NULL-tenant
+  // rows. Keeping them identical means ON CONFLICT (id) is sufficient on
+  // every boot: pre-migration the row may not exist yet (insert), and
+  // post-migration it always exists with this id (no-op). Using a
+  // different id here would create a duplicate row on the (company_id,
+  // role, feature_key, action) tenant uniq once the migration ran.
   await pool.query(`
-    insert into role_permissions (id, role, feature_key, action, allowed) values
-      ('leaderboards-super_admin-view','super_admin','leaderboards','view',true),
-      ('leaderboards-admin-view','admin','leaderboards','view',true),
-      ('leaderboards-manager-view','manager','leaderboards','view',true),
-      ('leaderboards-technician-view','technician','leaderboards','view',true),
-      ('leaderboards-dispatcher-view','dispatcher','leaderboards','view',true),
-      ('leaderboards-sales-view','sales','leaderboards','view',true),
-      ('leaderboards-billing-view','billing','leaderboards','view',true),
-      ('leaderboards-read_only-view','read_only','leaderboards','view',false)
-    on conflict (role, feature_key, action) do nothing
+    insert into role_permissions (id, role, feature_key, action, allowed, company_id) values
+      ('rp-co-demo-super_admin-leaderboards-view','super_admin','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-admin-leaderboards-view','admin','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-manager-leaderboards-view','manager','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-technician-leaderboards-view','technician','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-dispatcher-leaderboards-view','dispatcher','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-sales-leaderboards-view','sales','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-billing-leaderboards-view','billing','leaderboards','view',true,'co-demo'),
+      ('rp-co-demo-read_only-leaderboards-view','read_only','leaderboards','view',false,'co-demo')
+    on conflict (id) do nothing
   `);
 
   await pool.query(`
@@ -1944,6 +1988,44 @@ async function doSeed() {
     on conflict (id) do nothing
   `);
 
+  // ---- Per-tenant role_permissions migration (security fix) -----------
+  // Originally role_permissions was a single global table. A tenant admin
+  // could call PUT /permissions/roles/:role and modify rows that affected
+  // every other tenant (e.g. enable assets/export for technicians across
+  // every customer). Make the table per-tenant before TENANT_TABLES locks
+  // in the NOT NULL company_id constraint.
+  //
+  // Steps (all idempotent, run on every boot):
+  //   1. Drop the OLD unique (role, feature_key, action) constraint if
+  //      present — it would prevent two tenants from each holding their
+  //      own copy of the same (role, feature_key, action) triple.
+  //   2. Replicate any pre-existing global rows (company_id IS NULL — the
+  //      historical "shared template") into every existing company. The
+  //      new id is "rp-<companyId>-<role>-<feature>-<action>" so it stays
+  //      deterministic and conflict-safe across re-runs.
+  //   3. Delete the original NULL-tenant rows now that they have been
+  //      copied per-company. Leaving them around would either trip the
+  //      forthcoming NOT NULL or get force-renamed to co-demo by the
+  //      TENANT_TABLES backfill below (silently donating other tenants'
+  //      data to co-demo).
+  //   4. Add the per-tenant unique index. Use a regular UNIQUE INDEX
+  //      (not constraint) so it is safe under "create if not exists".
+  //   5. The TENANT_TABLES loop below adds the NOT NULL constraint, the
+  //      BEFORE INSERT trigger that auto-stamps company_id from the GUC,
+  //      and the row-level security policy.
+  await pool.query(`alter table role_permissions drop constraint if exists role_permissions_role_feature_key_action_key`);
+  await pool.query(`
+    insert into role_permissions (id, company_id, role, feature_key, action, allowed)
+    select 'rp-' || c.id || '-' || rp.role || '-' || rp.feature_key || '-' || rp.action,
+           c.id, rp.role, rp.feature_key, rp.action, rp.allowed
+      from companies c
+      cross join role_permissions rp
+     where rp.company_id is null
+    on conflict (id) do nothing
+  `);
+  await pool.query(`delete from role_permissions where company_id is null`);
+  await pool.query(`create unique index if not exists role_permissions_tenant_uniq on role_permissions (company_id, role, feature_key, action)`);
+
   const TENANT_TABLES = [
     "portal_users",
     "clients",
@@ -1990,6 +2072,7 @@ async function doSeed() {
     "activity_logs",
     "activity_screenshots",
     "activity_screenshot_events",
+    "role_permissions",
     "role_profile_permissions",
     "system_settings",
     "app_settings",
@@ -4673,7 +4756,7 @@ router.post("/activity-events", async (req: AuthedRequest, res) => {
 // serves any object that exists; this route gates on permission first.
 router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
-  if (!(await canDbWithOverride(user.id, user.role, "view_user_screenshots", "view"))) {
+  if (!(await canDbWithOverride(user.companyId, user.id, user.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -4714,7 +4797,7 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
 
 router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
-  if (!(await canDbWithOverride(viewer.id, viewer.role, "view_user_screenshots", "view"))) {
+  if (!(await canDbWithOverride(viewer.companyId, viewer.id, viewer.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -4766,7 +4849,7 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
 
 router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => {
   const viewer = req.portalUser!;
-  if (!(await canDbWithOverride(viewer.id, viewer.role, "view_user_screenshots", "view"))) {
+  if (!(await canDbWithOverride(viewer.companyId, viewer.id, viewer.role, "view_user_screenshots", "view"))) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -5123,7 +5206,7 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
 
 router.delete("/tickets/:id", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
-  const canDelete = await canDbWithOverride(user.id, user.role, "tickets", "delete");
+  const canDelete = await canDbWithOverride(user.companyId, user.id, user.role, "tickets", "delete");
   if (!canDelete) { res.status(403).json({ message: "You do not have permission to delete tickets." }); return; }
   const ticketId = req.params.id as string;
   const existing = await pool.query("select id, title from tickets where id = $1", [ticketId]);
@@ -5651,7 +5734,7 @@ router.patch("/clients/:id", requirePermission("manage_clients"), async (req: Au
 
 router.delete("/clients/:id", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
-  const canDelete = await canDbWithOverride(user.id, user.role, "clients", "delete");
+  const canDelete = await canDbWithOverride(user.companyId, user.id, user.role, "clients", "delete");
   if (!canDelete) { res.status(403).json({ message: "You don't have permission to archive clients." }); return; }
   const params = api.ArchiveClientParams.parse(req.params);
   await pool.query("update clients set status = 'archived', updated_at = now() where id = $1", [params.id]);
@@ -5816,7 +5899,7 @@ async function loadVaultItem(itemId: string, clientId: string) {
 router.get("/clients/:id/vault", async (req: AuthedRequest, res) => {
   const params = api.ListClientVaultItemsParams.parse(req.params);
   const user = req.portalUser!;
-  const allowed = await canDbWithOverride(user.id, user.role, "vault", "view");
+  const allowed = await canDbWithOverride(user.companyId, user.id, user.role, "vault", "view");
   if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
   const result = await pool.query(
     `select vi.*, u.name as last_accessed_by, dal.created_at as last_accessed_at
@@ -5838,7 +5921,7 @@ router.post("/clients/:id/vault", async (req: AuthedRequest, res) => {
   const params = api.CreateClientVaultItemParams.parse(req.params);
   const body = api.CreateClientVaultItemBody.parse(req.body);
   const user = req.portalUser!;
-  const allowed = await canDbWithOverride(user.id, user.role, "vault", "add");
+  const allowed = await canDbWithOverride(user.companyId, user.id, user.role, "vault", "add");
   if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
   if (!visibleTo(user.role, body.visibility)) {
     res.status(403).json({ message: "Cannot create an entry with visibility you cannot read" });
@@ -5878,7 +5961,7 @@ router.patch("/clients/:id/vault/:itemId", async (req: AuthedRequest, res) => {
   const clientId = params.id;
   const itemId = params.itemId;
   const user = req.portalUser!;
-  const allowed = await canDbWithOverride(user.id, user.role, "vault", "edit");
+  const allowed = await canDbWithOverride(user.companyId, user.id, user.role, "vault", "edit");
   if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
   const existing = await loadVaultItem(itemId, clientId);
   if (!existing) { res.status(404).json({ message: "Vault item not found" }); return; }
@@ -5922,7 +6005,7 @@ router.delete("/clients/:id/vault/:itemId", async (req: AuthedRequest, res) => {
   const clientId = params.id;
   const itemId = params.itemId;
   const user = req.portalUser!;
-  const allowed = await canDbWithOverride(user.id, user.role, "vault", "delete");
+  const allowed = await canDbWithOverride(user.companyId, user.id, user.role, "vault", "delete");
   if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
   const existing = await loadVaultItem(itemId, clientId);
   if (!existing) { res.status(404).end(); return; }
@@ -5945,7 +6028,7 @@ router.post("/clients/:id/vault/:itemId/reveal", async (req: AuthedRequest, res)
   const clientId = params.id;
   const itemId = params.itemId;
   const user = req.portalUser!;
-  const allowed = await canDbWithOverride(user.id, user.role, "vault", "view");
+  const allowed = await canDbWithOverride(user.companyId, user.id, user.role, "vault", "view");
   if (!allowed) { res.status(403).json({ message: "Forbidden" }); return; }
   const existing = await loadVaultItem(itemId, clientId);
   if (!existing) { res.status(404).json({ message: "Vault item not found" }); return; }
@@ -5987,7 +6070,7 @@ router.get("/permissions/me/can", async (req: AuthedRequest, res) => {
   const feature = req.query.feature as string;
   const action = req.query.action as string;
   if (!feature || !action) { res.status(400).json({ message: "feature and action query params required" }); return; }
-  const allowed = await canDbWithOverride(user.id, user.role, feature, action);
+  const allowed = await canDbWithOverride(user.companyId, user.id, user.role, feature, action);
   res.json({ allowed });
 });
 
@@ -5998,28 +6081,46 @@ router.get("/permissions/features", async (_req, res) => {
 
 router.get("/permissions/roles/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const { role } = req.params;
+  // Match the effective tenant tenantClient set the GUC to: a Global Super
+  // Admin browsing another company via company-code switch has
+  // gsaTargetCompanyId set; everyone else falls back to their home tenant.
+  const companyId = req.gsaTargetCompanyId ?? req.portalUser!.companyId;
+  // Tenant scoping: role_permissions is per-tenant (RLS enforces this too,
+  // but we filter explicitly so a stale request without a GUC fails closed
+  // rather than returning another tenant's rows).
   const result = await pool.query(
-    `select feature_key as "featureKey", action, allowed from role_permissions where role = $1`,
-    [role]
+    `select feature_key as "featureKey", action, allowed from role_permissions where role = $1 and company_id = $2`,
+    [role, companyId]
   );
   res.json(result.rows);
 });
 
 router.put("/permissions/roles/:role", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const role = req.params.role as string;
+  // Use the same effective tenant the GUC was set to (see GET handler).
+  const companyId = req.gsaTargetCompanyId ?? req.portalUser!.companyId;
   const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
   if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
+  // Upsert per-tenant. The original code only did UPDATE on a global table,
+  // which (a) silently no-op'd when the row was missing for this tenant and
+  // (b) clobbered other tenants' rows when the row existed globally. Insert
+  // missing rows explicitly so admins can toggle a feature their tenant has
+  // never customized before, and scope EVERY write to their company_id.
   for (const entry of entries) {
+    const rowId = `rp-${companyId}-${role}-${entry.featureKey}-${entry.action}`;
     await pool.query(
-      `update role_permissions set allowed = $1 where feature_key = $2 and role = $3 and action = $4`,
-      [entry.allowed, entry.featureKey, role, entry.action]
+      `insert into role_permissions (id, company_id, role, feature_key, action, allowed)
+       values ($1, $2, $3, $4, $5, $6)
+       on conflict (company_id, role, feature_key, action)
+       do update set allowed = excluded.allowed`,
+      [rowId, companyId, role, entry.featureKey, entry.action, entry.allowed]
     );
   }
-  invalidatePermCache();
+  invalidatePermCache(companyId);
   await audit(req.portalUser!.id, "permission_update", "role", role, `${req.portalUser!.name} updated permissions for role ${role}`);
   const result = await pool.query(
-    `select feature_key as "featureKey", action, allowed from role_permissions where role = $1`,
-    [role]
+    `select feature_key as "featureKey", action, allowed from role_permissions where role = $1 and company_id = $2`,
+    [role, companyId]
   );
   res.json(result.rows);
 });
