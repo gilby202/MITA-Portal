@@ -48,4 +48,6 @@ export interface RecurringRule {
   openCount: number;
   /** Generated tasks that are finished (Completed or Cancelled). */
   completedCount: number;
+  /** Open generated tasks (not Completed or Cancelled) whose due date is already in the past. */
+  overdueCount: number;
 }

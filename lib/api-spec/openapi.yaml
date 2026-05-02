@@ -4846,7 +4846,10 @@ components:
         completedCount:
           type: integer
           description: Generated tasks that are finished (Completed or Cancelled).
-      required: [id, title, cadence, assignmentType, assignee, priority, nextRunAt, active, lastRunAt, lastRunSource, lastRunById, lastRunByName, generatedCount, openCount, completedCount]
+        overdueCount:
+          type: integer
+          description: Open generated tasks (not Completed or Cancelled) whose due date is already in the past.
+      required: [id, title, cadence, assignmentType, assignee, priority, nextRunAt, active, lastRunAt, lastRunSource, lastRunById, lastRunByName, generatedCount, openCount, completedCount, overdueCount]
     RecurringRuleRun:
       type: object
       description: A single occurrence where a recurring rule produced a task, either by the scheduler firing or by a user clicking Run now.

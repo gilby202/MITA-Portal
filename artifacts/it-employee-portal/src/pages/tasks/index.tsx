@@ -762,9 +762,16 @@ function describeRelative(iso: string, fmt: DateTimeFormatSettings = DEFAULT_DAT
   return libFmtDate(d, fmt);
 }
 
-type GeneratedTasksFilter = "all" | "open" | "completed";
+type GeneratedTasksFilter = "all" | "open" | "overdue" | "completed";
 
 const COMPLETED_STATUSES = new Set<string>(["Completed", "Cancelled"]);
+
+function isOverdueTask(t: Task): boolean {
+  if (COMPLETED_STATUSES.has(t.status)) return false;
+  const due = new Date(t.dueDate).getTime();
+  if (!Number.isFinite(due)) return false;
+  return due < Date.now();
+}
 
 interface GeneratedTasksListProps {
   ruleId: string;
@@ -792,12 +799,14 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
   const sorted = [...tasks].sort((a, b) => new Date(b.dueDate).getTime() - new Date(a.dueDate).getTime());
   const filtered = sorted.filter(t => {
     if (filter === "open") return !COMPLETED_STATUSES.has(t.status);
+    if (filter === "overdue") return isOverdueTask(t);
     if (filter === "completed") return COMPLETED_STATUSES.has(t.status);
     return true;
   });
   const filterOptions: { value: GeneratedTasksFilter; label: string }[] = [
     { value: "all", label: "All" },
     { value: "open", label: "Open" },
+    { value: "overdue", label: "Overdue" },
     { value: "completed", label: "Completed" },
   ];
   return (
@@ -828,7 +837,11 @@ function GeneratedTasksList({ ruleId, onSelectTask }: GeneratedTasksListProps) {
       </div>
       {filtered.length === 0 ? (
         <div className="px-4 py-3 text-xs text-gray-500 italic">
-          {filter === "open" ? "No open tasks." : "No completed tasks."}
+          {filter === "open"
+            ? "No open tasks."
+            : filter === "overdue"
+              ? "No overdue tasks."
+              : "No completed tasks."}
         </div>
       ) : (
       <ul className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -1049,6 +1062,7 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
           const generatedCount = r.generatedCount ?? 0;
           const openCount = r.openCount ?? 0;
           const completedCount = r.completedCount ?? 0;
+          const overdueCount = r.overdueCount ?? 0;
           const lastRunLabel = r.lastRunAt ? `Last run ${describeRelative(r.lastRunAt, fmt)}` : "Never run";
           const lastRunIsManual = r.lastRunSource === "manual";
           const lastRunByLabel = lastRunIsManual ? (r.lastRunByName ?? "a teammate") : null;
@@ -1135,6 +1149,17 @@ function RecurringTab({ canManage, onNew, onEdit, onSelectTask }: RecurringTabPr
                       <>
                         <span>·</span>
                         <span className="text-gray-700 dark:text-gray-300">{breakdownLabel}</span>
+                      </>
+                    )}
+                    {overdueCount > 0 && (
+                      <>
+                        <span>·</span>
+                        <span
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200 dark:bg-red-900/30 dark:text-red-400 dark:border-red-900/50 text-[10px] font-medium"
+                          title={`${overdueCount} open task${overdueCount === 1 ? "" : "s"} past their due date`}
+                        >
+                          <AlertTriangle className="h-3 w-3" /> {overdueCount} overdue
+                        </span>
                       </>
                     )}
                     {generatedCount > 0 && (

@@ -7764,6 +7764,7 @@ type RecurringRuleRow = {
   generated_count: number | string | null;
   open_count: number | string | null;
   completed_count: number | string | null;
+  overdue_count: number | string | null;
 };
 
 function recurringRunSource(createdById: string | null | undefined): "manual" | "scheduled" | null {
@@ -7800,6 +7801,7 @@ function mapRecurringRule(row: RecurringRuleRow) {
     generatedCount: Number(row.generated_count ?? 0),
     openCount: Number(row.open_count ?? 0),
     completedCount: Number(row.completed_count ?? 0),
+    overdueCount: Number(row.overdue_count ?? 0),
   };
 }
 
@@ -7820,7 +7822,8 @@ const RECURRING_RULE_SELECT = `
     last_actor.name as last_run_by_name,
     coalesce(gen.generated_count, 0) as generated_count,
     coalesce(gen.open_count, 0) as open_count,
-    coalesce(gen.completed_count, 0) as completed_count
+    coalesce(gen.completed_count, 0) as completed_count,
+    coalesce(gen.overdue_count, 0) as overdue_count
   from recurring_rules rr
   left join portal_users u on rr.assignment_type = 'employee' and u.id = rr.assignee
   left join clients c on c.id = rr.client_id
@@ -7830,7 +7833,8 @@ const RECURRING_RULE_SELECT = `
       max(created_at) as last_run_at,
       count(*)::int as generated_count,
       count(*) filter (where status not in ('Completed', 'Cancelled'))::int as open_count,
-      count(*) filter (where status in ('Completed', 'Cancelled'))::int as completed_count
+      count(*) filter (where status in ('Completed', 'Cancelled'))::int as completed_count,
+      count(*) filter (where status not in ('Completed', 'Cancelled') and due_date < now())::int as overdue_count
     from tasks
     where source_rule_id is not null
     group by source_rule_id

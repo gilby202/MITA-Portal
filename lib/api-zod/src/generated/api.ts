@@ -2591,6 +2591,11 @@ export const ListRecurringRulesResponseItem = zod.object({
   completedCount: zod
     .number()
     .describe("Generated tasks that are finished (Completed or Cancelled)."),
+  overdueCount: zod
+    .number()
+    .describe(
+      "Open generated tasks (not Completed or Cancelled) whose due date is already in the past.",
+    ),
 });
 export const ListRecurringRulesResponse = zod.array(
   ListRecurringRulesResponseItem,
@@ -2719,6 +2724,11 @@ export const UpdateRecurringRuleResponse = zod.object({
   completedCount: zod
     .number()
     .describe("Generated tasks that are finished (Completed or Cancelled)."),
+  overdueCount: zod
+    .number()
+    .describe(
+      "Open generated tasks (not Completed or Cancelled) whose due date is already in the past.",
+    ),
 });
 
 /**
