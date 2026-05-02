@@ -2153,6 +2153,52 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/DailyChecklist"
+  /checklists/users/{userId}/current:
+    get:
+      operationId: getUserChecklist
+      tags: [portal]
+      summary: Get another user's current checklist (admin/manager only)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: cadence
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/ChecklistCadence"
+      responses:
+        "200":
+          description: Current checklist for the target user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DailyChecklist"
+        "403": { description: Forbidden }
+        "404": { description: User not found }
+  /checklists/users/{userId}/items:
+    post:
+      operationId: addUserChecklistItem
+      tags: [portal]
+      summary: Add an item to another user's current checklist (admin/manager only)
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddUserChecklistItemInput"
+      responses:
+        "204":
+          description: Item added
+        "400": { description: Invalid input }
+        "403": { description: Forbidden }
+        "404": { description: User not found }
   /checklist-templates:
     get:
       operationId: listChecklistTemplates
@@ -5314,6 +5360,13 @@ components:
       type: object
       properties:
         label: { type: string, minLength: 1 }
+      required: [label]
+    AddUserChecklistItemInput:
+      type: object
+      properties:
+        label: { type: string, minLength: 1 }
+        cadence:
+          $ref: "#/components/schemas/ChecklistCadence"
       required: [label]
     ChecklistTemplateItem:
       type: object

@@ -3979,6 +3979,65 @@ export const ListChecklistHistoryResponse = zod.array(
 );
 
 /**
+ * @summary Get another user's current checklist (admin/manager only)
+ */
+export const GetUserChecklistParamsPathParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const GetUserChecklistQueryParams = zod.object({
+  cadence: zod.enum(["daily", "weekly", "monthly"]).optional(),
+});
+
+export const GetUserChecklistResponse = zod.object({
+  id: zod.string(),
+  role: zod.enum([
+    "super_admin",
+    "admin",
+    "manager",
+    "technician",
+    "dispatcher",
+    "sales",
+    "billing",
+    "read_only",
+  ]),
+  date: zod.string(),
+  cadence: zod.enum(["daily", "weekly", "monthly"]),
+  periodKey: zod
+    .string()
+    .describe(
+      "Identifier for the period this checklist covers — e.g. `2026-04-26` for daily, `2026-W17` for weekly, `2026-04` for monthly.",
+    ),
+  completionPercent: zod.number(),
+  items: zod.array(
+    zod.object({
+      id: zod.string(),
+      label: zod.string(),
+      completed: zod.boolean(),
+      notes: zod.string(),
+      taskId: zod
+        .string()
+        .nullish()
+        .describe(
+          "When set, this checklist item was added from the linked task. The frontend can use this to show a badge and link back to the task.",
+        ),
+    }),
+  ),
+});
+
+/**
+ * @summary Add an item to another user's current checklist (admin/manager only)
+ */
+export const AddUserChecklistItemParams = zod.object({
+  userId: zod.coerce.string(),
+});
+
+export const AddUserChecklistItemBody = zod.object({
+  label: zod.string().min(1),
+  cadence: zod.enum(["daily", "weekly", "monthly"]).optional(),
+});
+
+/**
  * @summary List checklist templates by role and cadence
  */
 export const ListChecklistTemplatesResponseItem = zod.object({

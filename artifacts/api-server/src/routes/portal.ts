@@ -10135,6 +10135,81 @@ router.get("/checklists/history", async (req: AuthedRequest, res) => {
   res.json(api.ListChecklistHistoryResponse.parse(await checklistHistory(req.portalUser!, limit, cadence)));
 });
 
+// Admin/manager: view another user's current checklist
+router.get("/checklists/users/:userId/current", async (req: AuthedRequest, res) => {
+  const caller = req.portalUser!;
+  const isAdminOrManager = can(caller.role, "manage_users") || can(caller.role, "manage_team");
+  if (!isAdminOrManager) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const { userId } = req.params;
+  const userResult = await pool.query(
+    "select id, role, name, status from portal_users where id = $1",
+    [userId],
+  );
+  if (!userResult.rows[0] || userResult.rows[0].status !== "active") {
+    res.status(404).json({ message: "User not found" });
+    return;
+  }
+  const targetUser = userResult.rows[0] as { id: string; role: string; name: string; status: string };
+  const raw = req.query.cadence;
+  const cadence: Cadence = isCadence(raw) ? raw : "daily";
+  const checklist = await currentChecklist(
+    { id: targetUser.id, role: targetUser.role } as PortalUser,
+    cadence,
+  );
+  res.json(api.GetUserChecklistResponse.parse(checklist));
+});
+
+// Admin/manager: add an item to another user's current checklist
+router.post("/checklists/users/:userId/items", async (req: AuthedRequest, res) => {
+  const caller = req.portalUser!;
+  const isAdminOrManager = can(caller.role, "manage_users") || can(caller.role, "manage_team");
+  if (!isAdminOrManager) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  const { userId } = req.params;
+  const userResult = await pool.query(
+    "select id, role, name, status from portal_users where id = $1",
+    [userId],
+  );
+  if (!userResult.rows[0] || userResult.rows[0].status !== "active") {
+    res.status(404).json({ message: "User not found" });
+    return;
+  }
+  const body = api.AddUserChecklistItemBody.parse(req.body);
+  const label = body.label.trim();
+  if (!label) {
+    res.status(400).json({ message: "Label cannot be empty" });
+    return;
+  }
+  const targetUser = userResult.rows[0] as { id: string; role: string; name: string; status: string };
+  const cadence: Cadence = isCadence(body.cadence) ? body.cadence : "daily";
+  const checklist = await currentChecklist(
+    { id: targetUser.id, role: targetUser.role } as PortalUser,
+    cadence,
+  );
+  const nextSort = await pool.query(
+    "select coalesce(max(sort_order), -1) + 1 as next from checklist_items where checklist_id = $1",
+    [checklist.id],
+  );
+  const itemId = id("cli");
+  await pool.query(
+    "insert into checklist_items (id, checklist_id, label, completed, notes, sort_order) values ($1,$2,$3,false,'',$4)",
+    [itemId, checklist.id, label, nextSort.rows[0].next as number],
+  );
+  await audit(
+    caller.id,
+    "checklist_item_add",
+    "checklist",
+    checklist.id,
+    `${caller.name} added "${label}" to ${targetUser.name}'s ${cadence} checklist`,
+  );
+  res.status(204).end();
+});
+
 router.get("/checklist-templates", requirePermission("manage_users"), async (_req: AuthedRequest, res) => {
   const result = await pool.query("select * from checklist_templates order by role, cadence, sort_order, id");
   const grouped: Record<string, Array<{ id: string; label: string; sortOrder: number }>> = {};

@@ -2038,6 +2038,12 @@ export interface ChecklistItemCreateInput {
   label: string;
 }
 
+export interface AddUserChecklistItemInput {
+  /** @minLength 1 */
+  label: string;
+  cadence?: ChecklistCadence;
+}
+
 export interface ChecklistTemplateUpdateInput {
   items: string[];
 }
@@ -2268,6 +2274,10 @@ export type GetCurrentChecklistParams = {
 
 export type ListChecklistHistoryParams = {
   limit?: number;
+  cadence?: ChecklistCadence;
+};
+
+export type GetUserChecklistParams = {
   cadence?: ChecklistCadence;
 };
 

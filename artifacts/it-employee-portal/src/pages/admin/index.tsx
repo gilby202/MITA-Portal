@@ -9,6 +9,7 @@ import SlaLevelsAdmin from "./sla-levels";
 import { TicketVisibilitySettingsCard } from "./ticket-visibility-settings";
 import PermissionsAdmin from "./permissions";
 import { ChecklistTemplatesCard } from "./checklist-templates";
+import { UserChecklistsCard } from "./user-checklists";
 import { AdminProfileSettings } from "./profile-settings";
 import { DateTimeFormatSettingsCard } from "./date-time-format-settings";
 import { BadgesAdminCard } from "./badges";
@@ -182,6 +183,13 @@ export default function Admin() {
               />
               <ChecklistTemplatesCard />
             </div>
+            <div>
+              <SectionHeader
+                title="User Checklists"
+                description="View any user's current checklist and add one-off items directly to their active list."
+              />
+              <UserChecklistsCard />
+            </div>
           </TabsContent>
 
           <TabsContent value="profiles" className="space-y-6 mt-4">
@@ -268,12 +276,10 @@ export default function Admin() {
               <Clock className="h-4 w-4 mr-2" />
               Time & Attendance
             </TabsTrigger>
-            {isAdmin && (
-              <TabsTrigger value="checklists">
-                <ListChecks className="h-4 w-4 mr-2" />
-                Checklists
-              </TabsTrigger>
-            )}
+            <TabsTrigger value="checklists">
+              <ListChecks className="h-4 w-4 mr-2" />
+              Checklists
+            </TabsTrigger>
             {isAdmin && (
               <TabsTrigger value="profiles">
                 <IdCard className="h-4 w-4 mr-2" />
@@ -323,8 +329,8 @@ export default function Admin() {
             )}
           </TabsContent>
 
-          {isAdmin && (
-            <TabsContent value="checklists" className="space-y-6 mt-4">
+          <TabsContent value="checklists" className="space-y-6 mt-4">
+            {isAdmin && (
               <div>
                 <SectionHeader
                   title="Checklist Templates"
@@ -332,8 +338,15 @@ export default function Admin() {
                 />
                 <ChecklistTemplatesCard />
               </div>
-            </TabsContent>
-          )}
+            )}
+            <div>
+              <SectionHeader
+                title="User Checklists"
+                description="View any user's current checklist and add one-off items directly to their active list."
+              />
+              <UserChecklistsCard />
+            </div>
+          </TabsContent>
 
           {isAdmin && (
             <TabsContent value="profiles" className="space-y-6 mt-4">

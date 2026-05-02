@@ -8,6 +8,7 @@
 
 export * from "./activityItem";
 export * from "./addTaskToChecklistResponse";
+export * from "./addUserChecklistItemInput";
 export * from "./allContact";
 export * from "./announcement";
 export * from "./announcementEdit";
@@ -89,6 +90,7 @@ export * from "./getReportPtoParams";
 export * from "./getReportTasksParams";
 export * from "./getReportTicketsParams";
 export * from "./getReportTimeParams";
+export * from "./getUserChecklistParams";
 export * from "./globalAuditEntry";
 export * from "./globalAuditEntryMetadata";
 export * from "./globalAuditResponse";

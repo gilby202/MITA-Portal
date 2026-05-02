@@ -18,6 +18,7 @@ import type {
 
 import type {
   ActivityItem,
+  AddUserChecklistItemInput,
   AllContact,
   Announcement,
   AnnouncementEdit,
@@ -80,6 +81,7 @@ import type {
   GetReportTasksParams,
   GetReportTicketsParams,
   GetReportTimeParams,
+  GetUserChecklistParams,
   GlobalAuditResponse,
   GlobalCompaniesResponse,
   GlobalSearchParams,
@@ -10920,6 +10922,207 @@ export function useListChecklistHistory<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Get another user's current checklist (admin/manager only)
+ */
+export const getGetUserChecklistUrl = (
+  userId: string,
+  params?: GetUserChecklistParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/checklists/users/${userId}/current?${stringifiedParams}`
+    : `/api/checklists/users/${userId}/current`;
+};
+
+export const getUserChecklist = async (
+  userId: string,
+  params?: GetUserChecklistParams,
+  options?: RequestInit,
+): Promise<DailyChecklist> => {
+  return customFetch<DailyChecklist>(getGetUserChecklistUrl(userId, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUserChecklistQueryKey = (
+  userId: string,
+  params?: GetUserChecklistParams,
+) => {
+  return [
+    `/api/checklists/users/${userId}/current`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetUserChecklistQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUserChecklist>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: GetUserChecklistParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserChecklist>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetUserChecklistQueryKey(userId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getUserChecklist>>
+  > = ({ signal }) =>
+    getUserChecklist(userId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!userId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUserChecklist>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUserChecklistQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUserChecklist>>
+>;
+export type GetUserChecklistQueryError = ErrorType<void>;
+
+/**
+ * @summary Get another user's current checklist (admin/manager only)
+ */
+
+export function useGetUserChecklist<
+  TData = Awaited<ReturnType<typeof getUserChecklist>>,
+  TError = ErrorType<void>,
+>(
+  userId: string,
+  params?: GetUserChecklistParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getUserChecklist>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUserChecklistQueryOptions(userId, params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Add an item to another user's current checklist (admin/manager only)
+ */
+export const getAddUserChecklistItemUrl = (userId: string) => {
+  return `/api/checklists/users/${userId}/items`;
+};
+
+export const addUserChecklistItem = async (
+  userId: string,
+  addUserChecklistItemInput: AddUserChecklistItemInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getAddUserChecklistItemUrl(userId), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(addUserChecklistItemInput),
+  });
+};
+
+export const getAddUserChecklistItemMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addUserChecklistItem>>,
+    TError,
+    { userId: string; data: BodyType<AddUserChecklistItemInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addUserChecklistItem>>,
+  TError,
+  { userId: string; data: BodyType<AddUserChecklistItemInput> },
+  TContext
+> => {
+  const mutationKey = ["addUserChecklistItem"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addUserChecklistItem>>,
+    { userId: string; data: BodyType<AddUserChecklistItemInput> }
+  > = (props) => {
+    const { userId, data } = props ?? {};
+
+    return addUserChecklistItem(userId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddUserChecklistItemMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addUserChecklistItem>>
+>;
+export type AddUserChecklistItemMutationBody =
+  BodyType<AddUserChecklistItemInput>;
+export type AddUserChecklistItemMutationError = ErrorType<void>;
+
+/**
+ * @summary Add an item to another user's current checklist (admin/manager only)
+ */
+export const useAddUserChecklistItem = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addUserChecklistItem>>,
+    TError,
+    { userId: string; data: BodyType<AddUserChecklistItemInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addUserChecklistItem>>,
+  TError,
+  { userId: string; data: BodyType<AddUserChecklistItemInput> },
+  TContext
+> => {
+  return useMutation(getAddUserChecklistItemMutationOptions(options));
+};
 
 /**
  * @summary List checklist templates by role and cadence
