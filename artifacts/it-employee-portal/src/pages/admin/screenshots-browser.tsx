@@ -1,12 +1,6 @@
 import { useMemo, useState } from "react";
 import { useListUsers } from "@workspace/api-client-react";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -15,7 +9,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Camera } from "lucide-react";
 import { ScreenshotsTab } from "@/components/activity-screenshots-tab";
 
 /**
@@ -41,20 +34,13 @@ export function AdminScreenshotsBrowser() {
     [users],
   );
 
+  // Title + description are rendered by the parent SectionHeader in
+  // admin/index.tsx so we don't duplicate them here. This card is just the
+  // user picker control + empty-state hint.
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Camera className="h-4 w-4" />
-            Captured screenshots
-          </CardTitle>
-          <CardDescription>
-            Pick a team member to review their captured screenshots and
-            monitoring events. Only active users are listed.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-6">
           <div className="flex flex-col gap-1.5 max-w-sm">
             <Label className="text-xs">Team member</Label>
             <Select value={userId} onValueChange={setUserId} disabled={isLoading}>
