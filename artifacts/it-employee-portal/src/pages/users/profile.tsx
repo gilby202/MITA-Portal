@@ -947,7 +947,9 @@ function WorkTab({ isSuperAdmin }: { isSuperAdmin: boolean }) {
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Clock className="h-4 w-4" /> Weekly timesheet</CardTitle>
           <CardDescription>
-            {timesheet ? `Week of ${formatWeekRange(timesheet.weekStart, timesheet.weekEnd, fmt)}` : "Loading..."}
+            {timesheet && timesheet.weekStart && timesheet.weekEnd
+              ? (() => { try { return `Week of ${formatWeekRange(timesheet.weekStart, timesheet.weekEnd, fmt)}`; } catch { return "Week of —"; } })()
+              : "Loading..."}
           </CardDescription>
         </CardHeader>
         <CardContent>

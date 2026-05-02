@@ -46,6 +46,14 @@ const CADENCE_OPTIONS: Array<{ value: ChecklistCadence; label: string }> = [
   { value: "monthly", label: "Monthly" },
 ];
 
+// Stable module-level fallback — avoids creating a new object on every render
+// which would make the useEffect dependency array see a changed reference each
+// time and trigger an infinite setState → re-render loop.
+const EMPTY_CHECKLIST_ENTRY: { items: string[]; configured: boolean } = {
+  items: [],
+  configured: false,
+};
+
 const CADENCE_HINT: Record<ChecklistCadence, string> = {
   daily: "New daily checklists for this role will use these items starting tomorrow.",
   weekly: "New weekly checklists for this role will use these items starting next week.",
@@ -123,7 +131,9 @@ export function ChecklistTemplatesCard() {
 
   const currentKey = `${selectedRole}::${selectedCadence}`;
   const currentActiveEntry = templateMap[currentKey];
-  const currentDefaultEntry = defaultsMap[currentKey] ?? { items: [], configured: false };
+  // Stable fallback — never create a new object inline in render so that
+  // useEffect's dependency check doesn't see a new reference every time.
+  const currentDefaultEntry = defaultsMap[currentKey] ?? EMPTY_CHECKLIST_ENTRY;
   const currentEntry = mode === "default" ? currentDefaultEntry : currentActiveEntry;
 
   // Pull items from whichever entry is currently bound to the editor.

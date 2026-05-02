@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, Fragment } from "react";
 import {
   useListFeatures,
   useGetRolePermissions,
@@ -141,8 +141,8 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
           </thead>
           <tbody>
             {Object.entries(byCategory).map(([category, feats]) => (
-              <>
-                <tr key={`cat-${category}`} className="bg-gray-50/50 dark:bg-gray-900/50 border-b border-t">
+              <Fragment key={category}>
+                <tr className="bg-gray-50/50 dark:bg-gray-900/50 border-b border-t">
                   <td colSpan={9} className="px-4 py-2">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{category}</span>
                   </td>
@@ -179,7 +179,7 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
                     })}
                   </tr>
                 ))}
-              </>
+              </Fragment>
             ))}
           </tbody>
         </table>
@@ -311,8 +311,8 @@ function UserOverrides() {
             </thead>
             <tbody>
               {Object.entries(byCategory).map(([category, feats]) => (
-                <>
-                  <tr key={`cat-${category}`} className="bg-gray-50/50 dark:bg-gray-900/50 border-b border-t">
+                <Fragment key={category}>
+                  <tr className="bg-gray-50/50 dark:bg-gray-900/50 border-b border-t">
                     <td colSpan={9} className="px-4 py-2">
                       <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{category}</span>
                     </td>
@@ -351,7 +351,7 @@ function UserOverrides() {
                       })}
                     </tr>
                   ))}
-                </>
+                </Fragment>
               ))}
             </tbody>
           </table>
