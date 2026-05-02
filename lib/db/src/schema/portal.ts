@@ -43,6 +43,7 @@ export const portalUsersTable = pgTable("portal_users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   globalSuperAdmin: boolean("global_super_admin").notNull().default(false),
+  monitoringAcknowledgedAt: timestamp("monitoring_acknowledged_at", { withTimezone: true }),
 });
 
 export const roleProfilePermissionsTable = pgTable("role_profile_permissions", {
@@ -397,6 +398,49 @@ export const activityLogsTable = pgTable(
       t.actorId,
       t.createdAt.desc(),
     ),
+  }),
+);
+
+// Periodic in-tab screenshots captured while a technician is clocked in.
+// Used by admins to review what the user was working on during a shift. Files
+// live in object storage; the row stores the metadata (where, when, who, how
+// big) and a pointer (`objectPath`) under PRIVATE_OBJECT_DIR.
+export const activityScreenshotsTable = pgTable(
+  "activity_screenshots",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    timeEntryId: text("time_entry_id").notNull(),
+    capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
+    routePath: text("route_path").notNull().default(""),
+    objectPath: text("object_path").notNull(),
+    width: integer("width").notNull().default(0),
+    height: integer("height").notNull().default(0),
+    bytes: integer("bytes").notNull().default(0),
+  },
+  (t) => ({
+    userCapturedIdx: index("activity_screenshots_user_captured_at_idx").on(t.userId, t.capturedAt.desc()),
+    timeEntryIdx: index("activity_screenshots_time_entry_idx").on(t.timeEntryId),
+  }),
+);
+
+// Lightweight events emitted alongside screenshots so admins can correlate
+// the visual record with what the user did between captures (e.g. clock in,
+// route change, focus loss). Kept in its own table so we can grow the catalog
+// of `kind` values without bloating the screenshot row.
+export const activityScreenshotEventsTable = pgTable(
+  "activity_screenshot_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull(),
+    timeEntryId: text("time_entry_id").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    kind: text("kind").notNull(),
+    detail: text("detail").notNull().default(""),
+  },
+  (t) => ({
+    userOccurredIdx: index("activity_screenshot_events_user_occurred_at_idx").on(t.userId, t.occurredAt.desc()),
+    timeEntryIdx: index("activity_screenshot_events_time_entry_idx").on(t.timeEntryId),
   }),
 );
 

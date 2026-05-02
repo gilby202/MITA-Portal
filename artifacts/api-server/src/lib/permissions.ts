@@ -40,7 +40,7 @@ export type AuthedRequest = Request & {
 
 export const rolePermissions: Record<Role, string[]> = {
   super_admin: ["*"],
-  admin: ["manage_users", "manage_operations", "manage_clients", "view_sensitive", "edit_time", "approve_pto", "publish", "reporting", "export"],
+  admin: ["manage_users", "manage_operations", "manage_clients", "view_sensitive", "edit_time", "approve_pto", "publish", "reporting", "export", "view_user_screenshots"],
   manager: ["manage_team", "manage_tickets", "manage_tasks", "view_management", "edit_time", "approve_pto", "publish", "reporting", "export"],
   technician: ["work_tickets", "work_tasks", "time_clock", "view_clients", "view_general_notes"],
   dispatcher: ["dispatch", "manage_tickets", "schedule", "view_clients", "publish_limited"],

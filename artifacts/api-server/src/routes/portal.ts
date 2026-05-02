@@ -1439,6 +1439,37 @@ async function doSeed() {
     )
   `);
   await pool.query("create index if not exists asset_field_history_asset_idx on asset_field_history (asset_id, changed_at desc)");
+  // ── Activity screenshots & events (admin shift review) ─────────────────
+  // Per-tenant rows; company_id column + RLS attached by the TENANT_TABLES
+  // loop below. capturedAt + (user_id, captured_at desc) index lets the
+  // user-profile Screenshots tab paginate quickly.
+  await pool.query(`
+    create table if not exists activity_screenshots (
+      id text primary key,
+      user_id text not null,
+      time_entry_id text not null,
+      captured_at timestamptz not null default now(),
+      route_path text not null default '',
+      object_path text not null,
+      width integer not null default 0,
+      height integer not null default 0,
+      bytes integer not null default 0
+    )
+  `);
+  await pool.query("create index if not exists activity_screenshots_user_captured_at_idx on activity_screenshots (user_id, captured_at desc)");
+  await pool.query("create index if not exists activity_screenshots_time_entry_idx on activity_screenshots (time_entry_id)");
+  await pool.query(`
+    create table if not exists activity_screenshot_events (
+      id text primary key,
+      user_id text not null,
+      time_entry_id text not null,
+      occurred_at timestamptz not null default now(),
+      kind text not null,
+      detail text not null default ''
+    )
+  `);
+  await pool.query("create index if not exists activity_screenshot_events_user_occurred_at_idx on activity_screenshot_events (user_id, occurred_at desc)");
+  await pool.query("create index if not exists activity_screenshot_events_time_entry_idx on activity_screenshot_events (time_entry_id)");
   await pool.query("alter table checklist_items add column if not exists sort_order integer not null default 0");
   await pool.query("alter table checklist_items add column if not exists task_id text");
   await pool.query("create index if not exists checklist_items_task_idx on checklist_items (task_id)");
@@ -1505,6 +1536,7 @@ async function doSeed() {
   // a field from their public view). avatar_url is added defensively in
   // case it's missing on legacy databases (the userRow() helper already
   // reads row.avatar_url).
+  await pool.query("alter table portal_users add column if not exists monitoring_acknowledged_at timestamptz");
   await pool.query("alter table portal_users add column if not exists avatar_url text");
   await pool.query("alter table portal_users add column if not exists job_title text not null default ''");
   await pool.query("alter table portal_users add column if not exists bio text not null default ''");
@@ -1814,6 +1846,8 @@ async function doSeed() {
     "user_profile_overrides",
     "user_permission_overrides",
     "activity_logs",
+    "activity_screenshots",
+    "activity_screenshot_events",
     "role_profile_permissions",
     "system_settings",
     "app_settings",
@@ -2973,6 +3007,8 @@ const TENANT_WIPE_ORDER = [
   "sla_levels",
   "clients",
   "activity_logs",
+  "activity_screenshots",
+  "activity_screenshot_events",
   "active_impersonations",
   "role_profile_permissions",
   "system_settings",
@@ -3063,6 +3099,8 @@ const EXPORT_TABLES = [
   "pto_requests",
   "tasks",
   "activity_logs",
+  "activity_screenshots",
+  "activity_screenshot_events",
   "vault_items",
   "badge_definitions",
   "user_badges",
