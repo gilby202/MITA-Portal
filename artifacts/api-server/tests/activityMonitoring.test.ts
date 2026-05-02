@@ -378,6 +378,59 @@ test("(3b) /storage/objects/* requires auth AND denies screenshot paths for any 
   assert.equal(crossTenant.status, 403);
 });
 
+test("(3c) /storage/objects/* enforces tenant ACL on non-screenshot private objects", async () => {
+  // Register a non-screenshot private object owned by tenant A. The path
+  // doesn't need a real GCS file behind it — the tenant_objects gate runs
+  // before any GCS read, so a cross-tenant attempt must 403 even when no
+  // file exists. This is the IDOR-protection regression test the architect
+  // requested for Task #193: an authenticated user from another tenant who
+  // has somehow learned the plaintext path must not be able to fetch it.
+  const tenantPath = `/objects/test-${RUN}-tenant-acl`;
+  await withAdminContext(() =>
+    pool.query(
+      "insert into tenant_objects (object_path, company_id) values ($1, $2) on conflict (object_path) do nothing",
+      [tenantPath, COMPANY_A],
+    ),
+  );
+  const wildcardSuffix = tenantPath.replace(/^\/objects\//, "");
+
+  // Cross-tenant authenticated tech (TECH_B in COMPANY_B) → 403.
+  const crossTenant = await fetch(
+    `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
+    { headers: { "x-test-portal-user-id": TECH_B } },
+  );
+  assert.equal(
+    crossTenant.status,
+    403,
+    "cross-tenant authenticated user must NOT fetch another tenant's registered object",
+  );
+
+  // Same-tenant tech clears the gate. The downstream GCS lookup will 404
+  // (no real file) but specifically NOT 403 from the tenant ACL — proving
+  // the gate is differentiating tenants, not refusing everyone.
+  const sameTenant = await fetch(
+    `${baseUrl}/api/storage/objects/${wildcardSuffix}`,
+    { headers: { "x-test-portal-user-id": TECH_A } },
+  );
+  assert.notEqual(
+    sameTenant.status,
+    403,
+    "same-tenant authenticated user must clear the tenant ACL gate",
+  );
+
+  // A path that's NOT in the registry returns 404 even for an authenticated
+  // caller — we don't reveal which object_paths exist.
+  const unregistered = await fetch(
+    `${baseUrl}/api/storage/objects/test-${RUN}-not-registered`,
+    { headers: { "x-test-portal-user-id": TECH_A } },
+  );
+  assert.equal(
+    unregistered.status,
+    404,
+    "unregistered private path must 404, not leak existence via 403",
+  );
+});
+
 test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delete fails", async () => {
   // Seed: ensure tenant A has at least one screenshot row by inserting via
   // the capture endpoint as the clocked-in tech. Use a unique path so we

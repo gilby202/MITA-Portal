@@ -1549,6 +1549,37 @@ async function doSeed() {
   await pool.query("alter table portal_users add column if not exists contact_links jsonb not null default '[]'::jsonb");
   await pool.query("alter table portal_users add column if not exists profile_visibility jsonb not null default '{}'::jsonb");
 
+  // ── tenant_objects: ACL registry for /storage/objects/* (Task #193) ────
+  // Every object served via /api/storage/objects/* must be registered here
+  // bound to the tenant whose user uploaded it. The /storage/objects/*
+  // route looks up the row and refuses to serve when the caller's tenant
+  // doesn't match (and they're not a GSA). Paths not in this registry
+  // return 404 — that closes the IDOR risk where a leaked plaintext
+  // object_path could be fetched by any authenticated user across tenants.
+  //
+  // No RLS: the storage middleware has no tenant GUC set, so it queries
+  // this table via withAdminContext. Wipe cleans it up via TENANT_WIPE_ORDER.
+  await pool.query(`
+    create table if not exists tenant_objects (
+      object_path text primary key,
+      company_id text not null,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(
+    "create index if not exists tenant_objects_company_idx on tenant_objects (company_id)",
+  );
+  // Backfill from existing avatar references so previously-uploaded avatars
+  // remain reachable after the gate goes live. Idempotent — primary key
+  // conflicts on object_path are no-ops.
+  await pool.query(`
+    insert into tenant_objects (object_path, company_id)
+    select avatar_url, company_id
+    from portal_users
+    where avatar_url is not null and avatar_url like '/objects/%'
+    on conflict (object_path) do nothing
+  `);
+
   // Per-role profile permissions: can_edit_own, can_view_hidden_stats,
   // can_appear_on_leaderboard, can_export_report. super_admin always has
   // full access regardless of this table.
@@ -3017,6 +3048,7 @@ const TENANT_WIPE_ORDER = [
   "role_profile_permissions",
   "system_settings",
   "app_settings",
+  "tenant_objects",              // ACL registry (Task #193)
   "portal_users",
 ] as const;
 
