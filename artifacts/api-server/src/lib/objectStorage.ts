@@ -128,6 +128,28 @@ export class ObjectStorageService {
     });
   }
 
+  /**
+   * Best-effort delete of the underlying GCS object for a normalized
+   * `/objects/{entityId}` path. Returns true if the file existed and was
+   * removed, false if it was already missing. Throws only on unexpected GCS
+   * errors so callers can choose whether to log or surface them.
+   */
+  async deleteObjectByEntityPath(objectPath: string): Promise<boolean> {
+    if (!objectPath.startsWith("/objects/")) return false;
+    const parts = objectPath.slice(1).split("/");
+    if (parts.length < 2) return false;
+    const entityId = parts.slice(1).join("/");
+    let entityDir = this.getPrivateObjectDir();
+    if (!entityDir.endsWith("/")) entityDir = `${entityDir}/`;
+    const objectEntityPath = `${entityDir}${entityId}`;
+    const { bucketName, objectName } = parseObjectPath(objectEntityPath);
+    const file = objectStorageClient.bucket(bucketName).file(objectName);
+    const [exists] = await file.exists();
+    if (!exists) return false;
+    await file.delete({ ignoreNotFound: true });
+    return true;
+  }
+
   async getObjectEntityFile(objectPath: string): Promise<File> {
     if (!objectPath.startsWith("/objects/")) {
       throw new ObjectNotFoundError();

@@ -3020,10 +3020,97 @@ const TENANT_WIPE_ORDER = [
 
 async function wipeTenantData(companyId: string): Promise<void> {
   await withAdminContext(async () => {
+    // First, collect the object-storage paths for any activity screenshots
+    // belonging to this tenant so we can delete the underlying files AFTER
+    // the row-level delete cascade runs. The DB delete is the source of
+    // truth — if the GCS delete fails, the row is still gone, so we just
+    // log and move on (the orphaned file is unreferenced and small).
+    const screenshotRows = await pool.query<{ object_path: string }>(
+      "select object_path from activity_screenshots where company_id = $1",
+      [companyId],
+    );
     for (const table of TENANT_WIPE_ORDER) {
       await pool.query(`delete from ${table} where company_id = $1`, [companyId]);
     }
+    for (const row of screenshotRows.rows) {
+      try {
+        await objectStorageService.deleteObjectByEntityPath(row.object_path);
+      } catch (err) {
+        logger.warn(
+          { err, companyId, objectPath: row.object_path },
+          "wipe.activity_screenshot_file_delete_failed",
+        );
+      }
+    }
   });
+}
+
+// ─── Activity screenshot retention sweep ────────────────────────────────────
+//
+// Daily background sweep that removes activity_screenshots older than each
+// tenant's configured `retentionDays`. We do the row delete first (so admin
+// list endpoints stop returning the row immediately) and then best-effort
+// delete the underlying GCS file. Object-storage delete failures are logged
+// but never block — orphaned files are just storage cost, not a correctness
+// or privacy issue (they're not addressable without the row).
+export const ACTIVITY_RETENTION_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+let activityRetentionPromise: Promise<void> | null = null;
+
+export async function runActivityRetentionSweep(): Promise<void> {
+  if (activityRetentionPromise) return activityRetentionPromise;
+  activityRetentionPromise = (async () => {
+    try {
+      const tenants = await withAdminContext(() =>
+        pool.query<{ company_id: string; value: unknown }>(
+          "select company_id, value from system_settings where key = 'activity_monitoring'",
+        ),
+      );
+      for (const t of tenants.rows) {
+        const stored = (t.value ?? {}) as { retentionDays?: number };
+        const retentionDays =
+          typeof stored.retentionDays === "number" ? stored.retentionDays : 30;
+        // Guard against a misconfigured/legacy row pinning retention to 0,
+        // which would wipe everything immediately. The settings PUT validates
+        // 7-90, but a hand-written row could escape that.
+        const effectiveDays = Math.max(retentionDays, 1);
+        const expired = await withAdminContext(() =>
+          pool.query<{ id: string; object_path: string }>(
+            `select id, object_path from activity_screenshots
+              where company_id = $1
+                and captured_at < now() - ($2 || ' days')::interval`,
+            [t.company_id, String(effectiveDays)],
+          ),
+        );
+        if (expired.rows.length === 0) continue;
+        await withAdminContext(() =>
+          pool.query(
+            `delete from activity_screenshots where id = any($1::text[])`,
+            [expired.rows.map((r) => r.id)],
+          ),
+        );
+        for (const row of expired.rows) {
+          try {
+            await objectStorageService.deleteObjectByEntityPath(row.object_path);
+          } catch (err) {
+            logger.warn(
+              { err, companyId: t.company_id, objectPath: row.object_path },
+              "activity_retention.file_delete_failed",
+            );
+          }
+        }
+        logger.info(
+          { companyId: t.company_id, removed: expired.rows.length, retentionDays: effectiveDays },
+          "activity_retention.swept",
+        );
+      }
+    } catch (err) {
+      logger.error({ err }, "activity_retention_sweep_failed");
+    } finally {
+      activityRetentionPromise = null;
+    }
+  })();
+  return activityRetentionPromise;
 }
 
 async function deleteCompanyClerkAccounts(

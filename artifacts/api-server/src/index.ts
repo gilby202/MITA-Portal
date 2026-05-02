@@ -2,9 +2,11 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import {
   NOTIFICATION_SWEEP_INTERVAL_MS,
+  ACTIVITY_RETENTION_SWEEP_INTERVAL_MS,
   bootstrap,
   runDueRecurringRules,
   runNotificationSweeps,
+  runActivityRetentionSweep,
 } from "./routes/portal";
 
 const RECURRING_TICK_MS = 60_000;
@@ -45,5 +47,12 @@ app.listen(port, (err) => {
     setInterval(() => {
       void runNotificationSweeps();
     }, NOTIFICATION_SWEEP_MS).unref();
+
+    // Activity screenshot retention runs on a daily cadence. We don't run it
+    // immediately on boot to avoid coupling app cold-start latency to a full
+    // GCS-delete pass on bucketed older data.
+    setInterval(() => {
+      void runActivityRetentionSweep();
+    }, ACTIVITY_RETENTION_SWEEP_INTERVAL_MS).unref();
   });
 });
