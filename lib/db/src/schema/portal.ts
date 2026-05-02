@@ -414,6 +414,10 @@ export const activityScreenshotsTable = pgTable(
     capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
     routePath: text("route_path").notNull().default(""),
     objectPath: text("object_path").notNull(),
+    // Lower-resolution JPEG thumbnail uploaded alongside the full PNG so the
+    // grid view doesn't have to stream every full screenshot. Nullable for
+    // backward compatibility with rows captured before thumbnails existed.
+    thumbObjectPath: text("thumb_object_path"),
     width: integer("width").notNull().default(0),
     height: integer("height").notNull().default(0),
     bytes: integer("bytes").notNull().default(0),

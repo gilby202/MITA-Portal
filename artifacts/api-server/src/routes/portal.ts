@@ -4461,14 +4461,6 @@ router.post("/activity-events", async (req: AuthedRequest, res) => {
     return;
   }
   const user = req.portalUser!;
-  const ack = await pool.query<{ monitoring_acknowledged_at: string | null }>(
-    "select monitoring_acknowledged_at from portal_users where id = $1",
-    [user.id],
-  );
-  if (!ack.rows[0]?.monitoring_acknowledged_at) {
-    res.status(403).json({ message: "Acknowledgement required" });
-    return;
-  }
   const open = await pool.query<{ id: string }>(
     "select id from time_entries where user_id = $1 and clock_out_at is null order by clock_in_at desc limit 1",
     [user.id],
@@ -4476,6 +4468,19 @@ router.post("/activity-events", async (req: AuthedRequest, res) => {
   if (!open.rows[0]) {
     res.status(400).json({ message: "Not clocked in" });
     return;
+  }
+  // `skipped:noack` is special: it's the audit trail FOR the missing-ack
+  // gap, so it must be writable while ack is still null. Every other event
+  // kind requires the user to have acknowledged monitoring first.
+  if (body.kind !== "skipped:noack") {
+    const ack = await pool.query<{ monitoring_acknowledged_at: string | null }>(
+      "select monitoring_acknowledged_at from portal_users where id = $1",
+      [user.id],
+    );
+    if (!ack.rows[0]?.monitoring_acknowledged_at) {
+      res.status(403).json({ message: "Acknowledgement required" });
+      return;
+    }
   }
   await recordScreenshotEvent({
     userId: user.id,
@@ -4494,7 +4499,15 @@ router.post("/activity-events", async (req: AuthedRequest, res) => {
 // non-admins.
 router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => {
   const user = req.portalUser!;
-  const role = user.role;
+  // Spec (Task #190): screenshot bytes require the `view_user_screenshots`
+  // permission. Out of the box only `admin` and `super_admin` carry it (super
+  // via `*`), but this gate is permission-based so future role grants /
+  // per-user overrides flow through the same code path. Tenant scoping is
+  // already enforced via RLS on the SELECT below.
+  if (!can(user.role, "view_user_screenshots")) {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
   const result = await pool.query<{ user_id: string; object_path: string; thumb_object_path: string }>(
     "select user_id, object_path, thumb_object_path from activity_screenshots where id = $1",
     [req.params.id],
@@ -4502,15 +4515,6 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
   const row = result.rows[0];
   if (!row) {
     res.status(404).json({ message: "Not found" });
-    return;
-  }
-  // Spec (Task #190): screenshot bytes are admin/super_admin-only. Owners
-  // do NOT get to view their own screenshots — that would let any user with
-  // a stolen row id retrieve another user's capture. Tenant scoping is
-  // already enforced via RLS on the SELECT above; this is the role gate.
-  const isAdminViewer = role === "super_admin" || role === "admin";
-  if (!isAdminViewer) {
-    res.status(403).json({ message: "Forbidden" });
     return;
   }
   // ?thumb=1 streams the lower-resolution 240px JPEG thumbnail uploaded
@@ -4540,8 +4544,7 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
 });
 
 router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res) => {
-  const role = req.portalUser!.role;
-  if (role !== "super_admin" && role !== "admin") {
+  if (!can(req.portalUser!.role, "view_user_screenshots")) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
@@ -4592,8 +4595,7 @@ router.get("/users/:userId/activity-screenshots", async (req: AuthedRequest, res
 });
 
 router.get("/users/:userId/activity-events", async (req: AuthedRequest, res) => {
-  const role = req.portalUser!.role;
-  if (role !== "super_admin" && role !== "admin") {
+  if (!can(req.portalUser!.role, "view_user_screenshots")) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }
