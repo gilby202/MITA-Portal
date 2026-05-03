@@ -278,6 +278,15 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
             <div className="p-6 text-sm text-muted-foreground">No users match your filter.</div>
           ) : (
             <div className="divide-y">
+              <div className="hidden sm:flex items-center gap-3 px-6 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground bg-muted/30">
+                <div className="w-10 flex-shrink-0" aria-hidden />
+                <div className="flex-1 min-w-0">User</div>
+                <div className="flex items-center gap-1.5 w-32 justify-center flex-shrink-0">
+                  Role
+                  <InfoTooltip text={ROLE_RANK_TOOLTIP} />
+                </div>
+                <div className="w-16 flex-shrink-0 text-right">Actions</div>
+              </div>
               {filtered.map((u) => (
                 <div key={u.id} className="flex items-center gap-3 px-6 py-3 hover:bg-muted/40 transition-colors">
                   <div className="relative flex-shrink-0">
