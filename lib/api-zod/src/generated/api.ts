@@ -2960,6 +2960,9 @@ export const ListAnnouncementsResponse = zod.array(
 /**
  * @summary Publish announcement
  */
+export const createAnnouncementBodySendPushDefault = false;
+export const createAnnouncementBodyPushRolesDefault = [];
+
 export const CreateAnnouncementBody = zod.object({
   title: zod.string(),
   body: zod.string(),
@@ -2979,7 +2982,7 @@ export const CreateAnnouncementBody = zod.object({
   autoArchiveAt: zod.string().nullish(),
   sendPush: zod
     .boolean()
-    .optional()
+    .default(createAnnouncementBodySendPushDefault)
     .describe(
       "When true, also send a Web Push (in addition to the in-app fan-out) to active subscriptions belonging to users in `pushRoles`. Bypasses the per-user announcement push preference, but still respects quiet hours. Defaults to false.",
     ),
@@ -2996,7 +2999,7 @@ export const CreateAnnouncementBody = zod.object({
         "read_only",
       ]),
     )
-    .optional()
+    .default(createAnnouncementBodyPushRolesDefault)
     .describe(
       "Roles that should receive the push when `sendPush` is true. Must be a subset of `targetRoles` (or any roles when `targetRoles` is empty, i.e. audience is everyone). Empty\/omitted means 'same as targetRoles'. Ignored when `sendPush` is false.",
     ),

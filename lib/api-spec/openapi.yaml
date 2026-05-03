@@ -5074,9 +5074,11 @@ components:
         autoArchiveAt: { type: string, nullable: true }
         sendPush:
           type: boolean
+          default: false
           description: "When true, also send a Web Push (in addition to the in-app fan-out) to active subscriptions belonging to users in `pushRoles`. Bypasses the per-user announcement push preference, but still respects quiet hours. Defaults to false."
         pushRoles:
           type: array
+          default: []
           description: "Roles that should receive the push when `sendPush` is true. Must be a subset of `targetRoles` (or any roles when `targetRoles` is empty, i.e. audience is everyone). Empty/omitted means 'same as targetRoles'. Ignored when `sendPush` is false."
           items:
             $ref: "#/components/schemas/UserRole"
