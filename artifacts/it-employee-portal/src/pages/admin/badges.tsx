@@ -382,6 +382,18 @@ export function BadgesAdminCard() {
       // when the field is empty / at its default.
       let nextState: EditState | null = null;
       setEdit((prev) => {
+        let prevConfig: Record<string, unknown> | null = null;
+        try {
+          prevConfig = prev.ruleConfigText.trim()
+            ? (JSON.parse(prev.ruleConfigText) as Record<string, unknown>)
+            : null;
+        } catch {
+          prevConfig = null;
+        }
+        const adminSetRule =
+          prev.ruleType !== "manual" &&
+          prevConfig !== null &&
+          Object.keys(prevConfig).length > 0;
         const next: EditState = {
           ...prev,
           key: prev.key.trim() ? prev.key : s.key,
@@ -392,8 +404,10 @@ export function BadgesAdminCard() {
             prev.category && prev.category !== "general"
               ? prev.category
               : s.category || prev.category,
-          ruleType: s.ruleType,
-          ruleConfigText: JSON.stringify(s.ruleConfig ?? {}, null, 2),
+          ruleType: adminSetRule ? prev.ruleType : s.ruleType,
+          ruleConfigText: adminSetRule
+            ? prev.ruleConfigText
+            : JSON.stringify(s.ruleConfig ?? {}, null, 2),
         };
         nextState = next;
         return next;
