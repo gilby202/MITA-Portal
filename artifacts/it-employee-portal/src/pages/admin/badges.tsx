@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useDateFormat } from "@/hooks/use-date-format";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { customFetch } from "@workspace/api-client-react";
+import { customFetch, useGetSession } from "@workspace/api-client-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -264,6 +264,25 @@ export function BadgesAdminCard() {
     queryFn: () => customFetch<UserRow[]>("/api/admin/users"),
   });
 
+  // /api/admin/users excludes Global Super Admins, so a GSA-super_admin viewing
+  // this page wouldn't appear in their own picker and couldn't revoke badges
+  // from themselves. Inject the signed-in user so they're always selectable.
+  const { data: session } = useGetSession();
+  const usersList: UserRow[] = (() => {
+    const base = usersQuery.data ?? [];
+    const me = session?.user;
+    if (!me) return base;
+    if (base.some((u) => u.id === me.id)) return base;
+    const meRow: UserRow = {
+      id: me.id,
+      name: `${me.name} (you)`,
+      email: me.email,
+      role: me.role,
+      department: me.department ?? null,
+    };
+    return [meRow, ...base];
+  })();
+
   const userBadgesKey = ["badges-admin-user-badges", selectedUserId];
   const userHistoryKey = ["badges-admin-user-history", selectedUserId];
 
@@ -329,7 +348,7 @@ export function BadgesAdminCard() {
   const earnedKeysForUser = new Set((userBadgesQuery.data ?? []).map((b) => b.badgeKey));
   const enabledDefinitions = (definitionsQuery.data ?? []).filter((d) => d.enabled);
   const availableForUser = enabledDefinitions.filter((d) => !earnedKeysForUser.has(d.key));
-  const selectedUser = (usersQuery.data ?? []).find((u) => u.id === selectedUserId);
+  const selectedUser = usersList.find((u) => u.id === selectedUserId);
 
   const openEdit = (def?: BadgeDef) => {
     if (!def) {
@@ -495,7 +514,7 @@ export function BadgesAdminCard() {
                   <SelectValue placeholder={usersQuery.isLoading ? "Loading users…" : "Select a user…"} />
                 </SelectTrigger>
                 <SelectContent>
-                  {(usersQuery.data ?? []).map((u) => (
+                  {usersList.map((u) => (
                     <SelectItem key={u.id} value={u.id} data-testid={`option-badge-user-${u.id}`}>
                       {u.name} <span className="text-muted-foreground">— {u.email}</span>
                     </SelectItem>
