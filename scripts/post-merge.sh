@@ -20,7 +20,25 @@ CREATE TABLE IF NOT EXISTS asset_import_batches (
 CREATE INDEX IF NOT EXISTS asset_import_batches_created_at_idx
   ON asset_import_batches (created_at DESC, id DESC);
 SQL
-pnpm --filter db push
+
+# NOTE: We deliberately do NOT run `pnpm --filter db push` here.
+#
+# The api-server applies all real schema changes idempotently at boot
+# (see the long migration block in artifacts/api-server/src/routes/portal.ts:
+# adds company_id to TENANT_TABLES, swaps PKs to composite (company_id, key),
+# enables RLS, attaches triggers and policies, etc.).
+#
+# The drizzle schema in lib/db/src/schema/portal.ts is only used as a type
+# source — the api-server never queries through drizzle, only through the raw
+# `pool` export. Running drizzle-kit push against the live DB would diff
+# against that stale schema and try to drop company_id columns, revert
+# composite PKs, and TRUNCATE ~30 tables to "reconcile". That's exactly the
+# destructive plan the May 2026 post-merge surfaced (see attached log on
+# task QA bug hunt). Letting the api-server own schema migrations keeps the
+# two from fighting each other.
+#
+# If you ever want to re-introduce drizzle-kit push, first bring the schema
+# in lib/db/src/schema/portal.ts back in sync with the runtime DDL.
 
 # Idempotent backfill for the new split primary-contact columns added in
 # task #78. Only touches rows where the new columns are still blank — so

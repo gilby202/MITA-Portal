@@ -1,0 +1,426 @@
+Warning, this migration may permanently remove some data from your production database, learn more:
+You're about to change app_settings primary key. This statements may fail and you table may left without primary key
+You're about to change system_settings primary key. This statements may fail and you table may left without primary key
+You're about to change role_profile_permissions primary key. This statements may fail and you table may left without primary key
+You're about to change badge_definitions primary key. This statements may fail and you table may left without primary key
+You're about to change pto_policies primary key. This statements may fail and you table may left without primary key
+You're about to add not-null company_id column without default value, which contains 3 items
+You're about to add not-null company_id column without default value, which contains 7 items
+You're about to add not-null company_id column without default value, which contains 5 items
+You're about to add not-null company_id column without default value, which contains 14 items
+You're about to add not-null company_id column without default value, which contains 4 items
+You're about to add not-null company_id column without default value, which contains 8 items
+You're about to add not-null company_id column without default value, which contains 3 items
+You're about to add not-null company_id column without default value, which contains 28 items
+You're about to add not-null company_id column without default value, which contains 1 items
+You're about to add not-null company_id column without default value, which contains 1032 items
+You're about to add not-null company_id column without default value, which contains 2 items
+You're about to add not-null company_id column without default value, which contains 6 items
+You're about to add not-null company_id column without default value, which contains 1 items
+You're about to add not-null company_id column without default value, which contains 8 items
+You're about to add not-null company_id column without default value, which contains 10 items
+You're about to add not-null company_id column without default value, which contains 47 items
+You're about to add not-null company_id column without default value, which contains 5 items
+You're about to add not-null company_id column without default value, which contains 13 items
+You're about to add not-null company_id column without default value, which contains 7 items
+You're about to add not-null company_id column without default value, which contains 87 items
+You're about to add not-null company_id column without default value, which contains 1 items
+You're about to add not-null company_id column without default value, which contains 2 items
+You're about to add not-null company_id column without default value, which contains 26 items
+You're about to add not-null company_id column without default value, which contains 91 items
+You're about to add not-null company_id column without default value, which contains 6 items
+You're about to add not-null company_id column without default value, which contains 14 items
+You're about to add not-null company_id column without default value, which contains 1 items
+You're about to add not-null company_id column without default value, which contains 5 items
+You're about to add not-null company_id column without default value, which contains 10 items
+You're about to add not-null company_id column without default value, which contains 396 items
+You're about to add not-null company_id column without default value, which contains 2 items
+You're about to add not-null company_id column without default value, which contains 11 items
+You're about to add not-null company_id column without default value, which contains 45 items
+CREATE TABLE "tenant_objects" (
+	"object_path" text PRIMARY KEY NOT NULL,
+	"company_id" text NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE "scheduled_report_runs" (
+	"id" text PRIMARY KEY NOT NULL,
+	"schedule_id" text NOT NULL,
+	"target_user_id" text NOT NULL,
+	"report_type" text NOT NULL,
+	"filename" text DEFAULT '' NOT NULL,
+	"file_size" integer DEFAULT 0 NOT NULL,
+	"pdf_bytes" "bytea",
+	"delivery" text DEFAULT 'store' NOT NULL,
+	"delivered_to" text,
+	"status" text DEFAULT 'success' NOT NULL,
+	"error_message" text,
+	"generated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"company_id" text NOT NULL
+);
+ALTER TABLE "scheduled_report_runs" ENABLE ROW LEVEL SECURITY;
+CREATE TABLE "activity_screenshot_upload_grants" (
+	"object_path" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"company_id" text NOT NULL,
+	"expires_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE "companies" (
+	"id" text PRIMARY KEY NOT NULL,
+	"name" text NOT NULL,
+	"code" text NOT NULL,
+	"owner_user_id" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"is_active" boolean DEFAULT true NOT NULL,
+	CONSTRAINT "companies_code_key" UNIQUE("code")
+);
+CREATE TABLE "activity_screenshots" (
+	"id" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"time_entry_id" text NOT NULL,
+	"captured_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"route_path" text DEFAULT '' NOT NULL,
+	"object_path" text NOT NULL,
+	"width" integer DEFAULT 0 NOT NULL,
+	"height" integer DEFAULT 0 NOT NULL,
+	"bytes" integer DEFAULT 0 NOT NULL,
+	"company_id" text NOT NULL,
+	"thumb_object_path" text DEFAULT '' NOT NULL
+);
+ALTER TABLE "activity_screenshots" ENABLE ROW LEVEL SECURITY;
+CREATE TABLE "support_presences" (
+	"gsa_user_id" text NOT NULL,
+	"company_id" text NOT NULL,
+	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "support_presences_pkey" PRIMARY KEY("gsa_user_id","company_id")
+);
+CREATE TABLE "asset_field_history" (
+	"id" text PRIMARY KEY NOT NULL,
+	"asset_id" text NOT NULL,
+	"field" text NOT NULL,
+	"prev_value" text,
+	"new_value" text,
+	"changed_by" text NOT NULL,
+	"changed_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"company_id" text NOT NULL
+);
+ALTER TABLE "asset_field_history" ENABLE ROW LEVEL SECURITY;
+CREATE TABLE "global_actions_log" (
+	"id" text PRIMARY KEY NOT NULL,
+	"actor_id" text NOT NULL,
+	"action" text NOT NULL,
+	"target_type" text NOT NULL,
+	"target_id" text,
+	"summary" text NOT NULL,
+	"metadata" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+CREATE TABLE "activity_screenshot_events" (
+	"id" text PRIMARY KEY NOT NULL,
+	"user_id" text NOT NULL,
+	"time_entry_id" text NOT NULL,
+	"occurred_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"kind" text NOT NULL,
+	"detail" text DEFAULT '' NOT NULL,
+	"company_id" text NOT NULL
+);
+ALTER TABLE "activity_screenshot_events" ENABLE ROW LEVEL SECURITY;
+CREATE TABLE "report_schedules" (
+	"id" text PRIMARY KEY NOT NULL,
+	"owner_id" text NOT NULL,
+	"scope" text NOT NULL,
+	"target_user_id" text,
+	"target_role" text,
+	"report_type" text DEFAULT 'full' NOT NULL,
+	"include_time" boolean DEFAULT true NOT NULL,
+	"include_tickets" boolean DEFAULT true NOT NULL,
+	"include_tasks" boolean DEFAULT true NOT NULL,
+	"include_assets" boolean DEFAULT true NOT NULL,
+	"include_badges" boolean DEFAULT true NOT NULL,
+	"include_manager_notes" boolean DEFAULT false NOT NULL,
+	"delivery" text DEFAULT 'store' NOT NULL,
+	"recipient_email" text,
+	"cadence" text DEFAULT 'monthly' NOT NULL,
+	"day_of_month" integer DEFAULT 1 NOT NULL,
+	"time_of_day" text DEFAULT '06:00' NOT NULL,
+	"active" boolean DEFAULT true NOT NULL,
+	"label" text DEFAULT '' NOT NULL,
+	"last_run_at" timestamp with time zone,
+	"next_run_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"company_id" text NOT NULL
+);
+ALTER TABLE "report_schedules" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "announcement_edits" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "daily_checklists" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "user_permission_overrides" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "tickets" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "document_access_logs" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "activity_logs" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "announcements" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "push_subscriptions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "tasks" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "pto_requests" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "time_entry_edits" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "leaderboard_excluded_users" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "checklist_items" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "active_impersonations" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "checklist_templates" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "client_contacts" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "time_entries" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "system_settings" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "notification_preferences" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "checklist_template_settings" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "assets" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "notifications" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "client_notes" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "checklist_default_settings" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "badge_audit_log" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "recurring_rules" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "user_badges" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "asset_import_batches" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "portal_users" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "app_settings" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "pto_policies" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "user_profile_overrides" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ticket_comments" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "sops" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "role_profile_permissions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "vault_items" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "sop_revisions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "badge_definitions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "announcement_reads" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "user_schedules" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "asset_assignment_history" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "role_permissions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "checklist_default_templates" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "clients" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "ticket_work_sessions" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "profile_audit_log" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "sla_levels" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "role_permissions" DROP CONSTRAINT "role_permissions_role_feature_key_action_key";
+ALTER TABLE "portal_users" DROP CONSTRAINT "portal_users_email_unique";
+ALTER TABLE "checklist_default_settings" DROP CONSTRAINT "checklist_default_settings_role_cadence_pkey";
+ALTER TABLE "app_settings" DROP CONSTRAINT "app_settings_pkey"
+ALTER TABLE "system_settings" DROP CONSTRAINT "system_settings_pkey"
+ALTER TABLE "role_profile_permissions" DROP CONSTRAINT "role_profile_permissions_pkey"
+ALTER TABLE "badge_definitions" DROP CONSTRAINT "badge_definitions_pkey"
+ALTER TABLE "pto_policies" DROP CONSTRAINT "pto_policies_pkey"
+ALTER TABLE "app_settings" ADD CONSTRAINT "app_settings_pkey" PRIMARY KEY("key","company_id");
+ALTER TABLE "system_settings" ADD CONSTRAINT "system_settings_pkey" PRIMARY KEY("key","company_id");
+ALTER TABLE "role_profile_permissions" ADD CONSTRAINT "role_profile_permissions_pkey" PRIMARY KEY("role","company_id");
+ALTER TABLE "badge_definitions" ADD CONSTRAINT "badge_definitions_pkey" PRIMARY KEY("key","company_id");
+ALTER TABLE "pto_policies" ADD CONSTRAINT "pto_policies_pkey" PRIMARY KEY("id","company_id");
+ALTER TABLE "checklist_default_settings" ADD CONSTRAINT "checklist_default_settings_pkey" PRIMARY KEY("cadence","role","company_id");
+ALTER TABLE "active_impersonations" ADD COLUMN "company_id" text NOT NULL;
+truncate table "app_settings" cascade;
+ALTER TABLE "app_settings" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "leaderboard_excluded_users" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "checklist_default_templates" ADD COLUMN "company_id" text NOT NULL;
+truncate table "badge_audit_log" cascade;
+ALTER TABLE "badge_audit_log" ADD COLUMN "company_id" text NOT NULL;
+truncate table "user_permission_overrides" cascade;
+ALTER TABLE "user_permission_overrides" ADD COLUMN "company_id" text NOT NULL;
+truncate table "ticket_comments" cascade;
+ALTER TABLE "ticket_comments" ADD COLUMN "company_id" text NOT NULL;
+truncate table "system_settings" cascade;
+ALTER TABLE "system_settings" ADD COLUMN "company_id" text NOT NULL;
+truncate table "role_profile_permissions" cascade;
+ALTER TABLE "role_profile_permissions" ADD COLUMN "company_id" text NOT NULL;
+truncate table "sla_levels" cascade;
+ALTER TABLE "sla_levels" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "sla_levels" ADD COLUMN "sort_order" integer DEFAULT 0 NOT NULL;
+ALTER TABLE "sla_levels" ADD COLUMN "response_hours_max" numeric;
+ALTER TABLE "sla_levels" ADD COLUMN "resolution_hours_max" numeric;
+ALTER TABLE "client_notes" ADD COLUMN "company_id" text NOT NULL;
+truncate table "checklist_templates" cascade;
+ALTER TABLE "checklist_templates" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "user_schedules" ADD COLUMN "company_id" text NOT NULL;
+truncate table "asset_assignment_history" cascade;
+ALTER TABLE "asset_assignment_history" ADD COLUMN "company_id" text NOT NULL;
+truncate table "role_permissions" cascade;
+ALTER TABLE "role_permissions" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "user_profile_overrides" ADD COLUMN "company_id" text NOT NULL;
+truncate table "pto_requests" cascade;
+ALTER TABLE "pto_requests" ADD COLUMN "company_id" text NOT NULL;
+truncate table "time_entry_edits" cascade;
+ALTER TABLE "time_entry_edits" ADD COLUMN "company_id" text NOT NULL;
+truncate table "assets" cascade;
+ALTER TABLE "assets" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "document_access_logs" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "announcement_edits" ADD COLUMN "company_id" text NOT NULL;
+truncate table "announcement_reads" cascade;
+ALTER TABLE "announcement_reads" ADD COLUMN "company_id" text NOT NULL;
+truncate table "ticket_work_sessions" cascade;
+ALTER TABLE "ticket_work_sessions" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "client_contacts" ADD COLUMN "company_id" text NOT NULL;
+truncate table "time_entries" cascade;
+ALTER TABLE "time_entries" ADD COLUMN "company_id" text NOT NULL;
+truncate table "sops" cascade;
+ALTER TABLE "sops" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "vault_items" ADD COLUMN "company_id" text NOT NULL;
+truncate table "badge_definitions" cascade;
+ALTER TABLE "badge_definitions" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "asset_import_batches" ADD COLUMN "company_id" text NOT NULL;
+truncate table "announcements" cascade;
+ALTER TABLE "announcements" ADD COLUMN "company_id" text NOT NULL;
+truncate table "notifications" cascade;
+ALTER TABLE "notifications" ADD COLUMN "company_id" text NOT NULL;
+truncate table "pto_policies" cascade;
+ALTER TABLE "pto_policies" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "push_subscriptions" ADD COLUMN "company_id" text NOT NULL;
+truncate table "recurring_rules" cascade;
+ALTER TABLE "recurring_rules" ADD COLUMN "company_id" text NOT NULL;
+truncate table "daily_checklists" cascade;
+ALTER TABLE "daily_checklists" ADD COLUMN "company_id" text NOT NULL;
+truncate table "checklist_items" cascade;
+ALTER TABLE "checklist_items" ADD COLUMN "company_id" text NOT NULL;
+truncate table "user_badges" cascade;
+ALTER TABLE "user_badges" ADD COLUMN "company_id" text NOT NULL;
+truncate table "profile_audit_log" cascade;
+ALTER TABLE "profile_audit_log" ADD COLUMN "company_id" text NOT NULL;
+truncate table "sop_revisions" cascade;
+ALTER TABLE "sop_revisions" ADD COLUMN "company_id" text NOT NULL;
+truncate table "tasks" cascade;
+ALTER TABLE "tasks" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "tasks" ADD COLUMN "completed_by_id" text;
+ALTER TABLE "tasks" ADD COLUMN "completed_at" timestamp with time zone;
+truncate table "tickets" cascade;
+ALTER TABLE "tickets" ADD COLUMN "company_id" text NOT NULL;
+truncate table "activity_logs" cascade;
+ALTER TABLE "activity_logs" ADD COLUMN "company_id" text NOT NULL;
+truncate table "clients" cascade;
+ALTER TABLE "clients" ADD COLUMN "company_id" text NOT NULL;
+truncate table "portal_users" cascade;
+ALTER TABLE "portal_users" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "portal_users" ADD COLUMN "global_super_admin" boolean DEFAULT false NOT NULL;
+ALTER TABLE "portal_users" ADD COLUMN "monitoring_acknowledged_at" timestamp with time zone;
+truncate table "notification_preferences" cascade;
+ALTER TABLE "notification_preferences" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "checklist_default_settings" ADD COLUMN "company_id" text NOT NULL;
+ALTER TABLE "checklist_template_settings" ADD COLUMN "company_id" text NOT NULL;
+CREATE INDEX "tenant_objects_company_idx" ON "tenant_objects" USING btree ("company_id");
+CREATE INDEX "scheduled_report_runs_company_id_idx" ON "scheduled_report_runs" USING btree ("company_id");
+CREATE INDEX "scheduled_report_runs_schedule_idx" ON "scheduled_report_runs" USING btree ("schedule_id","generated_at");
+CREATE INDEX "scheduled_report_runs_user_idx" ON "scheduled_report_runs" USING btree ("target_user_id","generated_at");
+CREATE INDEX "ascug_expires_idx" ON "activity_screenshot_upload_grants" USING btree ("expires_at");
+CREATE INDEX "ascug_user_idx" ON "activity_screenshot_upload_grants" USING btree ("user_id");
+CREATE INDEX "activity_screenshots_company_id_idx" ON "activity_screenshots" USING btree ("company_id");
+CREATE INDEX "activity_screenshots_time_entry_idx" ON "activity_screenshots" USING btree ("time_entry_id");
+CREATE INDEX "activity_screenshots_user_captured_at_idx" ON "activity_screenshots" USING btree ("user_id","captured_at");
+CREATE INDEX "asset_field_history_asset_idx" ON "asset_field_history" USING btree ("asset_id","changed_at");
+CREATE INDEX "asset_field_history_company_id_idx" ON "asset_field_history" USING btree ("company_id");
+CREATE INDEX "global_actions_log_actor_idx" ON "global_actions_log" USING btree ("actor_id","created_at");
+CREATE INDEX "global_actions_log_created_idx" ON "global_actions_log" USING btree ("created_at");
+CREATE INDEX "activity_screenshot_events_company_id_idx" ON "activity_screenshot_events" USING btree ("company_id");
+CREATE INDEX "activity_screenshot_events_time_entry_idx" ON "activity_screenshot_events" USING btree ("time_entry_id");
+CREATE INDEX "activity_screenshot_events_user_occurred_at_idx" ON "activity_screenshot_events" USING btree ("user_id","occurred_at");
+CREATE INDEX "report_schedules_company_id_idx" ON "report_schedules" USING btree ("company_id");
+CREATE INDEX "report_schedules_next_run_idx" ON "report_schedules" USING btree ("active","next_run_at");
+CREATE INDEX "report_schedules_owner_idx" ON "report_schedules" USING btree ("owner_id");
+CREATE INDEX "report_schedules_target_user_idx" ON "report_schedules" USING btree ("target_user_id");
+CREATE INDEX "active_impersonations_company_id_idx" ON "active_impersonations" USING btree ("company_id");
+CREATE INDEX "app_settings_company_id_idx" ON "app_settings" USING btree ("company_id");
+CREATE INDEX "leaderboard_excluded_users_company_id_idx" ON "leaderboard_excluded_users" USING btree ("company_id");
+CREATE INDEX "checklist_default_templates_company_id_idx" ON "checklist_default_templates" USING btree ("company_id");
+CREATE INDEX "badge_audit_log_company_id_idx" ON "badge_audit_log" USING btree ("company_id");
+CREATE INDEX "user_permission_overrides_company_id_idx" ON "user_permission_overrides" USING btree ("company_id");
+CREATE INDEX "ticket_comments_company_id_idx" ON "ticket_comments" USING btree ("company_id");
+CREATE INDEX "system_settings_company_id_idx" ON "system_settings" USING btree ("company_id");
+CREATE INDEX "role_profile_permissions_company_id_idx" ON "role_profile_permissions" USING btree ("company_id");
+CREATE INDEX "sla_levels_company_id_idx" ON "sla_levels" USING btree ("company_id");
+CREATE INDEX "client_notes_company_id_idx" ON "client_notes" USING btree ("company_id");
+CREATE INDEX "checklist_templates_company_id_idx" ON "checklist_templates" USING btree ("company_id");
+CREATE INDEX "user_schedules_company_id_idx" ON "user_schedules" USING btree ("company_id");
+CREATE INDEX "asset_assignment_history_company_id_idx" ON "asset_assignment_history" USING btree ("company_id");
+CREATE INDEX "role_permissions_company_id_idx" ON "role_permissions" USING btree ("company_id");
+CREATE UNIQUE INDEX "role_permissions_tenant_uniq" ON "role_permissions" USING btree ("company_id","role","feature_key","action");
+CREATE INDEX "user_profile_overrides_company_id_idx" ON "user_profile_overrides" USING btree ("company_id");
+CREATE INDEX "pto_requests_company_id_idx" ON "pto_requests" USING btree ("company_id");
+CREATE INDEX "time_entry_edits_company_id_idx" ON "time_entry_edits" USING btree ("company_id");
+CREATE INDEX "assets_company_id_idx" ON "assets" USING btree ("company_id");
+CREATE INDEX "document_access_logs_company_id_idx" ON "document_access_logs" USING btree ("company_id");
+CREATE INDEX "announcement_edits_company_id_idx" ON "announcement_edits" USING btree ("company_id");
+CREATE INDEX "announcement_reads_company_id_idx" ON "announcement_reads" USING btree ("company_id");
+CREATE INDEX "ticket_work_sessions_company_id_idx" ON "ticket_work_sessions" USING btree ("company_id");
+CREATE INDEX "client_contacts_company_id_idx" ON "client_contacts" USING btree ("company_id");
+CREATE INDEX "time_entries_company_id_idx" ON "time_entries" USING btree ("company_id");
+CREATE INDEX "sops_company_id_idx" ON "sops" USING btree ("company_id");
+CREATE INDEX "vault_items_company_id_idx" ON "vault_items" USING btree ("company_id");
+CREATE INDEX "badge_definitions_company_id_idx" ON "badge_definitions" USING btree ("company_id");
+CREATE INDEX "asset_import_batches_company_id_idx" ON "asset_import_batches" USING btree ("company_id");
+CREATE INDEX "announcements_company_id_idx" ON "announcements" USING btree ("company_id");
+CREATE INDEX "notifications_company_id_idx" ON "notifications" USING btree ("company_id");
+CREATE INDEX "pto_policies_company_id_idx" ON "pto_policies" USING btree ("company_id");
+CREATE INDEX "push_subscriptions_company_id_idx" ON "push_subscriptions" USING btree ("company_id");
+CREATE INDEX "recurring_rules_company_id_idx" ON "recurring_rules" USING btree ("company_id");
+CREATE INDEX "daily_checklists_company_id_idx" ON "daily_checklists" USING btree ("company_id");
+CREATE INDEX "checklist_items_company_id_idx" ON "checklist_items" USING btree ("company_id");
+CREATE INDEX "user_badges_company_id_idx" ON "user_badges" USING btree ("company_id");
+CREATE INDEX "profile_audit_log_company_id_idx" ON "profile_audit_log" USING btree ("company_id");
+CREATE INDEX "sop_revisions_company_id_idx" ON "sop_revisions" USING btree ("company_id");
+CREATE INDEX "tasks_company_id_idx" ON "tasks" USING btree ("company_id");
+CREATE INDEX "tickets_company_id_idx" ON "tickets" USING btree ("company_id");
+CREATE INDEX "activity_logs_company_id_idx" ON "activity_logs" USING btree ("company_id");
+CREATE INDEX "clients_company_id_idx" ON "clients" USING btree ("company_id");
+CREATE UNIQUE INDEX "portal_users_company_email_uniq" ON "portal_users" USING btree (company_id text_ops,lower(email) text_ops);
+CREATE INDEX "portal_users_company_id_idx" ON "portal_users" USING btree ("company_id");
+CREATE INDEX "notification_preferences_company_id_idx" ON "notification_preferences" USING btree ("company_id");
+CREATE INDEX "checklist_default_settings_company_id_idx" ON "checklist_default_settings" USING btree ("company_id");
+CREATE INDEX "checklist_template_settings_company_id_idx" ON "checklist_template_settings" USING btree ("company_id");
+ALTER TABLE "checklist_template_settings" DROP CONSTRAINT "checklist_template_settings_pkey";
+--> statement-breakpoint
+ALTER TABLE "checklist_template_settings" ADD CONSTRAINT "checklist_template_settings_pkey" PRIMARY KEY("role","cadence","company_id");
+CREATE POLICY "tenant_isolation" ON "active_impersonations" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "app_settings" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "leaderboard_excluded_users" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "checklist_default_templates" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "badge_audit_log" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "user_permission_overrides" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "ticket_comments" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "system_settings" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "role_profile_permissions" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "sla_levels" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "client_notes" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "checklist_templates" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "user_schedules" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "asset_assignment_history" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "role_permissions" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "user_profile_overrides" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "pto_requests" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "time_entry_edits" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "assets" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "document_access_logs" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "announcement_edits" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "announcement_reads" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "ticket_work_sessions" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "client_contacts" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "time_entries" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "sops" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "vault_items" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "badge_definitions" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "asset_import_batches" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "announcements" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "notifications" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "pto_policies" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "push_subscriptions" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "recurring_rules" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "daily_checklists" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "checklist_items" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "user_badges" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "profile_audit_log" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "sop_revisions" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "tasks" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "tickets" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "activity_logs" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "clients" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "portal_users" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "notification_preferences" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "checklist_default_settings" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "checklist_template_settings" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "scheduled_report_runs" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "activity_screenshots" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "asset_field_history" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "activity_screenshot_events" AS PERMISSIVE FOR ALL TO public;
+CREATE POLICY "tenant_isolation" ON "report_schedules" AS PERMISSIVE FOR ALL TO public;
