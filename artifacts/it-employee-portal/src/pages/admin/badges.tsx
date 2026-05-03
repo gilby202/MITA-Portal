@@ -53,23 +53,92 @@ import {
   Sparkles,
   Check,
   XCircle,
+  Trophy,
+  Rocket,
+  Target,
+  ThumbsUp,
+  Heart,
+  Brain,
+  Code2,
+  Bug,
+  Server,
+  Headphones,
+  Lightbulb,
+  Clock,
+  Calendar,
+  CheckCircle2,
+  TrendingUp,
+  Briefcase,
+  GraduationCap,
+  HardDrive,
+  Wifi,
+  Lock,
+  Cpu,
+  LifeBuoy,
+  HandHeart,
+  Handshake,
+  MessageSquare,
+  Bell,
+  ClipboardCheck,
+  Gauge,
+  Network,
+  MonitorSmartphone,
+  PartyPopper,
+  Gem,
+  Compass,
 } from "lucide-react";
 
 const BADGE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   award: Award,
   medal: Medal,
+  trophy: Trophy,
   crown: Crown,
+  star: Star,
+  gem: Gem,
   zap: Zap,
   flame: Flame,
-  star: Star,
+  rocket: Rocket,
+  target: Target,
+  sparkles: Sparkles,
+  "party-popper": PartyPopper,
+  "thumbs-up": ThumbsUp,
+  heart: Heart,
+  "hand-heart": HandHeart,
+  handshake: Handshake,
   "shield-check": ShieldCheck,
   shield: Shield,
+  lock: Lock,
+  "key-round": KeyRound,
+  brain: Brain,
+  lightbulb: Lightbulb,
+  "graduation-cap": GraduationCap,
+  compass: Compass,
+  wrench: Wrench,
+  "life-buoy": LifeBuoy,
+  headphones: Headphones,
+  "message-square": MessageSquare,
+  bell: Bell,
+  "clipboard-check": ClipboardCheck,
+  "check-circle": CheckCircle2,
+  gauge: Gauge,
+  "trending-up": TrendingUp,
+  clock: Clock,
+  calendar: Calendar,
+  briefcase: Briefcase,
+  users: UsersIcon,
+  code: Code2,
+  bug: Bug,
+  server: Server,
+  "hard-drive": HardDrive,
+  network: Network,
+  wifi: Wifi,
+  cpu: Cpu,
+  monitor: MonitorSmartphone,
   boxes: Boxes,
   "file-text": FileText,
-  wrench: Wrench,
-  "key-round": KeyRound,
-  users: UsersIcon,
 };
+
+const BADGE_ICON_KEYS = Object.keys(BADGE_ICON_MAP);
 
 function BadgeIcon({ icon, className }: { icon: string; className?: string }) {
   const Cmp = BADGE_ICON_MAP[icon] ?? Award;
@@ -1078,13 +1147,37 @@ export function BadgesAdminCard() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="badge-icon">Icon</Label>
-                <Input
+                <div
                   id="badge-icon"
-                  value={edit.icon}
-                  onChange={(e) => setEdit((s) => ({ ...s, icon: e.target.value }))}
-                  placeholder="award"
+                  className="mt-1 rounded-md border bg-background p-2 max-h-40 overflow-y-auto grid grid-cols-8 gap-1"
                   data-testid="input-badge-icon"
-                />
+                >
+                  {BADGE_ICON_KEYS.map((key) => {
+                    const selected = (edit.icon || "award") === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        title={key}
+                        aria-label={`Icon: ${key}`}
+                        aria-pressed={selected}
+                        onClick={() => setEdit((s) => ({ ...s, icon: key }))}
+                        className={
+                          "flex items-center justify-center h-8 w-8 rounded border transition-colors " +
+                          (selected
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-transparent hover:bg-muted text-muted-foreground hover:text-foreground")
+                        }
+                        data-testid={`button-badge-icon-${key}`}
+                      >
+                        <BadgeIcon icon={key} className="h-4 w-4" />
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  Selected: <span className="font-medium text-foreground">{edit.icon || "award"}</span>
+                </p>
               </div>
               <div>
                 <Label htmlFor="badge-category">Category</Label>
