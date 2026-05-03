@@ -1,0 +1,14 @@
+Unrestricted uploads can serve attacker-controlled same-origin HTML
+High
+Storage and Export Handling Issues
+Any signed-in user can upload arbitrary files and have the application serve them back from the portal's own origin. An attacker can upload an HTML/JavaScript file and trick another user in the same tenant into opening it, potentially running code as that victim in the employee portal.
+
+The upload URL endpoint accepts only client-supplied metadata and does not enforce a file allowlist, maximum size, or trusted content type. RequestUploadUrlBody in artifacts/api-server/src/routes/storage.ts defines unconstrained name, size, and contentType fields (lines 94-98), and the handler never uses those values for validation before issuing a signed PUT URL (lines 135-155). ObjectStorageService.getObjectEntityUploadURL() in artifacts/api-server/src/lib/objectStorage.ts signs a generic PUT URL for /uploads/<uuid> without binding the URL to a content type or content length (lines 109-128). The frontend helper in lib/object-storage-web/src/use-upload.ts sends Content-Type from the local file (lines 86-94), but an attacker can call the API and presigned URL directly with Content-Type: text/html or another active MIME type.
+
+The private download route then serves the object inline from /api/storage/objects/* after only tenant-level ACL checks. downloadObject() forwards the object's stored metadata.contentType directly into the HTTP Content-Type response header (lines 90-106 in objectStorage.ts), and GET /storage/objects/* copies those headers to the same-origin API response without Content-Disposition: attachment or a restrictive MIME allowlist (lines 272-280 in storage.ts). Because these bytes are delivered from the employee portal origin under /api/storage/objects/..., a victim who opens a malicious uploaded HTML file can execute attacker-controlled JavaScript in the portal origin and issue same-origin API requests with the victim's session.
+
+A practical exploit is: a low-privileged tenant user requests /api/storage/uploads/request-url, uploads an HTML payload to the returned signed URL with Content-Type: text/html, then sends /api/storage/objects/uploads/<uuid> to an administrator or manager in the same tenant. If the victim opens the link while signed in, the browser can render and execute the uploaded content as part of the portal origin. The same missing validation also permits oversized or unexpected binary uploads, creating storage-cost and bandwidth exhaustion risk.
+
+artifacts/api-server/src/routes/storage.ts
+artifacts/api-server/src/lib/objectStorage.ts
+lib/object-storage-web/src/use-upload.ts
