@@ -12964,10 +12964,19 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
-  // Exclude GSA platform-support users — they are not team members of this company.
+router.get("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  // Hide GSA platform-support users from tenants that aren't their home
+  // company — they are not team members there. But a GSA viewing THEIR
+  // OWN home company should still appear in the directory (e.g. Kyle in
+  // co-demo). We use coalesce so non-GSA rows (where the flag is null/false)
+  // are always included.
+  const currentCompanyId = req.portalUser!.companyId;
   const result = await pool.query(
-    "select * from portal_users where (global_super_admin is null or global_super_admin = false) order by department, name",
+    `select * from portal_users
+       where coalesce(global_super_admin, false) = false
+          or company_id = $1
+       order by department, name`,
+    [currentCompanyId],
   );
   const settings = await getCachedSettings();
   const timeoutMinutes = settings.sessionTimeoutMinutes ?? 30;
