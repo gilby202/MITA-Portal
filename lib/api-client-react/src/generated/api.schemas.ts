@@ -1843,6 +1843,7 @@ export const BadgeRuleType = {
   manual: "manual",
   tickets_closed_total: "tickets_closed_total",
   tickets_closed_in_window: "tickets_closed_in_window",
+  tickets_opened_total: "tickets_opened_total",
   fast_response: "fast_response",
   perfect_week: "perfect_week",
   no_missed_clockouts_streak: "no_missed_clockouts_streak",

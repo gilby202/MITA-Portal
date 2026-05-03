@@ -100,6 +100,7 @@ const RULE_TYPES = [
   "manual",
   "tickets_closed_total",
   "tickets_closed_in_window",
+  "tickets_opened_total",
   "fast_response",
   "perfect_week",
   "no_missed_clockouts_streak",

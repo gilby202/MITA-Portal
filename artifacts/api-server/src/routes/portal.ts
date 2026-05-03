@@ -600,7 +600,7 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       on conflict (id) do nothing
     `, [companyId]);
 
-    // ── Badge definitions (12 built-ins) ────────────────────────────────
+    // ── Badge definitions (built-ins) ────────────────────────────────
     await pool.query(`
       insert into badge_definitions (key, name, description, icon, category, rule_type, rule_config, enabled, default_public, built_in) values
       ('first-ticket-closed','First Ticket Closed','Resolved or closed your very first ticket.','award','tickets','tickets_closed_total',$1::jsonb,true,true,true),
@@ -614,7 +614,9 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       ('documentation-contributor','Documentation Contributor','Made 5 SOP edits.','file-text','sops','sop_edits_total',$9::jsonb,true,true,true),
       ('maintenance-pro','Maintenance Pro','Completed 10 recurring maintenance tasks.','wrench','tasks','recurring_tasks_completed_total',$10::jsonb,true,true,true),
       ('security-watchdog','Security Watchdog','Added 5 entries to a client vault.','key-round','security','vault_items_added_total',$11::jsonb,true,true,true),
-      ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true)
+      ('team-player','Team Player','Posted 20 ticket comments.','users','engagement','comments_total',$12::jsonb,true,true,true),
+      ('first-ticket-opened','First Ticket Opened','Created your very first ticket.','award','tickets','tickets_opened_total',$13::jsonb,true,true,true),
+      ('ticket-reporter','Ticket Reporter','Opened 25 tickets.','file-text','tickets','tickets_opened_total',$14::jsonb,true,true,true)
       on conflict (company_id, key) do nothing
     `, [
       JSON.stringify({ count: 1 }),
@@ -629,6 +631,8 @@ export async function seedCompanyDefaults(companyId: string): Promise<void> {
       JSON.stringify({ count: 10 }),
       JSON.stringify({ count: 5 }),
       JSON.stringify({ count: 20 }),
+      JSON.stringify({ count: 1 }),
+      JSON.stringify({ count: 25 }),
     ]);
 
     // ── Role profile permissions (8 default roles) ───────────────────────
@@ -5415,6 +5419,10 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
       entityId: ticketId,
     });
   }
+  // Re-evaluate "opened" badges for the creator. Fire-and-forget.
+  void evaluateBadgesForUser(req.portalUser!.id, {
+    triggers: ["tickets_opened_total"],
+  });
   const created = await tickets("where t.id = $1", [ticketId]);
   res.status(201).json(api.ListTicketsResponseItem.parse(created[0]));
 });
@@ -13421,6 +13429,7 @@ type BadgeRuleType =
   | "manual"
   | "tickets_closed_total"
   | "tickets_closed_in_window"
+  | "tickets_opened_total"
   | "fast_response"
   | "perfect_week"
   | "no_missed_clockouts_streak"
@@ -13434,6 +13443,7 @@ const BADGE_RULE_TYPES: readonly BadgeRuleType[] = [
   "manual",
   "tickets_closed_total",
   "tickets_closed_in_window",
+  "tickets_opened_total",
   "fast_response",
   "perfect_week",
   "no_missed_clockouts_streak",
@@ -13576,6 +13586,15 @@ async function evaluateBadgeRuleDetails(
       );
       const current = Number(r.rows[0]?.n ?? "0");
       return { pass: target > 0 && current >= target, current, target, label: "Tickets resolved" };
+    }
+    case "tickets_opened_total": {
+      const target = readNumber(cfg, "count", 1);
+      const r = await pool.query<{ n: string }>(
+        "select count(*)::text as n from tickets where created_by_id = $1",
+        [userId],
+      );
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "Tickets opened" };
     }
     case "tickets_closed_in_window": {
       const target = readNumber(cfg, "count", 1);
@@ -14162,6 +14181,7 @@ const RULE_TYPE_DOCS = `Available rule types and their config schemas (use ONLY 
 - manual { } — admin-granted only, never auto-evaluated.
 - tickets_closed_total { count: number } — user has resolved/closed at least \`count\` tickets ever.
 - tickets_closed_in_window { count: number, windowDays: number } — \`count\` tickets resolved in the last \`windowDays\` days.
+- tickets_opened_total { count: number } — user has created/opened at least \`count\` tickets ever.
 - fast_response { count: number, thresholdMinutes: number } — at least \`count\` tickets where this user posted the first comment within \`thresholdMinutes\` of ticket creation.
 - perfect_week { daysWorked: number } — clocked in on at least \`daysWorked\` distinct dates in the last 7 days.
 - no_missed_clockouts_streak { days: number } — at least one clock-in and zero auto-clock-outs in the last \`days\` days.
