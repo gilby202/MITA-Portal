@@ -39,6 +39,7 @@ import {
   type WebPushPayload,
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
+import { anthropic } from "@workspace/integrations-anthropic-ai";
 import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
 import { assertUploadAllowed } from "../lib/uploadPolicy";
 import { z } from "zod";
@@ -13542,30 +13543,46 @@ function readNumber(cfg: Record<string, unknown>, key: string, fallback: number)
 }
 
 /**
- * Run a single rule against the database for one user. Returns true when
- * the user currently satisfies the rule. Unknown / manual rules always
- * return false — manual badges are only granted via the admin award
- * endpoint.
+ * Detailed result returned by `evaluateBadgeRuleDetails`. Used by the
+ * admin test panel; the live award path goes through the thin
+ * `evaluateBadgeRule` boolean wrapper below to keep behaviour identical.
  */
-async function evaluateBadgeRule(
+type BadgeRuleEvalDetails = {
+  pass: boolean;
+  current: number;
+  target: number;
+  label: string;
+  manual?: boolean;
+};
+
+/**
+ * Run a single rule against the database for one user and return both
+ * the boolean outcome and the underlying counts the rule used. The
+ * boolean wrapper `evaluateBadgeRule` below is what the live award
+ * path calls — keeping a single source of truth so the admin "Run
+ * test" panel can never disagree with what production actually grants.
+ */
+async function evaluateBadgeRuleDetails(
   userId: string,
   ruleType: BadgeRuleType,
   cfg: Record<string, unknown>,
-): Promise<boolean> {
+): Promise<BadgeRuleEvalDetails> {
   switch (ruleType) {
     case "tickets_closed_total": {
       const target = readNumber(cfg, "count", 1);
-      if (target <= 0) return false;
       const r = await pool.query<{ n: string }>(
         "select count(*)::text as n from tickets where assigned_to_id = $1 and status in ('Resolved','Closed')",
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "Tickets resolved" };
     }
     case "tickets_closed_in_window": {
       const target = readNumber(cfg, "count", 1);
       const days = readNumber(cfg, "windowDays", 7);
-      if (target <= 0 || days <= 0) return false;
+      if (days <= 0) {
+        return { pass: false, current: 0, target, label: "windowDays must be > 0" };
+      }
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n from tickets
           where assigned_to_id = $1
@@ -13574,13 +13591,20 @@ async function evaluateBadgeRule(
             and resolved_at >= now() - ($2 || ' days')::interval`,
         [userId, String(days)],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return {
+        pass: target > 0 && current >= target,
+        current,
+        target,
+        label: `Tickets resolved in last ${days}d`,
+      };
     }
     case "fast_response": {
       const target = readNumber(cfg, "count", 1);
       const minutes = readNumber(cfg, "thresholdMinutes", 15);
-      if (target <= 0 || minutes <= 0) return false;
-      // Count tickets where this user authored the earliest comment within threshold.
+      if (minutes <= 0) {
+        return { pass: false, current: 0, target, label: "thresholdMinutes must be > 0" };
+      }
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n
            from (
@@ -13593,12 +13617,16 @@ async function evaluateBadgeRule(
             and firsts.created_at <= firsts.ticket_created_at + ($2 || ' minutes')::interval`,
         [userId, String(minutes)],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return {
+        pass: target > 0 && current >= target,
+        current,
+        target,
+        label: `First responses within ${minutes} min`,
+      };
     }
     case "perfect_week": {
-      const days = readNumber(cfg, "daysWorked", 5);
-      if (days <= 0) return false;
-      // Distinct local dates with a clock-in in the last 7 days.
+      const target = readNumber(cfg, "daysWorked", 5);
       const r = await pool.query<{ n: string }>(
         `select count(distinct (clock_in_at::date))::text as n
            from time_entries
@@ -13606,19 +13634,26 @@ async function evaluateBadgeRule(
             and clock_in_at >= now() - interval '7 days'`,
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= days;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return {
+        pass: target > 0 && current >= target,
+        current,
+        target,
+        label: "Days worked in last 7d",
+      };
     }
     case "no_missed_clockouts_streak": {
       const days = readNumber(cfg, "days", 30);
-      if (days <= 0) return false;
-      // Need at least one clock-in and zero auto-clock-outs in window.
+      if (days <= 0) {
+        return { pass: false, current: 0, target: 0, label: "days must be > 0" };
+      }
       const sinceParam = `${days} days`;
       const activity = await pool.query<{ n: string }>(
         `select count(*)::text as n from time_entries
           where user_id = $1 and clock_in_at >= now() - ($2)::interval`,
         [userId, sinceParam],
       );
-      if (Number(activity.rows[0]?.n ?? "0") === 0) return false;
+      const activityCount = Number(activity.rows[0]?.n ?? "0");
       const violations = await pool.query<{ n: string }>(
         `select count(*)::text as n from time_entries
           where user_id = $1
@@ -13626,62 +13661,84 @@ async function evaluateBadgeRule(
             and (entry_type = 'auto_clock_out' or auto_clock_out_reason is not null)`,
         [userId, sinceParam],
       );
-      return Number(violations.rows[0]?.n ?? "0") === 0;
+      const violationCount = Number(violations.rows[0]?.n ?? "0");
+      return {
+        pass: activityCount > 0 && violationCount === 0,
+        current: violationCount,
+        target: 0,
+        label:
+          activityCount === 0
+            ? `No clock-ins in last ${days}d`
+            : `Auto clock-outs in last ${days}d (lower is better)`,
+      };
     }
     case "assets_assigned_total": {
       const target = readNumber(cfg, "count", 1);
-      if (target <= 0) return false;
-      // Count any assignment this user made (to portal user or client).
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n from asset_assignment_history
           where changed_by = $1
             and (new_user_id is not null or new_client_id is not null)`,
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "Asset assignments made" };
     }
     case "sop_edits_total": {
       const target = readNumber(cfg, "count", 1);
-      if (target <= 0) return false;
       const r = await pool.query<{ n: string }>(
         "select count(*)::text as n from sop_revisions where edited_by_id = $1",
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "SOP edits" };
     }
     case "recurring_tasks_completed_total": {
       const target = readNumber(cfg, "count", 1);
-      if (target <= 0) return false;
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n from tasks
           where assigned_to_id = $1 and status = 'Completed' and source_rule_id is not null`,
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "Recurring tasks completed" };
     }
     case "vault_items_added_total": {
       const target = readNumber(cfg, "count", 1);
-      if (target <= 0) return false;
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n from activity_logs
           where actor_id = $1 and action = 'vault_create'`,
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "Vault items added" };
     }
     case "comments_total": {
       const target = readNumber(cfg, "count", 1);
-      if (target <= 0) return false;
       const r = await pool.query<{ n: string }>(
         "select count(*)::text as n from ticket_comments where author_id = $1",
         [userId],
       );
-      return Number(r.rows[0]?.n ?? "0") >= target;
+      const current = Number(r.rows[0]?.n ?? "0");
+      return { pass: target > 0 && current >= target, current, target, label: "Comments authored" };
     }
     case "manual":
     default:
-      return false;
+      return { pass: false, current: 0, target: 0, label: "Manual badge — granted by admins only", manual: true };
   }
+}
+
+/**
+ * Boolean wrapper used by the live award path. Keep in lockstep with
+ * `evaluateBadgeRuleDetails` so the admin test panel and production
+ * grants can never disagree.
+ */
+async function evaluateBadgeRule(
+  userId: string,
+  ruleType: BadgeRuleType,
+  cfg: Record<string, unknown>,
+): Promise<boolean> {
+  const details = await evaluateBadgeRuleDetails(userId, ruleType, cfg);
+  return details.pass;
 }
 
 /**
@@ -13976,6 +14033,235 @@ router.delete("/badges/definitions/:key", requireBadgeAdmin, async (req: AuthedR
   );
   await audit(actor.id, "badge_definition_delete", "badge", key, `${actor.name} deleted badge "${existing.rows[0].name}"`);
   res.status(204).end();
+});
+
+// ---- Badge test panel + AI assist (Task #217) ----
+
+/**
+ * Lookup the small set of users we'll evaluate a rule against. If the
+ * caller passes explicit `userIds`, honour them; otherwise pick up to
+ * 10 active users (most-recently active first by clock-in) so the test
+ * panel always returns something useful even on a fresh tenant.
+ */
+async function pickTestUsers(userIds: unknown): Promise<{ id: string; name: string; email: string }[]> {
+  if (Array.isArray(userIds) && userIds.length > 0) {
+    const ids = userIds.filter((u): u is string => typeof u === "string" && u.length > 0).slice(0, 25);
+    if (ids.length === 0) return [];
+    const r = await pool.query<{ id: string; name: string; email: string }>(
+      `select id, name, email from portal_users where id = any($1::text[]) order by name asc`,
+      [ids],
+    );
+    return r.rows;
+  }
+  const r = await pool.query<{ id: string; name: string; email: string }>(
+    `select u.id, u.name, u.email
+       from portal_users u
+       left join (
+         select user_id, max(clock_in_at) as last_seen
+           from time_entries group by user_id
+       ) te on te.user_id = u.id
+      where u.status = 'active'
+      order by te.last_seen desc nulls last, u.name asc
+      limit 10`,
+  );
+  return r.rows;
+}
+
+type BadgeTestResult = {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  pass: boolean;
+  current: number;
+  target: number;
+  label: string;
+  error?: string;
+};
+
+async function runBadgeTest(
+  ruleType: BadgeRuleType,
+  cfg: Record<string, unknown>,
+  users: { id: string; name: string; email: string }[],
+): Promise<{ manual: boolean; results: BadgeTestResult[]; passCount: number; totalCount: number }> {
+  if (ruleType === "manual") {
+    return {
+      manual: true,
+      results: [],
+      passCount: 0,
+      totalCount: 0,
+    };
+  }
+  const results: BadgeTestResult[] = [];
+  let passCount = 0;
+  for (const u of users) {
+    try {
+      const d = await evaluateBadgeRuleDetails(u.id, ruleType, cfg);
+      if (d.pass) passCount += 1;
+      results.push({
+        userId: u.id,
+        userName: u.name,
+        userEmail: u.email,
+        pass: d.pass,
+        current: d.current,
+        target: d.target,
+        label: d.label,
+      });
+    } catch (err) {
+      results.push({
+        userId: u.id,
+        userName: u.name,
+        userEmail: u.email,
+        pass: false,
+        current: 0,
+        target: 0,
+        label: "",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+  return { manual: false, results, passCount, totalCount: users.length };
+}
+
+router.post("/badges/test", requireBadgeAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const body = req.body ?? {};
+  if (!isBadgeRuleType(body.ruleType)) {
+    res.status(400).json({ message: "Invalid ruleType" });
+    return;
+  }
+  const ruleType = body.ruleType as BadgeRuleType;
+  const ruleConfig =
+    body.ruleConfig && typeof body.ruleConfig === "object"
+      ? (body.ruleConfig as Record<string, unknown>)
+      : {};
+  const users = await pickTestUsers(body.userIds);
+  const out = await runBadgeTest(ruleType, ruleConfig, users);
+  res.json(out);
+});
+
+router.post("/badges/definitions/:key/test", requireBadgeAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const key = String(req.params.key);
+  const def = await pool.query<BadgeDefinitionRow>(
+    "select * from badge_definitions where key = $1",
+    [key],
+  );
+  if (!def.rows[0]) {
+    res.status(404).json({ message: "Badge not found" });
+    return;
+  }
+  const ruleType = def.rows[0].rule_type as BadgeRuleType;
+  const cfg = (def.rows[0].rule_config ?? {}) as Record<string, unknown>;
+  const users = await pickTestUsers(req.body?.userIds);
+  const out = await runBadgeTest(ruleType, cfg, users);
+  res.json(out);
+});
+
+const RULE_TYPE_DOCS = `Available rule types and their config schemas (use ONLY these — never invent new ones):
+
+- manual { } — admin-granted only, never auto-evaluated.
+- tickets_closed_total { count: number } — user has resolved/closed at least \`count\` tickets ever.
+- tickets_closed_in_window { count: number, windowDays: number } — \`count\` tickets resolved in the last \`windowDays\` days.
+- fast_response { count: number, thresholdMinutes: number } — at least \`count\` tickets where this user posted the first comment within \`thresholdMinutes\` of ticket creation.
+- perfect_week { daysWorked: number } — clocked in on at least \`daysWorked\` distinct dates in the last 7 days.
+- no_missed_clockouts_streak { days: number } — at least one clock-in and zero auto-clock-outs in the last \`days\` days.
+- assets_assigned_total { count: number } — has performed at least \`count\` asset (re)assignments to a user or client.
+- sop_edits_total { count: number } — has authored at least \`count\` SOP revisions.
+- recurring_tasks_completed_total { count: number } — has completed at least \`count\` tasks generated from a recurring rule.
+- vault_items_added_total { count: number } — has created at least \`count\` vault items.
+- comments_total { count: number } — has authored at least \`count\` ticket comments.`;
+
+router.post("/badges/suggest", requireBadgeAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+  if (!prompt) {
+    res.status(400).json({ message: "prompt is required" });
+    return;
+  }
+  if (prompt.length > 1000) {
+    res.status(400).json({ message: "prompt is too long (max 1000 chars)" });
+    return;
+  }
+  const system = `You help an IT-services admin design auto-granted achievement badges for their employee portal.
+
+${RULE_TYPE_DOCS}
+
+You MUST respond with a single JSON object matching this shape:
+{
+  "ok": boolean,
+  "explanation": string,            // short human note (1-2 sentences)
+  "suggestion": {                   // omit when ok=false
+    "key": string,                  // 3-64 chars, lowercase letters/digits/hyphens
+    "name": string,                 // human title (<=60 chars)
+    "description": string,          // 1-2 sentences shown to users
+    "icon": string,                 // lucide icon name, default "award"
+    "category": string,             // lowercase short tag, e.g. "tickets","time","tasks"
+    "ruleType": string,             // one of the rule types listed above
+    "ruleConfig": object            // ONLY the keys named for that ruleType
+  }
+}
+
+Set ok=false (omit suggestion) when the request can't be expressed using exactly one of the rule types above. Never invent new ruleType values or extra ruleConfig keys. Keep numeric thresholds reasonable (1-1000). Output JSON only — no prose, no markdown fences.`;
+
+  let text = "";
+  try {
+    const resp = await anthropic.messages.create({
+      model: "claude-sonnet-4-5",
+      max_tokens: 1024,
+      system,
+      messages: [{ role: "user", content: prompt }],
+    });
+    for (const block of resp.content) {
+      if (block.type === "text") text += block.text;
+    }
+  } catch (err) {
+    req.log.warn({ err }, "badge_suggest_anthropic_failed");
+    res.status(502).json({ message: "AI assistant is unavailable. Please try again." });
+    return;
+  }
+
+  let parsed: unknown;
+  try {
+    const cleaned = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
+    parsed = JSON.parse(cleaned);
+  } catch {
+    res.status(200).json({
+      ok: false,
+      explanation: "The AI response could not be parsed — please rephrase your request.",
+      raw: text.slice(0, 500),
+    });
+    return;
+  }
+
+  const obj = (parsed ?? {}) as Record<string, unknown>;
+  const ok = obj.ok === true;
+  const explanation = typeof obj.explanation === "string" ? obj.explanation : "";
+  if (!ok) {
+    res.json({ ok: false, explanation: explanation || "No matching rule type." });
+    return;
+  }
+  const s = (obj.suggestion ?? {}) as Record<string, unknown>;
+  const ruleType = isBadgeRuleType(s.ruleType) ? (s.ruleType as BadgeRuleType) : null;
+  if (!ruleType) {
+    res.json({
+      ok: false,
+      explanation: explanation || "AI returned an unsupported rule type.",
+    });
+    return;
+  }
+  const suggestion = {
+    key: typeof s.key === "string" ? s.key.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 64) : "",
+    name: typeof s.name === "string" ? s.name.slice(0, 80) : "",
+    description: typeof s.description === "string" ? s.description.slice(0, 500) : "",
+    icon: typeof s.icon === "string" && s.icon ? s.icon : "award",
+    category: typeof s.category === "string" && s.category ? s.category.toLowerCase() : "general",
+    ruleType,
+    ruleConfig:
+      s.ruleConfig && typeof s.ruleConfig === "object"
+        ? (s.ruleConfig as Record<string, unknown>)
+        : {},
+  };
+  res.json({ ok: true, explanation, suggestion });
 });
 
 router.get("/badges/audit", requireBadgeAdmin, async (req: AuthedRequest, res) => {

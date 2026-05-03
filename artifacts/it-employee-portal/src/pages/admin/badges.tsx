@@ -46,6 +46,10 @@ import {
   Users as UsersIcon,
   X,
   Copy,
+  FlaskConical,
+  Sparkles,
+  Check,
+  XCircle,
 } from "lucide-react";
 
 const BADGE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -162,6 +166,39 @@ type EditState = {
   builtIn: boolean;
 };
 
+type BadgeTestResultRow = {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  pass: boolean;
+  current: number;
+  target: number;
+  label: string;
+  error?: string;
+};
+
+type BadgeTestResponse = {
+  manual: boolean;
+  passCount: number;
+  totalCount: number;
+  results: BadgeTestResultRow[];
+};
+
+type BadgeSuggestResponse = {
+  ok: boolean;
+  explanation: string;
+  suggestion?: {
+    key: string;
+    name: string;
+    description: string;
+    icon: string;
+    category: string;
+    ruleType: RuleType;
+    ruleConfig: Record<string, unknown>;
+  };
+  raw?: string;
+};
+
 const EMPTY_EDIT: EditState = {
   open: false,
   isNew: true,
@@ -194,6 +231,9 @@ export function BadgesAdminCard() {
   });
 
   const [edit, setEdit] = useState<EditState>(EMPTY_EDIT);
+  const [testResult, setTestResult] = useState<BadgeTestResponse | null>(null);
+  const [aiPrompt, setAiPrompt] = useState<string>("");
+  const [aiNote, setAiNote] = useState<string>("");
 
   const save = useMutation({
     mutationFn: async (state: EditState) => {
@@ -234,6 +274,95 @@ export function BadgesAdminCard() {
     onError: (err: unknown) =>
       toast({
         title: "Couldn't save badge",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      }),
+  });
+
+  const testRule = useMutation({
+    mutationFn: async (state: EditState) => {
+      let parsedConfig: Record<string, unknown> = {};
+      try {
+        parsedConfig = state.ruleConfigText.trim() ? JSON.parse(state.ruleConfigText) : {};
+      } catch {
+        throw new Error("Rule config must be valid JSON");
+      }
+      return customFetch<BadgeTestResponse>("/api/badges/test", {
+        method: "POST",
+        body: JSON.stringify({ ruleType: state.ruleType, ruleConfig: parsedConfig }),
+      });
+    },
+    onSuccess: (data) => setTestResult(data),
+    onError: (err: unknown) =>
+      toast({
+        title: "Test failed",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      }),
+  });
+
+  const testSavedDef = useMutation({
+    mutationFn: async (def: BadgeDef) => {
+      const r = await customFetch<BadgeTestResponse>(
+        `/api/badges/definitions/${encodeURIComponent(def.key)}/test`,
+        { method: "POST", body: JSON.stringify({}) },
+      );
+      return { def, r };
+    },
+    onSuccess: ({ def, r }) => {
+      setEdit({
+        open: true,
+        isNew: false,
+        key: def.key,
+        name: def.name,
+        description: def.description,
+        icon: def.icon || "award",
+        category: def.category || "general",
+        ruleType: def.ruleType,
+        ruleConfigText: JSON.stringify(def.ruleConfig ?? {}, null, 2),
+        enabled: def.enabled,
+        defaultPublic: def.defaultPublic,
+        builtIn: def.builtIn,
+      });
+      setTestResult(r);
+      setAiNote("");
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Test failed",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      }),
+  });
+
+  const aiSuggest = useMutation({
+    mutationFn: async (prompt: string) =>
+      customFetch<BadgeSuggestResponse>("/api/badges/suggest", {
+        method: "POST",
+        body: JSON.stringify({ prompt }),
+      }),
+    onSuccess: (data) => {
+      if (!data.ok || !data.suggestion) {
+        setAiNote(data.explanation || "No matching rule type — try rephrasing.");
+        return;
+      }
+      const s = data.suggestion;
+      setEdit((prev) => ({
+        ...prev,
+        key: prev.key || s.key,
+        name: s.name || prev.name,
+        description: s.description || prev.description,
+        icon: s.icon || prev.icon,
+        category: s.category || prev.category,
+        ruleType: s.ruleType,
+        ruleConfigText: JSON.stringify(s.ruleConfig ?? {}, null, 2),
+      }));
+      setTestResult(null);
+      setAiNote(data.explanation || "Filled in. Review and tweak before saving.");
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "AI assist failed",
         description: err instanceof Error ? err.message : "Try again.",
         variant: "destructive",
       }),
@@ -372,6 +501,9 @@ export function BadgesAdminCard() {
   const selectedUser = usersList.find((u) => u.id === selectedUserId);
 
   const openEdit = (def?: BadgeDef) => {
+    setTestResult(null);
+    setAiPrompt("");
+    setAiNote("");
     if (!def) {
       setEdit({ ...EMPTY_EDIT, open: true, isNew: true });
       return;
@@ -393,6 +525,9 @@ export function BadgesAdminCard() {
   };
 
   const openCopy = (def: BadgeDef) => {
+    setTestResult(null);
+    setAiPrompt("");
+    setAiNote("");
     setEdit({
       open: true,
       isNew: true,
@@ -473,6 +608,20 @@ export function BadgesAdminCard() {
                       title="Edit"
                     >
                       <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => testSavedDef.mutate(def)}
+                      disabled={testSavedDef.isPending}
+                      data-testid={`button-test-badge-${def.key}`}
+                      title="Test rule against real users"
+                    >
+                      {testSavedDef.isPending && testSavedDef.variables?.key === def.key ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <FlaskConical className="h-3.5 w-3.5" />
+                      )}
                     </Button>
                     <Button
                       variant="ghost"
@@ -787,7 +936,46 @@ export function BadgesAdminCard() {
                 : "Define when this badge should be auto-granted, or leave the rule type as 'manual' for awards-only badges."}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
+          <div className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
+            {edit.isNew && (
+              <div className="rounded-md border border-dashed p-3 space-y-2 bg-muted/30">
+                <Label htmlFor="badge-ai-prompt" className="flex items-center gap-1.5 text-sm">
+                  <Sparkles className="h-3.5 w-3.5 text-primary" /> Help me build this
+                </Label>
+                <Textarea
+                  id="badge-ai-prompt"
+                  rows={2}
+                  placeholder='e.g. "Reward people who close 25 tickets in a week" or "Anyone who logs in every workday"'
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  data-testid="input-badge-ai-prompt"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-muted-foreground flex-1">
+                    Describe the achievement in plain English — we'll fill in the form using one of the supported rule types.
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!aiPrompt.trim() || aiSuggest.isPending}
+                    onClick={() => aiSuggest.mutate(aiPrompt.trim())}
+                    data-testid="button-badge-ai-suggest"
+                  >
+                    {aiSuggest.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                    )}
+                    Suggest
+                  </Button>
+                </div>
+                {aiNote && (
+                  <p className="text-[11px] text-muted-foreground italic" data-testid="text-badge-ai-note">
+                    {aiNote}
+                  </p>
+                )}
+              </div>
+            )}
             {edit.isNew && (
               <div>
                 <Label htmlFor="badge-key">Key</Label>
@@ -910,6 +1098,98 @@ export function BadgesAdminCard() {
                 onCheckedChange={(v) => setEdit((s) => ({ ...s, defaultPublic: v }))}
                 data-testid="switch-badge-public"
               />
+            </div>
+            <div className="rounded-md border p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  <FlaskConical className="h-3.5 w-3.5 text-primary" /> Test panel
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => testRule.mutate(edit)}
+                  disabled={testRule.isPending || edit.ruleType === "manual"}
+                  data-testid="button-badge-run-test"
+                >
+                  {testRule.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  ) : (
+                    <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
+                  )}
+                  Run test
+                </Button>
+              </div>
+              {edit.ruleType === "manual" ? (
+                <p className="text-xs text-muted-foreground" data-testid="text-test-manual">
+                  Cannot auto-test — manual badges are granted by admins only.
+                </p>
+              ) : !testResult ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Evaluates the current rule against up to 10 recently active users.
+                </p>
+              ) : testResult.manual ? (
+                <p className="text-xs text-muted-foreground" data-testid="text-test-manual">
+                  Cannot auto-test — manual badges are granted by admins only.
+                </p>
+              ) : testResult.totalCount === 0 ? (
+                <p className="text-xs text-muted-foreground" data-testid="text-test-empty">
+                  No active users to test against yet.
+                </p>
+              ) : (
+                <div className="space-y-2" data-testid="block-test-results">
+                  <div className="text-xs text-muted-foreground">
+                    {testResult.passCount} of {testResult.totalCount} would earn this now.
+                  </div>
+                  <ul className="space-y-1 max-h-48 overflow-y-auto">
+                    {testResult.results.map((r) => {
+                      const pct =
+                        r.target > 0
+                          ? Math.min(100, Math.round((r.current / r.target) * 100))
+                          : r.pass
+                          ? 100
+                          : 0;
+                      return (
+                        <li
+                          key={r.userId}
+                          className="text-xs flex items-center gap-2 rounded border px-2 py-1.5"
+                          data-testid={`row-test-${r.userId}`}
+                        >
+                          {r.pass ? (
+                            <Badge variant="default" className="text-[10px] px-1.5 py-0 h-4">
+                              <Check className="h-3 w-3 mr-0.5" /> Pass
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4">
+                              <XCircle className="h-3 w-3 mr-0.5" /> Fail
+                            </Badge>
+                          )}
+                          <span className="font-medium truncate min-w-0 flex-1">{r.userName}</span>
+                          {r.error ? (
+                            <span className="text-destructive truncate">{r.error}</span>
+                          ) : (
+                            <>
+                              <span className="text-muted-foreground tabular-nums">
+                                {r.current} / {r.target}
+                              </span>
+                              <div className="w-16 h-1.5 rounded bg-muted overflow-hidden">
+                                <div
+                                  className={`h-full ${r.pass ? "bg-primary" : "bg-muted-foreground/40"}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {testResult.results[0]?.label && (
+                    <p className="text-[11px] text-muted-foreground italic">
+                      {testResult.results[0].label}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           <DialogFooter>

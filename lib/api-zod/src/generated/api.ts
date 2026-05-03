@@ -5906,6 +5906,110 @@ export const DeleteBadgeDefinitionParams = zod.object({
 });
 
 /**
+ * @summary Run an ad-hoc rule against real users (super_admin / admin)
+ */
+export const TestBadgeRuleBody = zod.object({
+  ruleType: zod.enum([
+    "manual",
+    "tickets_closed_total",
+    "tickets_closed_in_window",
+    "fast_response",
+    "perfect_week",
+    "no_missed_clockouts_streak",
+    "assets_assigned_total",
+    "sop_edits_total",
+    "recurring_tasks_completed_total",
+    "vault_items_added_total",
+    "comments_total",
+  ]),
+  ruleConfig: zod.record(zod.string(), zod.unknown()).optional(),
+  userIds: zod.array(zod.string()).optional(),
+});
+
+export const TestBadgeRuleResponse = zod.object({
+  manual: zod.boolean(),
+  passCount: zod.number(),
+  totalCount: zod.number(),
+  results: zod.array(
+    zod.object({
+      userId: zod.string(),
+      userName: zod.string(),
+      userEmail: zod.string(),
+      pass: zod.boolean(),
+      current: zod.number(),
+      target: zod.number(),
+      label: zod.string(),
+      error: zod.string().optional(),
+    }),
+  ),
+});
+
+/**
+ * @summary Run a saved badge against real users (super_admin / admin)
+ */
+export const TestBadgeDefinitionParams = zod.object({
+  key: zod.coerce.string(),
+});
+
+export const TestBadgeDefinitionBody = zod.object({
+  userIds: zod.array(zod.string()).optional(),
+});
+
+export const TestBadgeDefinitionResponse = zod.object({
+  manual: zod.boolean(),
+  passCount: zod.number(),
+  totalCount: zod.number(),
+  results: zod.array(
+    zod.object({
+      userId: zod.string(),
+      userName: zod.string(),
+      userEmail: zod.string(),
+      pass: zod.boolean(),
+      current: zod.number(),
+      target: zod.number(),
+      label: zod.string(),
+      error: zod.string().optional(),
+    }),
+  ),
+});
+
+/**
+ * @summary Turn a plain-English description into a filled badge form (super_admin / admin)
+ */
+export const SuggestBadgeFromPromptBody = zod.object({
+  prompt: zod.string(),
+});
+
+export const SuggestBadgeFromPromptResponse = zod.object({
+  ok: zod.boolean(),
+  explanation: zod.string(),
+  suggestion: zod
+    .object({
+      key: zod.string(),
+      name: zod.string(),
+      description: zod.string(),
+      icon: zod.string(),
+      category: zod.string(),
+      ruleType: zod.enum([
+        "manual",
+        "tickets_closed_total",
+        "tickets_closed_in_window",
+        "fast_response",
+        "perfect_week",
+        "no_missed_clockouts_streak",
+        "assets_assigned_total",
+        "sop_edits_total",
+        "recurring_tasks_completed_total",
+        "vault_items_added_total",
+        "comments_total",
+      ]),
+      ruleConfig: zod.record(zod.string(), zod.unknown()),
+    })
+    .optional(),
+  raw: zod.string().optional(),
+});
+
+/**
  * @summary Cross-badge audit feed (super_admin / admin)
  */
 export const listBadgeAuditLogQueryLimitMax = 500;

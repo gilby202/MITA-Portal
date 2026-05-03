@@ -41,6 +41,11 @@ import type {
   BadgeDefinition,
   BadgeDefinitionCreate,
   BadgeDefinitionUpdate,
+  BadgeSuggestInput,
+  BadgeSuggestResponse,
+  BadgeTestInput,
+  BadgeTestResponse,
+  BadgeTestUsersInput,
   Branding,
   BrandingInput,
   BulkImportAssetsInput,
@@ -15713,6 +15718,265 @@ export const useDeleteBadgeDefinition = <
   TContext
 > => {
   return useMutation(getDeleteBadgeDefinitionMutationOptions(options));
+};
+
+/**
+ * @summary Run an ad-hoc rule against real users (super_admin / admin)
+ */
+export const getTestBadgeRuleUrl = () => {
+  return `/api/badges/test`;
+};
+
+export const testBadgeRule = async (
+  badgeTestInput: BadgeTestInput,
+  options?: RequestInit,
+): Promise<BadgeTestResponse> => {
+  return customFetch<BadgeTestResponse>(getTestBadgeRuleUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeTestInput),
+  });
+};
+
+export const getTestBadgeRuleMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testBadgeRule>>,
+    TError,
+    { data: BodyType<BadgeTestInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof testBadgeRule>>,
+  TError,
+  { data: BodyType<BadgeTestInput> },
+  TContext
+> => {
+  const mutationKey = ["testBadgeRule"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof testBadgeRule>>,
+    { data: BodyType<BadgeTestInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return testBadgeRule(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TestBadgeRuleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof testBadgeRule>>
+>;
+export type TestBadgeRuleMutationBody = BodyType<BadgeTestInput>;
+export type TestBadgeRuleMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Run an ad-hoc rule against real users (super_admin / admin)
+ */
+export const useTestBadgeRule = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testBadgeRule>>,
+    TError,
+    { data: BodyType<BadgeTestInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof testBadgeRule>>,
+  TError,
+  { data: BodyType<BadgeTestInput> },
+  TContext
+> => {
+  return useMutation(getTestBadgeRuleMutationOptions(options));
+};
+
+/**
+ * @summary Run a saved badge against real users (super_admin / admin)
+ */
+export const getTestBadgeDefinitionUrl = (key: string) => {
+  return `/api/badges/definitions/${key}/test`;
+};
+
+export const testBadgeDefinition = async (
+  key: string,
+  badgeTestUsersInput?: BadgeTestUsersInput,
+  options?: RequestInit,
+): Promise<BadgeTestResponse> => {
+  return customFetch<BadgeTestResponse>(getTestBadgeDefinitionUrl(key), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeTestUsersInput),
+  });
+};
+
+export const getTestBadgeDefinitionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testBadgeDefinition>>,
+    TError,
+    { key: string; data: BodyType<BadgeTestUsersInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof testBadgeDefinition>>,
+  TError,
+  { key: string; data: BodyType<BadgeTestUsersInput> },
+  TContext
+> => {
+  const mutationKey = ["testBadgeDefinition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof testBadgeDefinition>>,
+    { key: string; data: BodyType<BadgeTestUsersInput> }
+  > = (props) => {
+    const { key, data } = props ?? {};
+
+    return testBadgeDefinition(key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TestBadgeDefinitionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof testBadgeDefinition>>
+>;
+export type TestBadgeDefinitionMutationBody = BodyType<BadgeTestUsersInput>;
+export type TestBadgeDefinitionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Run a saved badge against real users (super_admin / admin)
+ */
+export const useTestBadgeDefinition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof testBadgeDefinition>>,
+    TError,
+    { key: string; data: BodyType<BadgeTestUsersInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof testBadgeDefinition>>,
+  TError,
+  { key: string; data: BodyType<BadgeTestUsersInput> },
+  TContext
+> => {
+  return useMutation(getTestBadgeDefinitionMutationOptions(options));
+};
+
+/**
+ * @summary Turn a plain-English description into a filled badge form (super_admin / admin)
+ */
+export const getSuggestBadgeFromPromptUrl = () => {
+  return `/api/badges/suggest`;
+};
+
+export const suggestBadgeFromPrompt = async (
+  badgeSuggestInput: BadgeSuggestInput,
+  options?: RequestInit,
+): Promise<BadgeSuggestResponse> => {
+  return customFetch<BadgeSuggestResponse>(getSuggestBadgeFromPromptUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(badgeSuggestInput),
+  });
+};
+
+export const getSuggestBadgeFromPromptMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof suggestBadgeFromPrompt>>,
+    TError,
+    { data: BodyType<BadgeSuggestInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof suggestBadgeFromPrompt>>,
+  TError,
+  { data: BodyType<BadgeSuggestInput> },
+  TContext
+> => {
+  const mutationKey = ["suggestBadgeFromPrompt"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof suggestBadgeFromPrompt>>,
+    { data: BodyType<BadgeSuggestInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return suggestBadgeFromPrompt(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SuggestBadgeFromPromptMutationResult = NonNullable<
+  Awaited<ReturnType<typeof suggestBadgeFromPrompt>>
+>;
+export type SuggestBadgeFromPromptMutationBody = BodyType<BadgeSuggestInput>;
+export type SuggestBadgeFromPromptMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Turn a plain-English description into a filled badge form (super_admin / admin)
+ */
+export const useSuggestBadgeFromPrompt = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof suggestBadgeFromPrompt>>,
+    TError,
+    { data: BodyType<BadgeSuggestInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof suggestBadgeFromPrompt>>,
+  TError,
+  { data: BodyType<BadgeSuggestInput> },
+  TContext
+> => {
+  return useMutation(getSuggestBadgeFromPromptMutationOptions(options));
 };
 
 /**

@@ -1962,6 +1962,59 @@ export interface BadgeAuditEntry {
   createdAt: string;
 }
 
+export interface BadgeTestUsersInput {
+  userIds?: string[];
+}
+
+export type BadgeTestInputRuleConfig = { [key: string]: unknown };
+
+export interface BadgeTestInput {
+  ruleType: BadgeRuleType;
+  ruleConfig?: BadgeTestInputRuleConfig;
+  userIds?: string[];
+}
+
+export interface BadgeTestResult {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  pass: boolean;
+  current: number;
+  target: number;
+  label: string;
+  error?: string;
+}
+
+export interface BadgeTestResponse {
+  manual: boolean;
+  passCount: number;
+  totalCount: number;
+  results: BadgeTestResult[];
+}
+
+export interface BadgeSuggestInput {
+  prompt: string;
+}
+
+export type BadgeSuggestionRuleConfig = { [key: string]: unknown };
+
+export interface BadgeSuggestion {
+  key: string;
+  name: string;
+  description: string;
+  icon: string;
+  category: string;
+  ruleType: BadgeRuleType;
+  ruleConfig: BadgeSuggestionRuleConfig;
+}
+
+export interface BadgeSuggestResponse {
+  ok: boolean;
+  explanation: string;
+  suggestion?: BadgeSuggestion;
+  raw?: string;
+}
+
 export interface LeaderboardCategorySettings {
   enabled: boolean;
   sensitive: boolean;

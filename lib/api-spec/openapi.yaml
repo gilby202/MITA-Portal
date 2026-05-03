@@ -3169,6 +3169,65 @@ paths:
       responses:
         "204":
           description: Deleted
+  /badges/test:
+    post:
+      operationId: testBadgeRule
+      tags: [portal]
+      summary: Run an ad-hoc rule against real users (super_admin / admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeTestInput"
+      responses:
+        "200":
+          description: Test results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeTestResponse"
+  /badges/definitions/{key}/test:
+    post:
+      operationId: testBadgeDefinition
+      tags: [portal]
+      summary: Run a saved badge against real users (super_admin / admin)
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeTestUsersInput"
+      responses:
+        "200":
+          description: Test results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeTestResponse"
+  /badges/suggest:
+    post:
+      operationId: suggestBadgeFromPrompt
+      tags: [portal]
+      summary: Turn a plain-English description into a filled badge form (super_admin / admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgeSuggestInput"
+      responses:
+        "200":
+          description: Suggestion (ok=false when no rule type fits)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeSuggestResponse"
   /badges/audit:
     get:
       operationId: listBadgeAuditLog
@@ -5509,6 +5568,73 @@ components:
           additionalProperties: true
         createdAt: { type: string }
       required: [id, badgeKey, badgeName, action, reason, metadata, createdAt]
+    BadgeTestUsersInput:
+      type: object
+      properties:
+        userIds:
+          type: array
+          items: { type: string }
+    BadgeTestInput:
+      type: object
+      properties:
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
+        userIds:
+          type: array
+          items: { type: string }
+      required: [ruleType]
+    BadgeTestResult:
+      type: object
+      properties:
+        userId: { type: string }
+        userName: { type: string }
+        userEmail: { type: string }
+        pass: { type: boolean }
+        current: { type: number }
+        target: { type: number }
+        label: { type: string }
+        error: { type: string }
+      required: [userId, userName, userEmail, pass, current, target, label]
+    BadgeTestResponse:
+      type: object
+      properties:
+        manual: { type: boolean }
+        passCount: { type: integer }
+        totalCount: { type: integer }
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/BadgeTestResult"
+      required: [manual, passCount, totalCount, results]
+    BadgeSuggestInput:
+      type: object
+      properties:
+        prompt: { type: string }
+      required: [prompt]
+    BadgeSuggestion:
+      type: object
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
+      required: [key, name, description, icon, category, ruleType, ruleConfig]
+    BadgeSuggestResponse:
+      type: object
+      properties:
+        ok: { type: boolean }
+        explanation: { type: string }
+        suggestion:
+          $ref: "#/components/schemas/BadgeSuggestion"
+        raw: { type: string }
+      required: [ok, explanation]
     LeaderboardCategorySettings:
       type: object
       properties:
