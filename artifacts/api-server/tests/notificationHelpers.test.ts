@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   defaultLinkFor,
   notificationFromRow,
+  resolveAnnouncementPushRoles,
   resolveRecipientIds,
   type Role,
 } from "../src/lib/notificationHelpers";
@@ -194,5 +195,46 @@ describe("notificationFromRow", () => {
     assert.equal(out.read, false);
     // createdAt should be a valid ISO string when no created_at supplied.
     assert.ok(!Number.isNaN(Date.parse(out.createdAt)));
+  });
+});
+
+describe("resolveAnnouncementPushRoles", () => {
+  it("falls back to the audience when push roles are omitted", () => {
+    const r = resolveAnnouncementPushRoles(["admin", "manager"], undefined);
+    assert.deepEqual(r, { ok: true, roles: ["admin", "manager"] });
+  });
+
+  it("falls back to the audience when push roles are an empty array", () => {
+    const r = resolveAnnouncementPushRoles(["admin", "manager"], []);
+    assert.deepEqual(r, { ok: true, roles: ["admin", "manager"] });
+  });
+
+  it("returns an empty list when audience is everyone and no push roles given", () => {
+    // Caller treats this as 'all roles'.
+    const r = resolveAnnouncementPushRoles([], []);
+    assert.deepEqual(r, { ok: true, roles: [] });
+  });
+
+  it("accepts push roles that are a strict subset of the audience", () => {
+    const r = resolveAnnouncementPushRoles(["admin", "manager", "technician"], ["manager"]);
+    assert.deepEqual(r, { ok: true, roles: ["manager"] });
+  });
+
+  it("allows any roles when audience is everyone", () => {
+    const r = resolveAnnouncementPushRoles([], ["technician", "billing"]);
+    assert.deepEqual(r, { ok: true, roles: ["technician", "billing"] });
+  });
+
+  it("rejects push roles outside the audience", () => {
+    const r = resolveAnnouncementPushRoles(["admin", "manager"], ["technician"]);
+    assert.equal(r.ok, false);
+    if (!r.ok) {
+      assert.match(r.error, /technician/);
+    }
+  });
+
+  it("dedupes both inputs", () => {
+    const r = resolveAnnouncementPushRoles(["admin", "admin", "manager"], ["manager", "manager"]);
+    assert.deepEqual(r, { ok: true, roles: ["manager"] });
   });
 });

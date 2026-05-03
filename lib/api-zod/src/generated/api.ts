@@ -2977,6 +2977,29 @@ export const CreateAnnouncementBody = zod.object({
     ]),
   ),
   autoArchiveAt: zod.string().nullish(),
+  sendPush: zod
+    .boolean()
+    .optional()
+    .describe(
+      "When true, also send a Web Push (in addition to the in-app fan-out) to active subscriptions belonging to users in `pushRoles`. Bypasses the per-user announcement push preference, but still respects quiet hours. Defaults to false.",
+    ),
+  pushRoles: zod
+    .array(
+      zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+    )
+    .optional()
+    .describe(
+      "Roles that should receive the push when `sendPush` is true. Must be a subset of `targetRoles` (or any roles when `targetRoles` is empty, i.e. audience is everyone). Empty\/omitted means 'same as targetRoles'. Ignored when `sendPush` is false.",
+    ),
 });
 
 /**

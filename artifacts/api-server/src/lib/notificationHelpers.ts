@@ -1,4 +1,5 @@
 import type { NotificationCategory, NotificationPayload } from "./notificationsBus";
+import type { NotificationChannel } from "./notificationPreferences";
 
 export type Role =
   | "super_admin"
@@ -23,6 +24,14 @@ export type CreateNotificationInput = {
   link?: string | null;
   entityType?: string | null;
   entityId?: string | null;
+  /**
+   * Channels to suppress for this delivery (after the per-user preference
+   * decision). Used by callers that want to drive a specific channel
+   * themselves (e.g. the announcement publish flow handling its own opt-in
+   * Web Push fan-out and not wanting `createNotification` to send a second
+   * push to the same user).
+   */
+  suppressChannels?: readonly NotificationChannel[];
 };
 
 /**
@@ -85,6 +94,49 @@ export function notificationFromRow(row: {
     read: Boolean(row.read),
     createdAt: created,
   };
+}
+
+/**
+ * Resolve the announcement push roles for the create flow.
+ *
+ * Inputs:
+ *  - `targetRoles` is the announcement's audience (empty = "everyone").
+ *  - `pushRoles` is the author's optional override; when empty/omitted it
+ *    means "same as targetRoles".
+ *
+ * Returns the deduped, ordered list of roles that should actually receive a
+ * push, or an `error` string if the request is invalid (push role outside
+ * the audience). Pure so it can be unit tested without a database.
+ *
+ *  - audience=[] → push roles can be ANY of the eight roles.
+ *  - audience=[admin,manager], pushRoles=[manager] → ["manager"]
+ *  - audience=[admin,manager], pushRoles=[technician] → error
+ *  - audience=[admin,manager], pushRoles=[] → ["admin","manager"]
+ *  - audience=[], pushRoles=[] → []  (caller should treat as "all roles")
+ */
+export type ResolvePushRolesResult =
+  | { ok: true; roles: Role[] }
+  | { ok: false; error: string };
+
+export function resolveAnnouncementPushRoles(
+  targetRoles: readonly Role[],
+  pushRoles: readonly Role[] | null | undefined,
+): ResolvePushRolesResult {
+  const audience = Array.from(new Set(targetRoles));
+  const requested = Array.from(new Set(pushRoles ?? []));
+  if (requested.length === 0) {
+    return { ok: true, roles: audience };
+  }
+  if (audience.length > 0) {
+    const outside = requested.filter((r) => !audience.includes(r));
+    if (outside.length > 0) {
+      return {
+        ok: false,
+        error: `pushRoles must be a subset of targetRoles; received roles outside the audience: ${outside.join(", ")}`,
+      };
+    }
+  }
+  return { ok: true, roles: requested };
 }
 
 /**

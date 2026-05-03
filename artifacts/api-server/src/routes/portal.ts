@@ -57,9 +57,11 @@ import { sendMail } from "../lib/mailer";
 import {
   defaultLinkFor,
   notificationFromRow,
+  resolveAnnouncementPushRoles,
   resolveRecipientIds,
   type CreateNotificationInput,
 } from "../lib/notificationHelpers";
+import { isInQuietHours } from "../lib/notificationPreferences";
 import {
   type Role,
   type PortalUser,
@@ -1002,6 +1004,7 @@ export async function createNotification(input: CreateNotificationInput): Promis
 
     for (const decision of channelDecisions) {
       if (decision.channel === "in_app" || decision.action !== "deliver") continue;
+      if (input.suppressChannels?.includes(decision.channel)) continue;
       const stub: NotificationPayload = payload ?? {
         id: id("notif"),
         title: input.title,
@@ -1035,6 +1038,7 @@ async function notify(opts: {
   link?: string | null;
   entityType?: string | null;
   entityId?: string | null;
+  suppressChannels?: readonly NotificationChannel[];
 }) {
   if (!opts.userId && !opts.role) return;
   await createNotification({
@@ -1046,6 +1050,7 @@ async function notify(opts: {
     link: opts.link ?? null,
     entityType: opts.entityType ?? null,
     entityId: opts.entityId ?? null,
+    suppressChannels: opts.suppressChannels,
   });
 }
 
@@ -9845,12 +9850,36 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
   let autoArchiveAt: Date | null;
   try { autoArchiveAt = (parseOptionalDate(body.autoArchiveAt ?? null) as Date | null) ?? null; }
   catch (e: any) { res.status(400).json({ message: "Invalid autoArchiveAt" }); return; }
+  // Validate the opt-in push selection BEFORE any DB writes so that an
+  // invalid `pushRoles` returns 400 with zero side effects (no announcement,
+  // no notifications, no audit row). Resolve the actual roles to push to —
+  // empty pushRoles means "match the audience".
+  let resolvedPushRoles: Role[] | null = null;
+  if (body.sendPush) {
+    const r = resolveAnnouncementPushRoles(body.targetRoles as Role[], (body.pushRoles ?? []) as Role[]);
+    if (!r.ok) { res.status(400).json({ message: r.error }); return; }
+    resolvedPushRoles = r.roles;
+  }
   await pool.query(
     "insert into announcements (id,title,body,pinned,target_roles,published_by_id,auto_archive_at) values ($1,$2,$3,$4,$5,$6,$7)",
     [announcementId, body.title, body.body, body.pinned, JSON.stringify(body.targetRoles), req.portalUser!.id, autoArchiveAt],
   );
   await pool.query("insert into announcement_reads (announcement_id, user_id) values ($1,$2) on conflict do nothing", [announcementId, req.portalUser!.id]);
-  await audit(req.portalUser!.id, "announcement_publish", "announcement", announcementId, `${req.portalUser!.name} published announcement ${body.title}`);
+  // Write the audit row immediately after the insert so the publish event is
+  // durable even if the downstream notification / push fan-out throws. The
+  // metadata captures the author's intent (sendPush + which roles) — exact
+  // delivery counts are emitted via the structured logger after the fan-out
+  // so they can be searched without bloating activity_logs.
+  await audit(
+    req.portalUser!.id,
+    "announcement_publish",
+    "announcement",
+    announcementId,
+    `${req.portalUser!.name} published announcement ${body.title}`,
+    body.sendPush
+      ? { sendPush: true, pushRoles: resolvedPushRoles ?? [] }
+      : { sendPush: false },
+  );
   // Mention fan-out — parse from title + body so a mention anywhere in the
   // post triggers a direct notification. The actor is dropped, recipients
   // are deduped, and the cap (25) lives in the shared parser. Mentioned
@@ -9876,6 +9905,11 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
     : await pool.query("select id from portal_users where id <> $1", [req.portalUser!.id]);
   const notifTitle = body.pinned ? `Pinned announcement: ${body.title}` : `New announcement: ${body.title}`;
   const notifBody = `${req.portalUser!.name} posted an announcement.`;
+  // When the author explicitly opts into push, suppress the push channel in
+  // the standard fan-out so a user with announcement push enabled doesn't
+  // receive two pushes (one from prefs + one from the explicit fan-out).
+  // The in-app + email channels still fire here as usual.
+  const fanoutSuppress: NotificationChannel[] | undefined = body.sendPush ? ["push"] : undefined;
   for (const recipient of recipientQuery.rows) {
     if (mentionedIds.has(recipient.id)) continue;
     await notify({
@@ -9886,8 +9920,70 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
       category: "announcement.new",
       entityType: "announcement",
       entityId: announcementId,
+      suppressChannels: fanoutSuppress,
     });
   }
+
+  // ── Opt-in "buzz everyone" Web Push fan-out ─────────────────────────────
+  // Independent of the per-user announcement push preference: when the author
+  // explicitly toggles "Send a push notification" on, we deliver Web Push to
+  // every active subscription for the selected roles. Quiet hours still
+  // suppresses the buzz (the in-app row above is already in their inbox so
+  // nothing is lost). The author and any @mentioned users are excluded so
+  // they don't get a double notification for their own post.
+  if (resolvedPushRoles !== null) {
+    const pushRoles = resolvedPushRoles;
+    const pushRecipients = pushRoles.length === 0
+      // pushRoles=[] only happens when audience is "everyone" AND the author
+      // didn't narrow it — push to everyone except themselves.
+      ? await pool.query<{ id: string }>(
+          "select id from portal_users where status = 'active' and id <> $1",
+          [req.portalUser!.id],
+        )
+      : await pool.query<{ id: string }>(
+          "select id from portal_users where status = 'active' and role = any($1::portal_role[]) and id <> $2",
+          [pushRoles, req.portalUser!.id],
+        );
+    const eligibleIds = pushRecipients.rows
+      .map((r) => r.id)
+      .filter((uid) => !mentionedIds.has(uid));
+    const quietByUser = await loadPreferencesFor(eligibleIds);
+    const now = new Date();
+    let sent = 0;
+    let suppressed = 0;
+    const wp: WebPushPayload = {
+      title: notifTitle,
+      body: notifBody,
+      url: defaultLinkFor("announcement", announcementId),
+      tag: `announcement:${announcementId}`,
+      icon: "favicon.svg",
+      badge: "favicon.svg",
+      data: {
+        category: "announcement.new",
+        type: "announcement",
+        entityType: "announcement",
+        entityId: announcementId,
+      },
+    };
+    for (const uid of eligibleIds) {
+      const quiet = quietByUser.get(uid)?.quiet;
+      if (quiet && isInQuietHours(quiet, now)) { suppressed += 1; continue; }
+      sent += 1;
+      // Same rationale as deliverChannel(): escape the request's tenant
+      // AsyncLocalStorage so a push delivery error can't poison this
+      // transaction's COMMIT.
+      tenantCtx.exit(() => {
+        void sendWebPush(uid, wp).catch((err) => {
+          logger.warn({ err, recipientId: uid, announcementId }, "announcement.push.error");
+        });
+      });
+    }
+    logger.info(
+      { announcementId, pushRoles, pushSent: sent, pushSuppressedQuietHours: suppressed },
+      "announcement.push.delivered",
+    );
+  }
+
   res.status(201).json(api.ListAnnouncementsResponseItem.parse(announcementToDto({
     id: announcementId,
     title: body.title,

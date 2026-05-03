@@ -272,16 +272,50 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
     pinned: false,
     targetRoles: [],
     autoArchiveAt: null,
+    sendPush: false,
+    pushRoles: [],
   });
   const [autoArchive, setAutoArchive] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
-      setForm({ title: "", body: "", pinned: false, targetRoles: [], autoArchiveAt: null });
+      setForm({ title: "", body: "", pinned: false, targetRoles: [], autoArchiveAt: null, sendPush: false, pushRoles: [] });
       setAutoArchive("");
     }
   }, [open]);
+
+  // The push picker is constrained to the current audience. When the audience
+  // is "everyone" (no roles selected) the picker offers all roles. Whenever
+  // the audience or the sendPush toggle changes we re-default pushRoles to
+  // the full allowed set, so adding a role to the audience automatically
+  // includes it in the push selection (and the user can then narrow it).
+  // Manual deselections inside the push picker are preserved until the next
+  // audience change.
+  const pushAllowed: UserRole[] = form.targetRoles.length > 0 ? form.targetRoles : ROLE_OPTIONS;
+  useEffect(() => {
+    setForm((f) => {
+      if (!f.sendPush) {
+        // Push off — keep state out of pushRoles so a stale list doesn't
+        // re-appear if the user toggles back on after changing the audience.
+        if ((f.pushRoles ?? []).length === 0) return f;
+        return { ...f, pushRoles: [] };
+      }
+      const allowed = f.targetRoles.length > 0 ? f.targetRoles : ROLE_OPTIONS;
+      // Always re-seed to the full allowed set on audience/toggle changes.
+      // The reducer comparison below avoids a setState loop when the value
+      // hasn't actually changed.
+      const seeded = allowed;
+      const cur = f.pushRoles ?? [];
+      if (seeded.length === cur.length && seeded.every((r, i) => r === cur[i])) {
+        return f;
+      }
+      return { ...f, pushRoles: seeded };
+    });
+    // We intentionally only react to audience/toggle changes — picker clicks
+    // are handled by togglePushRole and must not be clobbered by this effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.targetRoles, form.sendPush]);
 
   function toggleRole(role: UserRole) {
     setForm((f) => ({
@@ -292,13 +326,29 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
     }));
   }
 
+  function togglePushRole(role: UserRole) {
+    setForm((f) => {
+      const cur = f.pushRoles ?? [];
+      return {
+        ...f,
+        pushRoles: cur.includes(role) ? cur.filter((r) => r !== role) : [...cur, role],
+      };
+    });
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.title.trim() || !form.body.trim()) return;
     setSaving(true);
     try {
       await create.mutateAsync({
-        data: { ...form, autoArchiveAt: fromLocalDatetimeInput(autoArchive) },
+        data: {
+          ...form,
+          autoArchiveAt: fromLocalDatetimeInput(autoArchive),
+          // Don't ship pushRoles when push is off — keeps the request body
+          // tight and avoids confusing the audit metadata with stale picks.
+          ...(form.sendPush ? {} : { pushRoles: [] }),
+        },
       });
       await qc.invalidateQueries({ queryKey: getListAnnouncementsQueryKey() });
       toast({ title: "Announcement published" });
@@ -392,6 +442,48 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
                 );
               })}
             </div>
+          </div>
+          <div className="space-y-2 rounded-md border p-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <Label htmlFor="ann-send-push" className="font-medium">Send a push notification</Label>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Buzz selected roles immediately. Bypasses each user's announcement push preference but still respects their quiet hours.
+                </p>
+              </div>
+              <Switch
+                id="ann-send-push"
+                checked={form.sendPush ?? false}
+                onCheckedChange={(v) => setForm((f) => ({ ...f, sendPush: v }))}
+                data-testid="ann-create-send-push"
+              />
+            </div>
+            {form.sendPush && (
+              <div className="space-y-1.5 pt-2">
+                <Label>Push to</Label>
+                <p className="text-xs text-gray-500">
+                  Must be a subset of the target audience.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {pushAllowed.map((r) => {
+                    const checked = (form.pushRoles ?? []).includes(r);
+                    return (
+                      <label
+                        key={r}
+                        className="flex items-center gap-2 rounded-md border p-2 text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={() => togglePushRole(r)}
+                          data-testid={`ann-create-push-role-${r}`}
+                        />
+                        <span>{ROLE_LABELS[r]}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
