@@ -28,6 +28,17 @@ import Reports from "@/pages/reports";
 import Team from "@/pages/team";
 import Leaderboards from "@/pages/leaderboards";
 import Admin from "@/pages/admin";
+import AdminPeoplePage from "@/pages/admin/people-page";
+import AdminTimePage from "@/pages/admin/time-page";
+import AdminScreenshotsPage from "@/pages/admin/screenshots-page";
+import AdminTicketsPage from "@/pages/admin/tickets-page";
+import AdminPermissionsPage from "@/pages/admin/permissions-page";
+import AdminChecklistsPage from "@/pages/admin/checklists-page";
+import AdminProfilesPage from "@/pages/admin/profiles-page";
+import AdminBadgesPage from "@/pages/admin/badges-page";
+import AdminLeaderboardsPage from "@/pages/admin/leaderboards-page";
+import AdminImpersonationPage from "@/pages/admin/impersonation-page";
+import AdminSystemPage from "@/pages/admin/system-page";
 import PublicProfilePage from "@/pages/users/profile";
 import {
   useGetSession,
@@ -425,6 +436,17 @@ function ClerkProviderWithRoutes() {
           <Route path="/team" component={() => <ProtectedRoute component={Team} />} />
           <Route path="/leaderboards" component={() => <ProtectedRoute component={Leaderboards} />} />
           <Route path="/admin" component={() => <ProtectedRoute component={Admin} />} />
+          <Route path="/admin/people" component={() => <ProtectedRoute component={AdminPeoplePage} />} />
+          <Route path="/admin/time" component={() => <ProtectedRoute component={AdminTimePage} />} />
+          <Route path="/admin/screenshots" component={() => <ProtectedRoute component={AdminScreenshotsPage} />} />
+          <Route path="/admin/tickets" component={() => <ProtectedRoute component={AdminTicketsPage} />} />
+          <Route path="/admin/permissions" component={() => <ProtectedRoute component={AdminPermissionsPage} />} />
+          <Route path="/admin/checklists" component={() => <ProtectedRoute component={AdminChecklistsPage} />} />
+          <Route path="/admin/profiles" component={() => <ProtectedRoute component={AdminProfilesPage} />} />
+          <Route path="/admin/badges" component={() => <ProtectedRoute component={AdminBadgesPage} />} />
+          <Route path="/admin/leaderboards" component={() => <ProtectedRoute component={AdminLeaderboardsPage} />} />
+          <Route path="/admin/impersonation" component={() => <ProtectedRoute component={AdminImpersonationPage} />} />
+          <Route path="/admin/system" component={() => <ProtectedRoute component={AdminSystemPage} />} />
           <Route path="/profile" component={() => <ProtectedRoute component={MyProfileRedirect} />} />
           <Route path="/users/:userId" component={() => <ProtectedRoute component={PublicProfilePage} />} />
           <Route path="/search" component={() => <ProtectedRoute component={Search} />} />

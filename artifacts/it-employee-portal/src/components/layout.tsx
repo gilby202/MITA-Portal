@@ -14,7 +14,6 @@ import {
   ListChecks, 
   Activity, 
   BarChart3, 
-  ShieldAlert, 
   Search,
   Menu,
   LogOut,
@@ -29,6 +28,14 @@ import {
   ClipboardList,
   Building2,
   ChevronDown,
+  Clock,
+  Camera,
+  Zap,
+  LockKeyhole,
+  IdCard,
+  Award,
+  Eye,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 import { useState, useEffect } from "react";
@@ -83,12 +90,6 @@ type NavGroup = {
   label: string;
   children: NavChild[];
   tone?: "default" | "purple";
-};
-
-const ADMIN_LABEL: Record<string, string> = {
-  super_admin: "Super Admin",
-  admin: "Admin",
-  manager: "Manager",
 };
 
 function SidebarGroup({
@@ -324,13 +325,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="flex-1 overflow-y-auto py-4 px-3">
           {(() => {
             const role = session?.user.role ?? "";
-            const adminLabel = ADMIN_LABEL[role];
             const isChildVisible = (href: string): boolean => {
               switch (href) {
                 case "/leaderboards":
                   return canViewLeaderboards;
-                case "/admin":
-                  return Boolean(adminLabel);
                 case "/global/companies":
                 case "/global/audit":
                   return isGSA;
@@ -338,6 +336,45 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   return true;
               }
             };
+            const isSuper = role === "super_admin";
+            const isAdminRole = role === "admin";
+            const isManagerRole = role === "manager";
+            const adminChildren: NavChild[] = (() => {
+              if (isSuper) {
+                return [
+                  { name: "People", href: "/admin/people", icon: Users },
+                  { name: "Time & Attendance", href: "/admin/time", icon: Clock },
+                  { name: "Screenshots", href: "/admin/screenshots", icon: Camera },
+                  { name: "Tickets", href: "/admin/tickets", icon: Zap },
+                  { name: "Permissions", href: "/admin/permissions", icon: LockKeyhole },
+                  { name: "Checklists", href: "/admin/checklists", icon: ListChecks },
+                  { name: "Profiles", href: "/admin/profiles", icon: IdCard },
+                  { name: "Badges", href: "/admin/badges", icon: Award },
+                  { name: "Leaderboards", href: "/admin/leaderboards", icon: Trophy },
+                  { name: "Impersonation Log", href: "/admin/impersonation", icon: Eye },
+                  { name: "System", href: "/admin/system", icon: Settings },
+                ];
+              }
+              if (isAdminRole) {
+                return [
+                  { name: "People", href: "/admin/people", icon: Users },
+                  { name: "Time & Attendance", href: "/admin/time", icon: Clock },
+                  { name: "Screenshots", href: "/admin/screenshots", icon: Camera },
+                  { name: "Checklists", href: "/admin/checklists", icon: ListChecks },
+                  { name: "Profiles", href: "/admin/profiles", icon: IdCard },
+                  { name: "Badges", href: "/admin/badges", icon: Award },
+                  { name: "System", href: "/admin/system", icon: Settings },
+                ];
+              }
+              if (isManagerRole) {
+                return [
+                  { name: "Team", href: "/admin/people", icon: Users },
+                  { name: "Time & Attendance", href: "/admin/time", icon: Clock },
+                  { name: "Checklists", href: "/admin/checklists", icon: ListChecks },
+                ];
+              }
+              return [];
+            })();
             const groups: NavGroup[] = [
               {
                 id: "workspace",
@@ -387,9 +424,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {
                 id: "admin",
                 label: "Admin",
-                children: adminLabel
-                  ? [{ name: adminLabel, href: "/admin", icon: ShieldAlert } as NavChild]
-                  : [],
+                children: adminChildren,
               },
               {
                 id: "global-admin",
