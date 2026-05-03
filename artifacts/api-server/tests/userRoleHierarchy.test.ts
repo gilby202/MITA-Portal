@@ -251,6 +251,23 @@ test("(203) manager cannot delete a peer manager", async () => {
   assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
 });
 
+test("(203) admin cannot delete themselves (self-delete guard)", async () => {
+  const res = await asUser(ADMIN, {
+    path: `/api/admin/users/${ADMIN}`,
+    method: "DELETE",
+  });
+  assert.equal(res.status, 400, `expected 400, got ${res.status}: ${res.raw}`);
+  assert.match(String(res.body?.message ?? ""), /own account/i);
+});
+
+test("(203) manager cannot delete themselves (self-delete guard)", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${MANAGER}`,
+    method: "DELETE",
+  });
+  assert.equal(res.status, 400, `expected 400, got ${res.status}: ${res.raw}`);
+});
+
 test("(203) admin cannot edit a peer admin", async () => {
   const res = await asUser(ADMIN, {
     path: `/api/admin/users/${PEER_ADMIN}`,
