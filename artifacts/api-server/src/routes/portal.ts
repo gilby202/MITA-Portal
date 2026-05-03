@@ -40,6 +40,8 @@ import {
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
 import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
+import { assertUploadAllowed } from "../lib/uploadPolicy";
+import { z } from "zod";
 import { stripNaEntries, cleanupNaPermissions } from "../lib/permissionsMatrix";
 import {
   renderUserReport,
@@ -1654,6 +1656,31 @@ async function doSeed() {
   `);
   await pool.query(
     "create index if not exists tenant_objects_company_idx on tenant_objects (company_id)",
+  );
+
+  // ── activity_screenshot_upload_grants: per-USER upload grants (Task #192) ─
+  // The tenant_objects table above gates /storage/objects/* by tenant. That
+  // alone does NOT stop a user inside a tenant from learning a peer's
+  // (or another tenant's) object_path and POSTing it as if it were their own
+  // capture. Each row here records that we issued a presigned upload URL for
+  // `object_path` to `user_id`, with a short TTL. The activity-screenshots
+  // POST consumes one row at insert time and refuses any path that wasn't
+  // issued to the submitting user (or whose grant has expired). One-shot:
+  // grant rows are deleted on successful claim.
+  await pool.query(`
+    create table if not exists activity_screenshot_upload_grants (
+      object_path text primary key,
+      user_id text not null,
+      company_id text not null,
+      expires_at timestamptz not null,
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(
+    "create index if not exists ascug_user_idx on activity_screenshot_upload_grants (user_id)",
+  );
+  await pool.query(
+    "create index if not exists ascug_expires_idx on activity_screenshot_upload_grants (expires_at)",
   );
   // Backfill from existing avatar references so previously-uploaded avatars
   // remain reachable after the gate goes live. Idempotent — primary key
@@ -3293,6 +3320,7 @@ const TENANT_WIPE_ORDER = [
   "system_settings",
   "app_settings",
   "tenant_objects",              // ACL registry (Task #193)
+  "activity_screenshot_upload_grants", // per-user upload grants (Task #192)
   "scheduled_report_runs",
   "report_schedules",
   "portal_users",
@@ -4654,6 +4682,103 @@ router.post("/me/acknowledge-monitoring", async (req: AuthedRequest, res) => {
   );
 });
 
+// Short-lived window during which an issued upload grant remains claimable.
+// 10 minutes is comfortably longer than a single capture round trip (PUT to
+// GCS + POST /activity-screenshots) but short enough that a stolen path
+// becomes useless before an attacker can replay it.
+const SCREENSHOT_UPLOAD_GRANT_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * POST /activity-screenshots/upload-url
+ *
+ * Dedicated upload-URL issuance for the activity-monitoring capture loop
+ * (Task #192). Unlike the generic /storage/uploads/request-url, every
+ * issued path is bound to BOTH the caller's tenant (via tenant_objects, so
+ * /storage/objects/* tenant ACL keeps working) AND the caller's user_id
+ * (via activity_screenshot_upload_grants, with a short TTL). The matching
+ * /activity-screenshots POST refuses any object_path that wasn't issued
+ * to the same user — closing the IDOR risk where a leaked path from one
+ * tenant could be attached to a row in another.
+ *
+ * Same gates as the screenshot POST itself: monitoring enabled + user
+ * acknowledged + currently clocked in. We don't want to leak presigned
+ * URLs to someone whose capture POST would have been rejected anyway.
+ */
+const ActivityScreenshotUploadUrlBody = z.object({
+  name: z.string(),
+  size: z.number(),
+  contentType: z.string(),
+});
+
+router.post("/activity-screenshots/upload-url", async (req: AuthedRequest, res) => {
+  const parsed = ActivityScreenshotUploadUrlBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "Missing or invalid required fields" });
+    return;
+  }
+  const body = parsed.data;
+  const decision = assertUploadAllowed(body);
+  if (!decision.ok) {
+    res.status(decision.status).json({ message: decision.error });
+    return;
+  }
+
+  const settings = await getActivityMonitoringSettings();
+  if (!settings.enabled) {
+    res.status(400).json({ message: "Activity monitoring is disabled for this tenant" });
+    return;
+  }
+  const user = req.portalUser!;
+  const ack = await pool.query<{ monitoring_acknowledged_at: string | null }>(
+    "select monitoring_acknowledged_at from portal_users where id = $1",
+    [user.id],
+  );
+  if (!ack.rows[0]?.monitoring_acknowledged_at) {
+    res.status(403).json({ message: "Acknowledgement required" });
+    return;
+  }
+  const open = await pool.query<{ id: string }>(
+    "select id from time_entries where user_id = $1 and clock_out_at is null limit 1",
+    [user.id],
+  );
+  if (!open.rows[0]) {
+    res.status(400).json({ message: "Not clocked in" });
+    return;
+  }
+
+  try {
+    const uploadURL = await objectStorageService.getObjectEntityUploadURL();
+    const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+
+    // Bind to tenant (mirrors /storage/uploads/request-url) AND to user with
+    // a short TTL. Both inserts live in tables without RLS, but this handler
+    // already runs under a tenant GUC, which is fine for these no-RLS tables.
+    await pool.query(
+      "insert into tenant_objects (object_path, company_id) values ($1, $2) on conflict (object_path) do nothing",
+      [objectPath, user.companyId],
+    );
+    await pool.query(
+      `insert into activity_screenshot_upload_grants
+         (object_path, user_id, company_id, expires_at)
+       values ($1, $2, $3, now() + ($4::bigint || ' milliseconds')::interval)
+       on conflict (object_path) do update
+         set user_id = excluded.user_id,
+             company_id = excluded.company_id,
+             expires_at = excluded.expires_at`,
+      [objectPath, user.id, user.companyId, SCREENSHOT_UPLOAD_GRANT_TTL_MS],
+    );
+
+    res.json({
+      uploadURL,
+      objectPath,
+      metadata: { name: body.name, size: body.size, contentType: body.contentType },
+    });
+  } catch (err) {
+    req.log.error({ err }, "activity_screenshot_upload_url.failed");
+    res.status(500).json({ message: "Failed to generate upload URL" });
+  }
+});
+
 router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
   const body = api.RecordActivityScreenshotBody.parse(req.body);
   if (!body.objectPath.startsWith("/objects/")) {
@@ -4681,6 +4806,32 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
     res.status(403).json({ message: "Acknowledgement required" });
     return;
   }
+
+  // SECURITY (Task #192): every submitted object path must match an upload
+  // grant we previously issued to THIS user. Closes the IDOR window where a
+  // leaked /objects/<id> path (from another user / another tenant) could be
+  // attached to this user's screenshot row. Grants TTL out after a few
+  // minutes and are deleted on successful claim (one-shot).
+  const requiredPaths = [body.objectPath];
+  if (body.thumbObjectPath) requiredPaths.push(body.thumbObjectPath);
+  const grants = await pool.query<{ object_path: string }>(
+    `select object_path
+       from activity_screenshot_upload_grants
+      where object_path = any($1::text[])
+        and user_id = $2
+        and expires_at > now()`,
+    [requiredPaths, user.id],
+  );
+  const grantedSet = new Set(grants.rows.map((r) => r.object_path));
+  if (!grantedSet.has(body.objectPath)) {
+    res.status(400).json({ message: "objectPath was not issued to this user (missing or expired upload grant)" });
+    return;
+  }
+  if (body.thumbObjectPath && !grantedSet.has(body.thumbObjectPath)) {
+    res.status(400).json({ message: "thumbObjectPath was not issued to this user (missing or expired upload grant)" });
+    return;
+  }
+
   const newPath = body.routePath ?? "";
   const screenshotId = id("ss");
   // SECURITY: a TOCTOU race exists between checking for an open shift and
@@ -4715,6 +4866,15 @@ router.post("/activity-screenshots", async (req: AuthedRequest, res) => {
   }
   const r = inserted.rows[0];
   const timeEntryId = r.time_entry_id;
+  // One-shot: consume the grants so the same path can't be reused on a
+  // subsequent POST. Also opportunistically GC expired grants for this user
+  // (cheap — index on user_id + a handful of rows in flight at a time).
+  await pool.query(
+    `delete from activity_screenshot_upload_grants
+      where (object_path = any($1::text[]) and user_id = $2)
+         or (user_id = $2 and expires_at <= now())`,
+    [requiredPaths, user.id],
+  );
   // Detect a route change since the previous capture for this shift so the
   // events timeline records when the user navigated to a different page. We
   // do this AFTER the insert so the lookup-then-insert race can't surface a

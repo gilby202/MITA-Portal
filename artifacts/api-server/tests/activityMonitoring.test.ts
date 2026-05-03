@@ -74,6 +74,47 @@ ObjectStorageService.prototype.deleteObjectByEntityPath = async function (
   return true;
 };
 
+// Stub the GCS presigned-URL issuance + path normalization so the new
+// /activity-screenshots/upload-url endpoint (Task #192) can be exercised
+// without a live object-storage backend. Each call mints a unique fake
+// /objects/<uuid> path; the rest of the flow (tenant_objects insert,
+// upload grant insert, POST /activity-screenshots claim) is real DB work.
+let stubUploadCounter = 0;
+const stubUploadPaths: string[] = [];
+const origGetUploadURL = ObjectStorageService.prototype.getObjectEntityUploadURL;
+const origNormalize = ObjectStorageService.prototype.normalizeObjectEntityPath;
+ObjectStorageService.prototype.getObjectEntityUploadURL = async function () {
+  stubUploadCounter += 1;
+  const fakePath = `/objects/test-${RUN}-stub-${stubUploadCounter}`;
+  stubUploadPaths.push(fakePath);
+  return `https://stub.local${fakePath}?signed=1`;
+};
+ObjectStorageService.prototype.normalizeObjectEntityPath = function (
+  rawPath: string,
+): string {
+  // Our stub upload URLs already encode /objects/<id>; pull it back out.
+  const m = rawPath.match(/\/objects\/[^?#]+/);
+  if (m) return m[0];
+  return origNormalize.call(this, rawPath);
+};
+
+// Helper: request a single-use upload grant for `userId` and return the
+// granted /objects/<id> path. Mirrors what the client capture loop does
+// before POST /activity-screenshots.
+async function requestUploadGrant(userId: string): Promise<string> {
+  const r = await api<{ objectPath: string }>(
+    "/activity-screenshots/upload-url",
+    {
+      method: "POST",
+      userId,
+      body: { name: "x.png", size: 100, contentType: "image/png" },
+    },
+  );
+  assert.equal(r.status, 200, `upload-url for ${userId} should be 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+  assert.ok(r.body.objectPath?.startsWith("/objects/"), "objectPath required");
+  return r.body.objectPath;
+}
+
 before(async () => {
   await pool.query("select 1");
   await bootstrap();
@@ -122,6 +163,8 @@ after(async () => {
 
   // Restore the real GCS delete so subsequent suites don't see our stub.
   ObjectStorageService.prototype.deleteObjectByEntityPath = origDelete;
+  ObjectStorageService.prototype.getObjectEntityUploadURL = origGetUploadURL;
+  ObjectStorageService.prototype.normalizeObjectEntityPath = origNormalize;
 
   await withAdminContext(async () => {
     for (const co of [COMPANY_A, COMPANY_B]) {
@@ -220,7 +263,8 @@ test("(1e) capture returns 201 when enabled + ack'd + clocked in", async () => {
   });
   assert.equal(clockIn.status, 200);
 
-  const path = `/objects/test-${RUN}-1`;
+  // Task #192: paths must be issued via the dedicated upload-url endpoint.
+  const path = await requestUploadGrant(TECH_A);
   const res = await api<{ id: string; objectPath: string }>(
     "/activity-screenshots",
     {
@@ -237,6 +281,87 @@ test("(1e) capture returns 201 when enabled + ack'd + clocked in", async () => {
   );
   assert.equal(res.status, 201);
   assert.equal(res.body.objectPath, path);
+});
+
+test("(1f) POST /activity-screenshots rejects an objectPath issued to a different user (Task #192)", async () => {
+  // User B in the same tenant must complete monitoring ack + clock-in so
+  // the cross-user POST gets past the early gates and actually reaches the
+  // grant check. Otherwise we'd be testing a different reject reason.
+  await api("/me/acknowledge-monitoring", {
+    method: "POST",
+    userId: TECH_A2,
+    body: {},
+  });
+  await api("/time-clock/clock-in", { method: "POST", userId: TECH_A2, body: {} });
+
+  // Tech A requests a fresh upload grant — bound to TECH_A only.
+  const aPath = await requestUploadGrant(TECH_A);
+
+  // Tech A2 (same tenant) attempts to attach Tech A's path to their own row.
+  // Must be rejected with 400 — the grant lookup matches user_id, not tenant.
+  const stolen = await api<{ message: string }>("/activity-screenshots", {
+    method: "POST",
+    userId: TECH_A2,
+    body: {
+      objectPath: aPath,
+      routePath: "/dashboard",
+      width: 100,
+      height: 100,
+      bytes: 100,
+    },
+  });
+  assert.equal(stolen.status, 400, `expected 400, got ${stolen.status}: ${JSON.stringify(stolen.body)}`);
+  assert.match(stolen.body.message ?? "", /not issued to this user|upload grant/i);
+
+  // The stolen attempt must NOT consume A's grant — A can still claim it.
+  const ownClaim = await api<{ objectPath: string }>("/activity-screenshots", {
+    method: "POST",
+    userId: TECH_A,
+    body: {
+      objectPath: aPath,
+      routePath: "/dashboard",
+      width: 1280,
+      height: 720,
+      bytes: 100,
+    },
+  });
+  assert.equal(ownClaim.status, 201);
+  assert.equal(ownClaim.body.objectPath, aPath);
+
+  // Replay protection: claiming the same path a second time must fail
+  // because the grant was deleted (one-shot).
+  const replay = await api("/activity-screenshots", {
+    method: "POST",
+    userId: TECH_A,
+    body: {
+      objectPath: aPath,
+      routePath: "/dashboard",
+      width: 1280,
+      height: 720,
+      bytes: 100,
+    },
+  });
+  assert.equal(replay.status, 400);
+
+  // Clean up: clock TECH_A2 back out so they don't bleed an open shift
+  // into later tests that count rows for COMPANY_A.
+  await api("/time-clock/clock-out", { method: "POST", userId: TECH_A2, body: {} });
+});
+
+test("(1g) POST /activity-screenshots rejects an unknown /objects/* path (Task #192)", async () => {
+  const res = await api<{ message: string }>("/activity-screenshots", {
+    method: "POST",
+    userId: TECH_A,
+    body: {
+      objectPath: `/objects/test-${RUN}-never-issued`,
+      routePath: "/dashboard",
+      width: 100,
+      height: 100,
+      bytes: 100,
+    },
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.body.message ?? "", /not issued to this user|upload grant/i);
 });
 
 test("(2) admin list endpoints are tenant-scoped: B sees zero of A's rows", async () => {
@@ -482,8 +607,9 @@ test("(3c) /storage/objects/* enforces tenant ACL on non-screenshot private obje
 test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delete fails", async () => {
   // Seed: ensure tenant A has at least one screenshot row by inserting via
   // the capture endpoint as the clocked-in tech. Use a unique path so we
-  // can isolate the forced-failure target.
-  const failPath = `/objects/test-${RUN}-wipefail`;
+  // can isolate the forced-failure target. Task #192: paths must come from
+  // the dedicated upload-url endpoint so the grant check passes.
+  const failPath = await requestUploadGrant(TECH_A);
   const r = await api(
     "/activity-screenshots",
     {
@@ -505,10 +631,10 @@ test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delet
   failPaths.add(failPath);
 
   // Snapshot row count BEFORE wipe so we can assert nothing was deleted.
-  // We expect 2 rows: 1 from (1e) and 1 from this test's seed. tenantClient
-  // defers COMMIT to res.on("finish"), so poll until both are visible
-  // (otherwise we'd race and observe 1 row pre-wipe but 2 post-wipe,
-  // making the "no deletes" check spuriously fail).
+  // We expect 3 rows pre-wipe: 1 from (1e), 1 from (1f)'s ownClaim, and 1
+  // from this test's seed. tenantClient defers COMMIT to res.on("finish"),
+  // so poll until all are visible (otherwise we'd race and observe fewer
+  // pre-wipe than post-wipe, making the "no deletes" check spuriously fail).
   let beforeRows = 0;
   for (let i = 0; i < 50; i++) {
     const q = await withAdminContext(() =>
@@ -518,10 +644,10 @@ test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delet
       ),
     );
     beforeRows = Number(q.rows[0].c);
-    if (beforeRows >= 2) break;
+    if (beforeRows >= 3) break;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.ok(beforeRows >= 2, `expected ≥2 screenshot rows pre-wipe, got ${beforeRows}`);
+  assert.ok(beforeRows >= 3, `expected ≥3 screenshot rows pre-wipe, got ${beforeRows}`);
 
   // Snapshot a row count from a non-screenshot tenant table so we can
   // also verify the abort is atomic — TENANT_WIPE_ORDER must not run.
@@ -581,15 +707,17 @@ test("(4a) wipeTenantData ABORTS (and retains rows) when an object-storage delet
 
 test("(4) wipeTenantData clears rows AND invokes object-storage delete per row", async () => {
   // Capture two more screenshots so we can verify the wipe clears multiple
-  // rows in one pass. We're already clocked in.
+  // rows in one pass. We're already clocked in. Task #192: each path must
+  // be issued via the upload-url endpoint to pass the grant check.
   for (let i = 2; i <= 3; i++) {
+    const seedPath = await requestUploadGrant(TECH_A);
     const r = await api(
       "/activity-screenshots",
       {
         method: "POST",
         userId: TECH_A,
         body: {
-          objectPath: `/objects/test-${RUN}-${i}`,
+          objectPath: seedPath,
           routePath: "/dashboard",
           width: 1280,
           height: 720,
@@ -607,9 +735,9 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
   // before the next test starts. Poll briefly until the inserts are visible
   // to admin-context reads to avoid a race window between fetch resolution
   // and the underlying transaction commit on the server side.
-  // Tenant has 4 screenshots at this point: 1 from (1e), 1 from (4a)'s
-  // seed (whose wipe failed and rolled back, leaving the row), and 2 we
-  // just inserted above.
+  // Tenant has 5 screenshots at this point: 1 from (1e), 1 from (1f)'s
+  // ownClaim, 1 from (4a)'s seed (whose wipe failed and rolled back,
+  // leaving the row), and 2 we just inserted above.
   let beforeCount = 0;
   for (let i = 0; i < 50; i++) {
     const r = await withAdminContext(() =>
@@ -619,10 +747,10 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
       ),
     );
     beforeCount = Number(r.rows[0].c);
-    if (beforeCount >= 4) break;
+    if (beforeCount >= 5) break;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.equal(beforeCount, 4);
+  assert.equal(beforeCount, 5);
   deletedPaths.length = 0;
 
   // Trigger a tenant wipe via the super_admin Global Admin route. This
@@ -679,11 +807,11 @@ test("(4) wipeTenantData clears rows AND invokes object-storage delete per row",
     "all screenshot event rows for tenant A should be gone",
   );
 
-  // Object-storage delete called exactly 4 times — one per row that existed.
+  // Object-storage delete called exactly 5 times — one per row that existed.
   assert.equal(
     deletedPaths.length,
-    4,
-    `expected 4 GCS deletes, got ${deletedPaths.length}: ${deletedPaths.join(",")}`,
+    5,
+    `expected 5 GCS deletes, got ${deletedPaths.length}: ${deletedPaths.join(",")}`,
   );
   assert.ok(
     deletedPaths.every((p) => p.startsWith(`/objects/test-${RUN}-`)),

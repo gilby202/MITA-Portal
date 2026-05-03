@@ -57,8 +57,13 @@ async function uploadBlob(
   filename: string,
   contentType: string,
 ): Promise<string> {
+  // Task #192: use the dedicated activity-screenshots upload-url endpoint
+  // so the server records (userId → objectPath) with a short TTL. The
+  // matching POST /activity-screenshots refuses any path that wasn't
+  // issued to the same user, which closes the IDOR risk where a leaked
+  // /objects/<id> path could be attached to a row in another tenant.
   const upload = await customFetch<{ uploadURL: string; objectPath: string }>(
-    "/api/storage/uploads/request-url",
+    "/api/activity-screenshots/upload-url",
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
