@@ -131,7 +131,7 @@ export default function Admin() {
                 title="User Directory"
                 description="Create, edit, promote, or deactivate employees. Role changes take effect immediately."
               />
-              <UsersCard currentUserId={session?.user.id ?? ""} />
+              <UsersCard currentUserId={session?.user.id ?? ""} currentUserRole={role} />
             </div>
             <div>
               <SectionHeader

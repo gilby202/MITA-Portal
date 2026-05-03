@@ -72,6 +72,8 @@ import {
   requirePermission,
   requirePermissionDb,
   requireAnyPermission,
+  canAssignRole,
+  canManageUserRole,
 } from "../lib/permissions";
 
 export type { CreateNotificationInput } from "../lib/notificationHelpers";
@@ -12973,8 +12975,14 @@ router.get("/admin/users", requirePermission("manage_users"), async (_req, res) 
 });
 
 router.post("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can create users" }); return; }
+  const actor = req.portalUser!;
   const body = api.CreateUserBody.parse(req.body);
+  // Task #203: actor (with manage_users) may only create users whose role
+  // ranks strictly below their own. Super admins are exempt from the check.
+  if (!canAssignRole(actor.role, body.role)) {
+    res.status(403).json({ message: "You can only assign roles below your own." });
+    return;
+  }
   const userId = id("u");
   try {
     await pool.query("insert into portal_users (id,name,email,role,department,status,pto_balance_hours) values ($1,$2,$3,$4,$5,'active',80)", [userId, body.name, body.email, body.role, body.department]);
@@ -12991,9 +12999,35 @@ router.post("/admin/users", requirePermission("manage_users"), async (req: Authe
 });
 
 router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can edit users" }); return; }
+  const actor = req.portalUser!;
   const params = api.UpdateUserParams.parse(req.params);
   const body = api.UpdateUserBody.parse(req.body);
+  // Task #203: rank-based guards. The actor may only edit a user whose
+  // current role ranks strictly below their own, and may only assign a
+  // new role that also ranks strictly below their own. Self-edit is
+  // always allowed for non-role/non-status fields, but never for role.
+  const isSelf = params.id === actor.id;
+  const targetRow = await pool.query<{ role: Role }>(
+    "select role from portal_users where id = $1",
+    [params.id],
+  );
+  if (!targetRow.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  const targetRole = targetRow.rows[0].role;
+  if (isSelf) {
+    if (body.role && body.role !== actor.role) {
+      res.status(403).json({ message: "You cannot change your own role." });
+      return;
+    }
+  } else {
+    if (!canManageUserRole(actor.role, targetRole)) {
+      res.status(403).json({ message: "You can only edit users below your own role." });
+      return;
+    }
+    if (body.role && body.role !== targetRole && !canAssignRole(actor.role, body.role)) {
+      res.status(403).json({ message: "You can only assign roles below your own." });
+      return;
+    }
+  }
   // Refuse to disable a global super admin via the tenant-scoped admin route.
   // Disabling here triggers Clerk account deletion, which would lock the GSA
   // out of every tenant. GSAs must be managed through the global admin path.
@@ -13058,11 +13092,11 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
 });
 
 router.delete("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can delete users" }); return; }
+  const actor = req.portalUser!;
   const params = api.UpdateUserParams.parse(req.params);
-  if (params.id === req.portalUser!.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
-  const existing = await pool.query<{ id: string; name: string; clerk_id: string | null; global_super_admin: boolean | null }>(
-    "select id, name, clerk_id, global_super_admin from portal_users where id = $1",
+  if (params.id === actor.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
+  const existing = await pool.query<{ id: string; name: string; role: Role; clerk_id: string | null; global_super_admin: boolean | null }>(
+    "select id, name, role, clerk_id, global_super_admin from portal_users where id = $1",
     [params.id],
   );
   if (!existing.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
@@ -13071,6 +13105,11 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   // tenant. GSAs must be managed through the global admin path.
   if (existing.rows[0].global_super_admin) {
     res.status(403).json({ message: "Global super admins cannot be deleted from the tenant admin page." });
+    return;
+  }
+  // Task #203: rank guard — the actor may only delete users below their own role.
+  if (!canManageUserRole(actor.role, existing.rows[0].role)) {
+    res.status(403).json({ message: "You can only delete users below your own role." });
     return;
   }
   const { name: deletedName, clerk_id: clerkId } = existing.rows[0];

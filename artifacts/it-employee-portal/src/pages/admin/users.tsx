@@ -20,10 +20,59 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Pencil, Trash2, Search, UserCircle2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, UserCircle2, Info } from "lucide-react";
 
 const ROLES = Object.values(UserRole) as string[];
+
+// Role hierarchy mirror of artifacts/api-server/src/lib/permissions.ts (Task #203).
+// A user with `manage_users` may only create / edit / delete other users
+// whose role ranks strictly below their own; super_admin is exempt.
+const ROLE_RANK: Record<string, number> = {
+  super_admin: 100,
+  admin: 80,
+  manager: 60,
+  technician: 40,
+  dispatcher: 40,
+  sales: 40,
+  billing: 40,
+  read_only: 20,
+};
+
+function rolesAssignableBy(actorRole: string): string[] {
+  if (actorRole === "super_admin") return ROLES;
+  const a = ROLE_RANK[actorRole] ?? 0;
+  return ROLES.filter((r) => (ROLE_RANK[r] ?? 0) < a);
+}
+
+function canManageTarget(actorRole: string, targetRole: string): boolean {
+  if (actorRole === "super_admin") return true;
+  return (ROLE_RANK[actorRole] ?? 0) > (ROLE_RANK[targetRole] ?? 0);
+}
+
+const ROLE_RANK_TOOLTIP =
+  "You can only assign roles below your own. For example, a manager can create technicians, dispatchers, sales, billing, or read-only users — but not other managers, admins, or super admins.";
+
+const ROLE_PEER_TOOLTIP = "You cannot edit users at or above your own role.";
+
+function InfoTooltip({ text }: { text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          tabIndex={0}
+          aria-label="Role assignment rules"
+          className="inline-flex items-center text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+        >
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-xs whitespace-normal text-left">{text}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -76,7 +125,16 @@ type FormData = {
 
 const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active" };
 
-export function UsersCard({ currentUserId }: { currentUserId: string }) {
+export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: string; currentUserRole: string }) {
+  const assignableRoles = rolesAssignableBy(currentUserRole);
+  // If current actor's default-form role is no longer assignable (e.g. they
+  // are a billing user — though they wouldn't reach this page — or a manager
+  // who doesn't have "technician" in their list, which they always will),
+  // pick the highest-ranked assignable role as the default to keep the
+  // create form in a valid state.
+  const defaultRole = assignableRoles.includes("technician")
+    ? "technician"
+    : assignableRoles[0] ?? "read_only";
   const { data: users = [], isLoading } = useListUsers();
   const { data: settings } = useGetTimeClockSettings();
   const timeoutMinutes = settings?.sessionTimeoutMinutes ?? 30;
@@ -108,7 +166,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const onlineCount = users.filter((u) => u.isOnline).length;
 
   function openCreate() {
-    setForm(EMPTY_FORM);
+    setForm({ ...EMPTY_FORM, role: defaultRole });
     setCreateOpen(true);
   }
 
@@ -170,7 +228,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   }
 
   return (
-    <>
+    <TooltipProvider delayDuration={200}>
       <Card>
         <CardHeader className="pb-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -256,6 +314,20 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                       <span className="inline-flex items-center h-7 px-2 text-xs text-muted-foreground border border-dashed rounded-md w-32 justify-center select-none" title="You cannot change your own role">
                         {ROLE_LABELS[u.role] ?? u.role}
                       </span>
+                    ) : !canManageTarget(currentUserRole, u.role) ? (
+                      // Task #203: target ranks at or above the actor — show
+                      // the role read-only with an explanatory tooltip and
+                      // omit the edit/delete buttons entirely.
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="inline-flex items-center h-7 px-2 text-xs text-muted-foreground border border-dashed rounded-md w-32 justify-center select-none cursor-help">
+                            {ROLE_LABELS[u.role] ?? u.role}
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-xs whitespace-normal text-left">
+                          {ROLE_PEER_TOOLTIP}
+                        </TooltipContent>
+                      </Tooltip>
                     ) : (
                       <Select
                         value={u.role}
@@ -274,26 +346,30 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {ROLES.map((r) => (
+                          {assignableRoles.map((r) => (
                             <SelectItem key={r} value={r} className="text-xs">{ROLE_LABELS[r] ?? r}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                     )}
 
-                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7 text-destructive hover:text-destructive"
-                      onClick={() => setDeleteTarget(u)}
-                      disabled={u.id === currentUserId}
-                      title={u.id === currentUserId ? "Cannot delete yourself" : "Delete user"}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    {(u.id === currentUserId || canManageTarget(currentUserRole, u.role)) && (
+                      <>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-destructive hover:text-destructive"
+                          onClick={() => setDeleteTarget(u)}
+                          disabled={u.id === currentUserId}
+                          title={u.id === currentUserId ? "Cannot delete yourself" : "Delete user"}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -311,7 +387,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <UserFormFields form={form} setField={setField} showStatus={false} splitName />
+            <UserFormFields form={form} setField={setField} showStatus={false} splitName assignableRoles={assignableRoles} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
@@ -340,7 +416,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                 </div>
               </>
             ) : (
-              <UserFormFields form={form} setField={setField} showStatus={true} />
+              <UserFormFields form={form} setField={setField} showStatus={true} assignableRoles={assignableRoles} />
             )}
           </div>
           <DialogFooter>
@@ -366,11 +442,11 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </TooltipProvider>
   );
 }
 
-function UserFormFields({ form, setField, showStatus, splitName }: { form: FormData; setField: (k: keyof FormData, v: string) => void; showStatus: boolean; splitName?: boolean }) {
+function UserFormFields({ form, setField, showStatus, splitName, assignableRoles }: { form: FormData; setField: (k: keyof FormData, v: string) => void; showStatus: boolean; splitName?: boolean; assignableRoles: string[] }) {
   return (
     <>
       {splitName ? (
@@ -400,11 +476,14 @@ function UserFormFields({ form, setField, showStatus, splitName }: { form: FormD
           <Input value={form.department} onChange={(e) => setField("department", e.target.value)} placeholder="IT Support" />
         </div>
         <div className="space-y-1.5">
-          <Label>Role</Label>
+          <Label className="flex items-center gap-1.5">
+            Role
+            <InfoTooltip text={ROLE_RANK_TOOLTIP} />
+          </Label>
           <Select value={form.role} onValueChange={(v) => setField("role", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {ROLES.map((r) => (
+              {assignableRoles.map((r) => (
                 <SelectItem key={r} value={r}>{ROLE_LABELS[r] ?? r}</SelectItem>
               ))}
             </SelectContent>
