@@ -330,6 +330,15 @@ export default function Admin() {
           </TabsList>
 
           <TabsContent value="people" className="space-y-6 mt-4">
+            {isAdmin && (
+              <div>
+                <SectionHeader
+                  title="User Directory"
+                  description="Create, edit, promote, or deactivate employees. You can only assign roles below your own."
+                />
+                <UsersCard currentUserId={session?.user.id ?? ""} currentUserRole={role} />
+              </div>
+            )}
             <div>
               <SectionHeader
                 title="Work Schedules"
