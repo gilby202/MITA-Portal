@@ -43,6 +43,24 @@ const ROLE_LABELS: Record<string, string> = {
   read_only: "Read Only",
 };
 
+// Canonical role hierarchy used to keep the per-role table in a stable order.
+// The server returns rolePerms as Object.values(...) of an unordered SQL result,
+// so its order can shuffle after every upsert. Sorting here pins the rows.
+const ROLE_ORDER = [
+  "super_admin",
+  "admin",
+  "manager",
+  "technician",
+  "dispatcher",
+  "sales",
+  "billing",
+  "read_only",
+];
+const roleRank = (r: string) => {
+  const i = ROLE_ORDER.indexOf(r);
+  return i === -1 ? ROLE_ORDER.length : i;
+};
+
 export default function AdminLeaderboards() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -263,7 +281,9 @@ export default function AdminLeaderboards() {
                 </tr>
               </thead>
               <tbody>
-                {(profileSettingsQuery.data?.rolePerms ?? []).map((row) => (
+                {[...(profileSettingsQuery.data?.rolePerms ?? [])]
+                  .sort((a, b) => roleRank(a.role) - roleRank(b.role))
+                  .map((row) => (
                   <tr key={row.role} className="border-b last:border-0" data-testid={`leaderboard-role-row-${row.role}`}>
                     <td className="py-2 pr-3 font-medium">
                       <Badge variant="outline">{ROLE_LABELS[row.role] ?? row.role}</Badge>
