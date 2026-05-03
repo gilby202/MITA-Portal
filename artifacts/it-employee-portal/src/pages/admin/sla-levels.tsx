@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useListSlaLevels, useCreateSlaLevel, useUpdateSlaLevel, useDeleteSlaLevel } from "@workspace/api-client-react";
+import { useListSlaLevels, useCreateSlaLevel, useUpdateSlaLevel, useDeleteSlaLevel, getListSlaLevelsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -65,7 +65,7 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
       } else {
         await createSla.mutateAsync({ data });
       }
-      qc.invalidateQueries({ queryKey: ["listSlaLevels"] });
+      qc.invalidateQueries({ queryKey: getListSlaLevelsQueryKey() });
       onClose();
     } finally {
       setSaving(false);
@@ -141,7 +141,7 @@ export default function SlaLevelsAdmin() {
 
   async function handleDelete(id: string) {
     await deleteSla.mutateAsync({ id });
-    qc.invalidateQueries({ queryKey: ["listSlaLevels"] });
+    qc.invalidateQueries({ queryKey: getListSlaLevelsQueryKey() });
     setDeleteConfirm(null);
   }
 
