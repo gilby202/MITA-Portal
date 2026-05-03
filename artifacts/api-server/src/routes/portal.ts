@@ -5190,13 +5190,21 @@ router.get("/time-clock/timesheet", async (req: AuthedRequest, res) => {
   const todayIso = new Date().toISOString().slice(0, 10);
   const todayHours = days.find((d) => d.date === todayIso)?.hours ?? 0;
   const weekHours = days.reduce((s, d) => s + d.hours, 0);
-  res.json(api.GetMyTimesheetResponse.parse({
+  // NOTE: do NOT run this through api.GetMyTimesheetResponse.parse(). The
+  // generated zod schema applies z.coerce.date() to every `format: date`
+  // field (orval `coerce.response: ['date']`), which converts our
+  // already-correct YYYY-MM-DD strings into JS Date objects — and then
+  // res.json() serializes those as full ISO timestamps
+  // ("2026-04-27T00:00:00.000Z"), violating the OpenAPI contract that
+  // says these are bare calendar-day strings. We send the literal object
+  // so the wire format matches `format: date`.
+  res.json({
     weekStart: weekStart.toISOString().slice(0, 10),
     weekEnd: new Date(weekEnd.getTime() - 1).toISOString().slice(0, 10),
     weekHours,
     todayHours,
     days,
-  }));
+  });
 });
 
 router.patch("/time-clock/entries/:id", async (req: AuthedRequest, res) => {
