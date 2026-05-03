@@ -4,6 +4,11 @@ import { z } from "zod";
 import { getAuth } from "@clerk/express";
 import { pool } from "@workspace/db";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
+import {
+  assertUploadAllowed,
+  safeDownloadContentType,
+  buildAttachmentContentDisposition,
+} from "../lib/uploadPolicy";
 import { withAdminContext } from "./portal";
 
 // Defense-in-depth gate for /storage/* private routes. Mirrors the bypass
@@ -129,6 +134,16 @@ router.post(
     const caller = await resolveStorageCaller(req);
     if (!caller) {
       res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+
+    // Reject HTML/SVG/script uploads and oversized files BEFORE we issue
+    // a presigned URL or touch tenant_objects. Without this, an attacker
+    // can upload arbitrary HTML and trick a same-tenant teammate into
+    // executing it at the portal origin via /storage/objects/* (Task #199).
+    const decision = assertUploadAllowed(parsed.data);
+    if (!decision.ok) {
+      res.status(decision.status).json({ error: decision.error });
       return;
     }
 
@@ -274,6 +289,22 @@ router.get(
 
       res.status(response.status);
       response.headers.forEach((value, key) => res.setHeader(key, value));
+
+      // Defense-in-depth (Task #199): override the stored Content-Type so
+      // attacker-uploaded HTML/SVG/JS that predates the upload allowlist —
+      // or anything GCS happens to return as text/html — cannot execute
+      // at the portal origin. Always force download with a sanitized
+      // filename and disable MIME sniffing.
+      const storedType = response.headers.get("Content-Type");
+      res.setHeader("Content-Type", safeDownloadContentType(storedType));
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      // The basename of the URL is a UUID — fine as a default filename;
+      // it just tells the browser "save, don't render".
+      const filenameHint = wildcardPath.split("/").pop() ?? null;
+      res.setHeader(
+        "Content-Disposition",
+        buildAttachmentContentDisposition(filenameHint),
+      );
 
       if (response.body) {
         const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);

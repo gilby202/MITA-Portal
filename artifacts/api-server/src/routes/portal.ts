@@ -40,6 +40,7 @@ import {
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
 import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
+import { safeDownloadContentType, buildAttachmentContentDisposition } from "../lib/uploadPolicy";
 import {
   renderUserReport,
   type ReportType,
@@ -4808,6 +4809,18 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
     const response = await objectStorageService.downloadObject(file);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
+    // Defense-in-depth (Task #199): an attacker could theoretically point
+    // a screenshot row at an attacker-uploaded object whose stored
+    // Content-Type is text/html / image/svg+xml etc. Strip dangerous types
+    // and force download so admins/managers viewing screenshots cannot be
+    // induced to execute attacker HTML at the portal origin.
+    const storedType = response.headers.get("Content-Type");
+    res.setHeader("Content-Type", safeDownloadContentType(storedType));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader(
+      "Content-Disposition",
+      buildAttachmentContentDisposition(`screenshot-${req.params.id}.jpg`),
+    );
     if (response.body) {
       const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
       nodeStream.pipe(res);
