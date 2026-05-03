@@ -4242,17 +4242,34 @@ router.get("/dashboard", async (req: AuthedRequest, res) => {
   const notifications = await listNotifications(user);
   const checklist = await todayChecklist(user);
   const teamActivity = (await listActivityItems(user)).slice(0, 8);
+  // "Logged in" = active team members whose presence ping is still within
+  // the configured session timeout window. Mirrors the rule used by the
+  // /presence endpoint and the Users page online dot. Excludes GSA
+  // platform-support users from the team-member counts so customer
+  // dashboards don't include Replit support presence in their headcount.
+  const settingsForCounts = await getCachedSettings();
+  const onlineWindowMinutes = settingsForCounts.sessionTimeoutMinutes ?? 30;
   const counts = await pool.query(`
     select
       (select count(*)::int from tickets where status not in ('Resolved','Closed')) as open_tickets,
       (select count(*)::int from tickets where assigned_to_id is null and status not in ('Resolved','Closed')) as unassigned_tickets,
       (select count(*)::int from tickets where due_date < now() and status not in ('Resolved','Closed')) as overdue_tickets,
       (select count(*)::int from tasks where due_date < now() and status not in ('Completed','Cancelled')) as overdue_tasks,
-      (select count(*)::int from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))) as unread_notifications
-  `, [user.id, user.role]);
+      (select count(*)::int from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))) as unread_notifications,
+      (select count(*)::int from portal_users
+         where status = 'active'
+           and coalesce(global_super_admin, false) = false) as total_team_members,
+      (select count(*)::int from portal_users
+         where status = 'active'
+           and coalesce(global_super_admin, false) = false
+           and last_activity_at is not null
+           and last_activity_at > now() - ($3 || ' minutes')::interval) as logged_in_team_members
+  `, [user.id, user.role, String(onlineWindowMinutes)]);
   const c = counts.rows[0];
   res.json(api.GetDashboardResponse.parse({
     metrics: [
+      { label: "Total team members", value: c.total_team_members, tone: "neutral" },
+      { label: "Logged in now", value: c.logged_in_team_members, tone: "positive" },
       { label: "Open tickets", value: c.open_tickets, tone: "blue" },
       { label: "Unassigned", value: c.unassigned_tickets, tone: "amber" },
       { label: "Overdue tickets", value: c.overdue_tickets, tone: "red" },
