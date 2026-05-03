@@ -13460,9 +13460,12 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
-  const result = await pool.query(
-    "select * from portal_users order by department, name",
+router.get("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const result = await withAdminContext(() =>
+    pool.query(
+      "select * from portal_users where company_id = $1 and (global_super_admin is null or global_super_admin = false) order by department, name",
+      [req.portalUser!.companyId],
+    ),
   );
   const settings = await getCachedSettings();
   const timeoutMinutes = settings.sessionTimeoutMinutes ?? 30;
