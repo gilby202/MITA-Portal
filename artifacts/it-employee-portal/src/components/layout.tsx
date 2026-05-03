@@ -28,6 +28,8 @@ import {
   Globe,
   ClipboardList,
   Building2,
+  ChevronDown,
+  type LucideIcon,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import {
@@ -69,36 +71,62 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/user-avatar";
 
-const navigation = [
-  { name: "Dashboard", href: "/portal", icon: LayoutDashboard },
-  { name: "Tickets", href: "/tickets", icon: Ticket },
-  { name: "Team", href: "/team", icon: UserCheck },
-  { name: "Clients", href: "/clients", icon: Users },
-  { name: "Tasks", href: "/tasks", icon: CheckSquare },
-  { name: "Schedule", href: "/schedule", icon: Calendar },
-  { name: "Announcements", href: "/announcements", icon: Megaphone },
-  { name: "SOPs", href: "/sops", icon: FileText },
-  { name: "Assets", href: "/assets", icon: Monitor },
-  { name: "Notifications", href: "/notifications", icon: Bell },
-  { name: "PTO", href: "/pto", icon: CalendarOff },
-  { name: "Checklists", href: "/checklists", icon: ListChecks },
-  { name: "Activity", href: "/activity", icon: Activity },
-  { name: "Reports", href: "/reports", icon: BarChart3 },
-];
+type NavChild = {
+  name: string;
+  href: string;
+  icon: LucideIcon;
+  testId?: string;
+};
 
-// Permission-gated nav entries. Each item is shown only when the current user
-// has the listed (feature, action) permission via the foundation permission
-// system, so disabling the feature or removing a role's access also hides it
-// from the sidebar.
-const gatedNavigation = [
-  { name: "Leaderboards", href: "/leaderboards", icon: Trophy, feature: "leaderboards", action: "view" },
-] as const;
+type NavGroup = {
+  id: string;
+  label: string;
+  children: NavChild[];
+};
 
 const ADMIN_LABEL: Record<string, string> = {
   super_admin: "Super Admin",
   admin: "Admin",
   manager: "Manager",
 };
+
+function SidebarGroup({
+  group,
+  expanded,
+  onToggle,
+  children,
+}: {
+  group: NavGroup;
+  expanded: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const panelId = `sidebar-group-${group.id}`;
+  return (
+    <div className="pt-2 first:pt-0">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-md"
+        data-testid={`sidebar-group-toggle-${group.id}`}
+      >
+        <span>{group.label}</span>
+        <ChevronDown
+          size={14}
+          className={`transition-transform ${expanded ? "" : "-rotate-90"}`}
+          aria-hidden="true"
+        />
+      </button>
+      {expanded && (
+        <div id={panelId} className="space-y-1 mt-1">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
@@ -179,6 +207,38 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isGSA = Boolean(session?.user.globalSuperAdmin);
   const gsaViewingCompany = session?.gsaViewingCompany ?? null;
 
+  // Per-user persistence of which sidebar groups are expanded. Defaults to
+  // expanded on first load; the active route's group is auto-expanded
+  // regardless of stored state (handled at render time).
+  const userId = session?.user.id ?? null;
+  const groupsStorageKey = userId ? `sidebar-groups:${userId}` : null;
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!groupsStorageKey || typeof window === "undefined") {
+      setOpenGroups({});
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(groupsStorageKey);
+      setOpenGroups(raw ? (JSON.parse(raw) as Record<string, boolean>) : {});
+    } catch {
+      setOpenGroups({});
+    }
+  }, [groupsStorageKey]);
+  const toggleGroup = (id: string, isOpen: boolean) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: !isOpen };
+      if (groupsStorageKey && typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(groupsStorageKey, JSON.stringify(next));
+        } catch {
+          /* ignore quota/disabled storage */
+        }
+      }
+      return next;
+    });
+  };
+
   // Only fetch the user list when the real super admin is NOT impersonating
   // (during impersonation req.portalUser = target user whose role may block /admin/users).
   const { data: allUsers } = useListUsers({
@@ -256,94 +316,142 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
+        <div className="flex-1 overflow-y-auto py-4 px-3">
           {(() => {
             const role = session?.user.role ?? "";
             const adminLabel = ADMIN_LABEL[role];
-            const gatedAllowed: Record<string, boolean> = {
-              leaderboards: canViewLeaderboards,
+            const isChildVisible = (href: string): boolean => {
+              switch (href) {
+                case "/leaderboards":
+                  return canViewLeaderboards;
+                case "/admin":
+                  return Boolean(adminLabel);
+                case "/global/companies":
+                case "/global/audit":
+                  return isGSA;
+                default:
+                  return true;
+              }
             };
-            const visibleGated = gatedNavigation
-              .filter((item) => gatedAllowed[item.feature])
-              .map(({ feature: _f, action: _a, ...rest }) => rest);
-            const baseItems = [...navigation, ...visibleGated];
-            const allItems = adminLabel
-              ? [...baseItems, { name: adminLabel, href: "/admin", icon: ShieldAlert }]
-              : baseItems;
-            return allItems.map((item) => {
-              const isActive = location === item.href || location.startsWith(item.href + "/");
-              const isNotifications = item.href === "/notifications";
-              const showBadge = isNotifications && unreadCount > 0;
+            const groups: NavGroup[] = [
+              {
+                id: "workspace",
+                label: "Workspace",
+                children: [
+                  { name: "Dashboard", href: "/portal", icon: LayoutDashboard },
+                  { name: "Activity", href: "/activity", icon: Activity },
+                  { name: "Notifications", href: "/notifications", icon: Bell, testId: "nav-notifications" },
+                ],
+              },
+              {
+                id: "people",
+                label: "People",
+                children: [
+                  { name: "Team", href: "/team", icon: UserCheck },
+                  { name: "Clients", href: "/clients", icon: Users },
+                ],
+              },
+              {
+                id: "work",
+                label: "Work",
+                children: [
+                  { name: "Tickets", href: "/tickets", icon: Ticket },
+                  { name: "Tasks", href: "/tasks", icon: CheckSquare },
+                  { name: "Checklists", href: "/checklists", icon: ListChecks },
+                  { name: "Schedule", href: "/schedule", icon: Calendar },
+                  { name: "PTO", href: "/pto", icon: CalendarOff },
+                ],
+              },
+              {
+                id: "knowledge",
+                label: "Knowledge",
+                children: [
+                  { name: "SOPs", href: "/sops", icon: FileText },
+                  { name: "Announcements", href: "/announcements", icon: Megaphone },
+                ],
+              },
+              {
+                id: "operations",
+                label: "Operations",
+                children: [
+                  { name: "Assets", href: "/assets", icon: Monitor },
+                  { name: "Reports", href: "/reports", icon: BarChart3 },
+                  { name: "Leaderboards", href: "/leaderboards", icon: Trophy },
+                ],
+              },
+              {
+                id: "admin",
+                label: "Admin",
+                children: [
+                  ...(adminLabel
+                    ? [{ name: adminLabel, href: "/admin", icon: ShieldAlert } as NavChild]
+                    : []),
+                  { name: "Companies", href: "/global/companies", icon: Building2 },
+                  { name: "Audit Log", href: "/global/audit", icon: ClipboardList },
+                ],
+              },
+            ];
+            const isItemActive = (href: string) =>
+              location === href || location.startsWith(href + "/");
+            return groups.map((group) => {
+              const visibleChildren = group.children.filter((c) => isChildVisible(c.href));
+              if (visibleChildren.length === 0) return null;
+              const groupHasActive = visibleChildren.some((c) => isItemActive(c.href));
+              const stored = openGroups[group.id];
+              const expanded = (stored ?? true) || groupHasActive;
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-label={showBadge ? `${item.name}, ${unreadCount} unread` : undefined}
-                  className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                    isActive
-                      ? "bg-primary/10 text-primary"
-                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
-                  }`}
-                  onClick={() => setSidebarOpen(false)}
-                  data-testid={isNotifications ? "nav-notifications" : undefined}
+                <SidebarGroup
+                  key={group.id}
+                  group={group}
+                  expanded={expanded}
+                  onToggle={() => toggleGroup(group.id, expanded)}
                 >
-                  <span className="relative shrink-0">
-                    <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
-                    {showBadge && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center ring-2 ring-white dark:ring-gray-950"
-                        data-testid="badge-unread-icon"
+                  {visibleChildren.map((item) => {
+                    const isActive = isItemActive(item.href);
+                    const isNotifications = item.href === "/notifications";
+                    const showBadge = isNotifications && unreadCount > 0;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        aria-label={showBadge ? `${item.name}, ${unreadCount} unread` : undefined}
+                        className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                          isActive
+                            ? "bg-primary/10 text-primary"
+                            : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
+                        }`}
+                        onClick={() => setSidebarOpen(false)}
+                        data-testid={item.testId}
                       >
-                        {unreadLabel}
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex-1">{item.name}</span>
-                  {showBadge && (
-                    <span
-                      aria-hidden="true"
-                      className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold"
-                      data-testid="badge-unread-count"
-                    >
-                      {unreadLabel}
-                    </span>
-                  )}
-                </Link>
+                        <span className="relative shrink-0">
+                          <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
+                          {showBadge && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center ring-2 ring-white dark:ring-gray-950"
+                              data-testid="badge-unread-icon"
+                            >
+                              {unreadLabel}
+                            </span>
+                          )}
+                        </span>
+                        <span className="flex-1">{item.name}</span>
+                        {showBadge && (
+                          <span
+                            aria-hidden="true"
+                            className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold"
+                            data-testid="badge-unread-count"
+                          >
+                            {unreadLabel}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </SidebarGroup>
               );
             });
           })()}
-
-          {/* Global Admin section — only visible to Global Super Admin */}
-          {isGSA && (
-            <div className="pt-3">
-              <p className="px-3 mb-1 text-[10px] font-semibold uppercase tracking-wider text-violet-500 dark:text-violet-400 flex items-center gap-1">
-                <Globe className="h-3 w-3" />
-                Global Admin
-              </p>
-              {[
-                { name: "Companies", href: "/global/companies", icon: Building2 },
-                { name: "Audit Log", href: "/global/audit", icon: ClipboardList },
-              ].map((item) => {
-                const isActive = location === item.href || location.startsWith(item.href + "/");
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                      isActive
-                        ? "bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300"
-                        : "text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/30"
-                    }`}
-                    onClick={() => setSidebarOpen(false)}
-                  >
-                    <item.icon size={18} />
-                    <span>{item.name}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
         </div>
 
         <div className="p-4 border-t border-gray-200 dark:border-gray-800">
