@@ -12879,6 +12879,34 @@ router.get("/activity", async (req: AuthedRequest, res) => {
   res.json(api.ListActivityResponse.parse(items));
 });
 
+// DELETE /activity — wipe the activity log for the caller's company.
+// Restricted to super_admin. Tenant RLS confines the DELETE to the current
+// company's rows, so a super_admin in company A cannot affect company B.
+// We re-record the clear action immediately afterwards so the audit trail
+// is never empty and the wipe itself is preserved + attributable.
+router.delete("/activity", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  if (user.role !== "super_admin") {
+    res.status(403).json({ message: "Only super admins can clear the activity log." });
+    return;
+  }
+  // RLS-scoped delete; counts the rows that were actually removed.
+  const result = await pool.query<{ id: string }>("delete from activity_logs returning id");
+  const deleted = result.rowCount ?? result.rows.length;
+  // Re-seed the audit trail with the wipe itself. Use audit() so the
+  // impersonation-aware actor is recorded.
+  await audit(
+    user.id,
+    "activity_log_clear",
+    "activity_log",
+    user.companyId,
+    `Cleared activity log (${deleted} event${deleted === 1 ? "" : "s"})`,
+    { deleted },
+  );
+  req.log.info({ deleted, companyId: user.companyId, actorId: user.id }, "activity.cleared");
+  res.json(api.ClearActivityLogResponse.parse({ deleted }));
+});
+
 router.get("/reports/overview", requirePermission("reporting"), async (_req, res) => {
   const time = await pool.query("select u.name as label, coalesce(sum(extract(epoch from (coalesce(te.clock_out_at, now()) - te.clock_in_at))/3600),0)::float as value from portal_users u left join time_entries te on te.user_id = u.id group by u.name order by value desc limit 8");
   const status = await pool.query("select status as label, count(*)::int as value from tickets group by status order by value desc");

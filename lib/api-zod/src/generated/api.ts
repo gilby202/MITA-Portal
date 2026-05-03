@@ -4640,6 +4640,23 @@ export const ListActivityResponseItem = zod.object({
 export const ListActivityResponse = zod.array(ListActivityResponseItem);
 
 /**
+ * Destructively deletes every activity_logs row scoped to the caller's
+company. Restricted to `super_admin`. The clear action itself is
+re-recorded immediately afterwards so the audit trail is never empty
+and the operator who issued the wipe is captured. Cross-company
+rows are unaffected (tenant RLS).
+
+ * @summary Clear the activity log for the current company
+ */
+export const ClearActivityLogResponse = zod.object({
+  deleted: zod
+    .number()
+    .describe(
+      "Number of activity_logs rows deleted (excludes the audit row recorded for the clear action itself).",
+    ),
+});
+
+/**
  * @summary Management reports overview
  */
 export const GetReportsOverviewResponse = zod.object({

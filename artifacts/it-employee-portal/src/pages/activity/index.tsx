@@ -1,7 +1,17 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { listActivity, useGetSession } from "@workspace/api-client-react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { listActivity, clearActivityLog, useGetSession } from "@workspace/api-client-react";
 import type { ActivityItem } from "@workspace/api-client-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -244,6 +254,7 @@ export default function Activity() {
   const { data: session } = useGetSession();
   const role = session?.user.role ?? "";
   const isPrivileged = role === "super_admin" || role === "admin" || role === "manager";
+  const canClearLog = role === "super_admin";
 
   const PAGE_SIZE = 120;
   type ActivityCursor = { before: string; beforeId: string } | undefined;
@@ -368,7 +379,31 @@ export default function Activity() {
       : `${actionFilter.length} actions`;
 
   const { toast } = useToast();
+  const qc = useQueryClient();
   const canExport = isPrivileged;
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  const handleClearLog = async () => {
+    setClearing(true);
+    try {
+      const result = await clearActivityLog();
+      // Refetch from page 1 — the wipe + re-recorded clear entry replaces
+      // every cached page.
+      await qc.invalidateQueries({ queryKey: ["/api/activity", { limit: PAGE_SIZE }] });
+      await refetch();
+      toast({
+        title: "Activity log cleared",
+        description: `${result.deleted} event${result.deleted === 1 ? "" : "s"} removed. The clear action itself was recorded.`,
+      });
+      setClearOpen(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error";
+      toast({ title: "Could not clear log", description: msg, variant: "destructive" });
+    } finally {
+      setClearing(false);
+    }
+  };
   // CSV is built client-side from the same `filtered` view the user sees on
   // screen, so every active filter (search, date, action, entity, actor) is
   // honoured naturally — the canonical "what auditors are looking at right
@@ -404,36 +439,80 @@ export default function Activity() {
               : "Your recent actions across the portal."}
           </p>
         </div>
-        {canExport && (
-          <TooltipProvider delayDuration={200}>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* span wrapper so the tooltip still fires when the button is disabled */}
-                <span className="inline-flex">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleExportCsv}
-                    disabled={isLoading || filtered.length === 0}
-                    data-testid="activity-export-csv"
-                    aria-label="Export activity log to CSV"
-                  >
-                    <Download className="h-4 w-4 mr-2" />
-                    Export CSV
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {filtered.length === 0
-                  ? "Nothing to export with the current filters."
-                  : hasNextPage
-                  ? `Exports the ${filtered.length} event${filtered.length === 1 ? "" : "s"} currently shown. Load older events first to include them.`
-                  : `Exports the ${filtered.length} event${filtered.length === 1 ? "" : "s"} matching your filters.`}
-              </TooltipContent>
-            </Tooltip>
-          </TooltipProvider>
-        )}
+        <div className="flex items-center gap-2">
+          {canExport && (
+            <TooltipProvider delayDuration={200}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {/* span wrapper so the tooltip still fires when the button is disabled */}
+                  <span className="inline-flex">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportCsv}
+                      disabled={isLoading || filtered.length === 0}
+                      data-testid="activity-export-csv"
+                      aria-label="Export activity log to CSV"
+                    >
+                      <Download className="h-4 w-4 mr-2" />
+                      Export CSV
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {filtered.length === 0
+                    ? "Nothing to export with the current filters."
+                    : hasNextPage
+                    ? `Exports the ${filtered.length} event${filtered.length === 1 ? "" : "s"} currently shown. Load older events first to include them.`
+                    : `Exports the ${filtered.length} event${filtered.length === 1 ? "" : "s"} matching your filters.`}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+          {canClearLog && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setClearOpen(true)}
+              disabled={isLoading || totalUnfiltered === 0}
+              data-testid="activity-clear-log"
+              aria-label="Clear activity log"
+              className="text-red-600 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950 border-red-200 dark:border-red-900"
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              Clear log
+            </Button>
+          )}
+        </div>
       </div>
+
+      {canClearLog && (
+        <AlertDialog open={clearOpen} onOpenChange={setClearOpen}>
+          <AlertDialogContent data-testid="activity-clear-log-dialog">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Clear the entire activity log?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This permanently deletes every audit event for your company.
+                This cannot be undone. The clear action itself will be
+                re-recorded so the wipe stays attributable.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={clearing} data-testid="activity-clear-log-cancel">
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => { e.preventDefault(); void handleClearLog(); }}
+                disabled={clearing}
+                data-testid="activity-clear-log-confirm"
+                className="bg-red-600 text-white hover:bg-red-700 focus:ring-red-600"
+              >
+                {clearing ? "Clearing..." : "Yes, clear log"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
 
       <Card>
         <CardContent className="p-4">

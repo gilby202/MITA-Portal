@@ -58,6 +58,7 @@ import type {
   ChecklistTemplate,
   ChecklistTemplateUpdateInput,
   ClaimCompanyInput,
+  ClearActivityLogResult,
   ClerkOrphansResult,
   Client,
   ClientContact,
@@ -12240,6 +12241,93 @@ export function useListActivity<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Destructively deletes every activity_logs row scoped to the caller's
+company. Restricted to `super_admin`. The clear action itself is
+re-recorded immediately afterwards so the audit trail is never empty
+and the operator who issued the wipe is captured. Cross-company
+rows are unaffected (tenant RLS).
+
+ * @summary Clear the activity log for the current company
+ */
+export const getClearActivityLogUrl = () => {
+  return `/api/activity`;
+};
+
+export const clearActivityLog = async (
+  options?: RequestInit,
+): Promise<ClearActivityLogResult> => {
+  return customFetch<ClearActivityLogResult>(getClearActivityLogUrl(), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getClearActivityLogMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearActivityLog>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof clearActivityLog>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["clearActivityLog"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof clearActivityLog>>,
+    void
+  > = () => {
+    return clearActivityLog(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ClearActivityLogMutationResult = NonNullable<
+  Awaited<ReturnType<typeof clearActivityLog>>
+>;
+
+export type ClearActivityLogMutationError = ErrorType<void>;
+
+/**
+ * @summary Clear the activity log for the current company
+ */
+export const useClearActivityLog = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof clearActivityLog>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof clearActivityLog>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getClearActivityLogMutationOptions(options));
+};
 
 /**
  * @summary Management reports overview

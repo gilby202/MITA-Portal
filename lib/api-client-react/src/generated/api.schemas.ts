@@ -2306,6 +2306,11 @@ export interface ChecklistDefaultTemplate {
   configured: boolean;
 }
 
+export interface ClearActivityLogResult {
+  /** Number of activity_logs rows deleted (excludes the audit row recorded for the clear action itself). */
+  deleted: number;
+}
+
 export interface ReportsOverview {
   timeByEmployee: MetricCard[];
   ticketStatus: MetricCard[];

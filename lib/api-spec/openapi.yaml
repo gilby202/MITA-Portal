@@ -2488,6 +2488,25 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/ActivityItem"
+    delete:
+      operationId: clearActivityLog
+      tags: [portal]
+      summary: Clear the activity log for the current company
+      description: |
+        Destructively deletes every activity_logs row scoped to the caller's
+        company. Restricted to `super_admin`. The clear action itself is
+        re-recorded immediately afterwards so the audit trail is never empty
+        and the operator who issued the wipe is captured. Cross-company
+        rows are unaffected (tenant RLS).
+      responses:
+        "200":
+          description: Number of rows deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClearActivityLogResult"
+        "403":
+          description: Caller is not a super_admin
   /reports/overview:
     get:
       operationId: getReportsOverview
@@ -5952,6 +5971,13 @@ components:
         summary: { type: string }
         createdAt: { type: string }
       required: [id, actorId, actorName, action, entityType, entityId, summary, createdAt]
+    ClearActivityLogResult:
+      type: object
+      properties:
+        deleted:
+          type: integer
+          description: Number of activity_logs rows deleted (excludes the audit row recorded for the clear action itself).
+      required: [deleted]
     ReportsOverview:
       type: object
       properties:
