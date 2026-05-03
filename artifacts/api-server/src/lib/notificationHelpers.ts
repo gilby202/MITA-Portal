@@ -55,6 +55,7 @@ export function defaultLinkFor(
     // Asset notifications today are all "this was assigned to you", so deep
     // link to the recipient's own filtered list rather than the whole inventory.
     case "asset": return "/assets?mine=1";
+    case "user": return `/users/${entityId}`;
     case "pto": return "/pto";
     case "sop": return "/sops";
     default: return null;

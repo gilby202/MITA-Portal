@@ -38,6 +38,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
+import { MentionText } from "@/components/mention-text";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -1710,7 +1712,7 @@ function AboutCard({ profile }: { profile: PublicProfile }) {
         <CardTitle className="text-base">About</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {profile.bio && <p className="text-sm whitespace-pre-wrap">{profile.bio}</p>}
+        {profile.bio && <p className="text-sm"><MentionText body={profile.bio} /></p>}
         {profile.skills && profile.skills.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {profile.skills.map((s, i) => (
@@ -1788,7 +1790,7 @@ function EditOwnProfileCard({ profile, canEdit, onSaved }: { profile: PublicProf
         </div>
         <div className="space-y-1">
           <Label>Bio</Label>
-          <Textarea value={bio} onChange={(e) => setBio(e.target.value)} rows={4} maxLength={2000} />
+          <MentionInput value={bio} onChange={setBio} rows={4} placeholder="Tell your team about yourself — type @ to mention a teammate" data-testid="input-profile-bio" />
         </div>
         <div className="space-y-1">
           <Label>Skills (comma-separated)</Label>

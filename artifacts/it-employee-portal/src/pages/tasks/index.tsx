@@ -26,6 +26,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Search, Plus, CheckCircle2, AlertTriangle, Repeat, Clock, Ticket as TicketIcon, MoreVertical, Pencil, Pause, Play, Trash2, ChevronRight, Zap, History, User as UserIcon, Calendar as CalendarIcon } from "lucide-react";
 import {
@@ -395,7 +396,7 @@ function TaskDialog({ open, onClose, task, canEdit }: TaskDialogProps) {
 
           <div className="space-y-1.5">
             <Label>Notes</Label>
-            <Textarea value={form.notes} onChange={e => set("notes", e.target.value)} placeholder="Any context for this task..." rows={3} disabled={disabled} />
+            <MentionInput value={form.notes} onChange={(next) => set("notes", next)} placeholder="Any context for this task… type @ to mention" rows={3} disabled={disabled} data-testid="input-task-notes" />
           </div>
 
           {canEdit && form.assignType === "employee" && form.assignedToId && (

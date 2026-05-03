@@ -420,7 +420,7 @@ export default function TicketDetail() {
           {ticket.description && (
             <div className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5">
               <h3 className="font-semibold text-sm mb-3 text-gray-700 dark:text-gray-300">Description</h3>
-              <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{ticket.description}</p>
+              <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed"><MentionText body={ticket.description} /></p>
             </div>
           )}
 
@@ -807,7 +807,7 @@ export default function TicketDetail() {
           {ticket.internalNotes && (
             <div className="bg-amber-50 dark:bg-amber-900/10 rounded-xl border border-amber-200 dark:border-amber-800 p-4">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 mb-2">Internal Notes</h3>
-              <p className="text-sm text-amber-800 dark:text-amber-300 whitespace-pre-wrap">{ticket.internalNotes}</p>
+              <p className="text-sm text-amber-800 dark:text-amber-300"><MentionText body={ticket.internalNotes} /></p>
             </div>
           )}
         </div>

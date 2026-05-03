@@ -19,6 +19,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
+import { MentionText } from "@/components/mention-text";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -614,11 +616,12 @@ export default function ClientDetail() {
           {canManage && (
             <Card>
               <CardContent className="p-4 space-y-3">
-                <Textarea
+                <MentionInput
                   value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="Add a note..."
+                  onChange={setNoteText}
+                  placeholder="Add a note… type @ to mention"
                   rows={3}
+                  data-testid="input-client-note"
                 />
                 <div className="flex items-center justify-between">
                   <Select value={noteVis} onValueChange={setNoteVis}>
@@ -648,7 +651,7 @@ export default function ClientDetail() {
               {client.notes.map((note: any) => (
                 <Card key={note.id}>
                   <CardContent className="p-4">
-                    <p className="text-sm whitespace-pre-wrap">{note.body}</p>
+                    <p className="text-sm"><MentionText body={note.body} /></p>
                     <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                       <span>{note.createdByName}</span>
                       <span>·</span>

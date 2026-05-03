@@ -1143,13 +1143,35 @@ async function notifyUsers(opts: {
  * comment" / "new announcement" notification for the same people and avoid
  * double-pinging.
  */
+type MentionEntityType = "ticket" | "announcement" | "task" | "client" | "asset" | "user";
+
+const MENTION_ENTITY_PROSE: Record<MentionEntityType, { surface: string; noun: string }> = {
+  ticket:       { surface: "on",  noun: "ticket" },
+  announcement: { surface: "in",  noun: "announcement" },
+  task:         { surface: "on",  noun: "task" },
+  client:       { surface: "in",  noun: "client note" },
+  asset:        { surface: "on",  noun: "asset" },
+  user:         { surface: "on",  noun: "profile" },
+};
+
+function mentionLinkFor(entityType: MentionEntityType, entityId: string): string {
+  switch (entityType) {
+    case "ticket":       return `/tickets/${entityId}`;
+    case "announcement": return `/announcements`;
+    case "task":         return `/tasks`;
+    case "client":       return `/clients/${entityId}`;
+    case "asset":        return `/assets`;
+    case "user":         return `/users/${entityId}`;
+  }
+}
+
 async function notifyMentions(opts: {
   body: string;
   actorId: string;
   actorName: string;
   /** Short context string used in the notification title (e.g. "ticket: Printer offline"). */
   contextLabel: string;
-  entityType: "ticket" | "announcement";
+  entityType: MentionEntityType;
   entityId: string;
   /**
    * Authz gate. We don't want a sender to leak the existence/title of a
@@ -1177,14 +1199,17 @@ async function notifyMentions(opts: {
     ? valid.rows.filter((r) => opts.allowedRoles!.has(r.role)).map((r) => r.id)
     : valid.rows.map((r) => r.id);
   if (recipients.length === 0) return new Set();
-  const surface = opts.entityType === "ticket" ? "on" : "in";
-  const noun = opts.entityType === "ticket" ? "ticket" : "announcement";
-  const link = opts.entityType === "ticket" ? `/tickets/${opts.entityId}` : `/announcements`;
+  const { surface, noun } = MENTION_ENTITY_PROSE[opts.entityType];
+  const link = mentionLinkFor(opts.entityType, opts.entityId);
+  // Strip a leading "<entityType>: " prefix if the caller already namespaced
+  // the contextLabel — keeps titles like "Alice mentioned you on ticket: X"
+  // instead of "...on ticket: ticket: X".
+  const cleanLabel = opts.contextLabel.replace(/^(ticket|announcement|task|client|asset|user|profile)s?:\s*/i, "");
   await createNotification({
     recipients: { userIds: recipients },
     category: "mention",
-    title: `${opts.actorName} mentioned you ${surface} ${noun}: ${opts.contextLabel.replace(/^(ticket|announcement):\s*/, "")}`,
-    body: `${opts.actorName} @mentioned you in a ${noun}.`,
+    title: `${opts.actorName} mentioned you ${surface} ${noun}: ${cleanLabel}`,
+    body: `${opts.actorName} @mentioned you ${surface} a ${noun}.`,
     type: opts.entityType,
     entityType: opts.entityType,
     entityId: opts.entityId,
@@ -5476,6 +5501,25 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
     [ticketId, ticketCode, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? "", rolesArray],
   );
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
+  // @-mention fan-out for the description + internal notes. Authz-gated to
+  // roles that can actually see this ticket so a sender can't leak the
+  // ticket to a teammate just by mentioning them.
+  {
+    const visForMentions = await getTicketVisibilitySettings();
+    const allowedRolesSet = new Set(
+      PORTAL_ROLES.filter((r) => canSeeTicket(r, rolesArray, visForMentions)),
+    );
+    const mentionBody = `${body.description ?? ""}\n${body.internalNotes ?? ""}`;
+    await notifyMentions({
+      body: mentionBody,
+      actorId: req.portalUser!.id,
+      actorName: req.portalUser!.name,
+      contextLabel: body.title,
+      entityType: "ticket",
+      entityId: ticketId,
+      allowedRoles: allowedRolesSet,
+    });
+  }
   // Notify the assignee — including when the creator assigned themselves.
   // Self-assignment notifications give users a single durable record in
   // their inbox so newly-created "mine" tickets are never invisible.
@@ -5627,6 +5671,32 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
     if ((newStatus === "Resolved" || newStatus === "Closed") && ticketAssigneeId) {
       void evaluateBadgesForUser(ticketAssigneeId, {
         triggers: ["tickets_closed_total", "tickets_closed_in_window", "fast_response"],
+      });
+    }
+  }
+  // @-mention fan-out for newly-added mentions in description / internal
+  // notes. Diff against the previous content so editing a ticket doesn't
+  // re-ping users who were already mentioned.
+  if (body.description !== undefined || body.internalNotes !== undefined) {
+    const prevText = `${current.rows[0].description ?? ""}\n${current.rows[0].internal_notes ?? ""}`;
+    const nextText = `${body.description ?? current.rows[0].description ?? ""}\n${body.internalNotes ?? current.rows[0].internal_notes ?? ""}`;
+    const prevTokens = extractMentions(prevText);
+    const nextTokens = extractMentions(nextText);
+    const added = diffMentions(prevTokens, nextTokens);
+    if (added.length > 0) {
+      const visForMentions = await getTicketVisibilitySettings();
+      const allowedRolesSet = new Set(
+        PORTAL_ROLES.filter((r) => canSeeTicket(r, newRoles, visForMentions)),
+      );
+      const syntheticBody = added.map(serializeMention).join(" ");
+      await notifyMentions({
+        body: syntheticBody,
+        actorId: user.id,
+        actorName: user.name,
+        contextLabel: ticketTitleForNotif,
+        entityType: "ticket",
+        entityId: params.id,
+        allowedRoles: allowedRolesSet,
       });
     }
   }
@@ -6287,6 +6357,25 @@ router.post("/clients/:id/notes", async (req: AuthedRequest, res) => {
   const noteId = id("n");
   await pool.query("insert into client_notes (id,client_id,body,visibility,created_by_id) values ($1,$2,$3,$4,$5)", [noteId, params.id, body.body, body.visibility, req.portalUser!.id]);
   await audit(req.portalUser!.id, "client_note_create", "client", params.id, `${req.portalUser!.name} added a ${body.visibility} client note`);
+  // @-mention fan-out — gated to roles that can actually see this note's
+  // visibility tier (general_internal / management_only / sales_only). The
+  // visibleTo helper is the same one the server uses to authorize reads.
+  {
+    const allowedRolesSet = new Set(PORTAL_ROLES.filter((r) => visibleTo(r, body.visibility)));
+    const clientName = await pool.query<{ name: string }>(
+      `select ${clientDisplayNameSql("c")} as name from clients c where c.id = $1`,
+      [params.id],
+    );
+    await notifyMentions({
+      body: body.body,
+      actorId: req.portalUser!.id,
+      actorName: req.portalUser!.name,
+      contextLabel: clientName.rows[0]?.name ?? "client",
+      entityType: "client",
+      entityId: params.id,
+      allowedRoles: allowedRolesSet,
+    });
+  }
   res.status(201).json(noteRow({ id: noteId, client_id: params.id, body: body.body, visibility: body.visibility, created_by_name: req.portalUser!.name, updated_at: new Date() }));
 });
 
@@ -7100,6 +7189,26 @@ router.patch("/profile/me", async (req: AuthedRequest, res) => {
         actorId: actor.id, actorRole: actor.role, targetUserId: actor.id, scope: "field_edit",
         field: f, oldValue: prevVal, newValue: nextVal,
         summary: `${actor.name} updated their ${f}`,
+      });
+    }
+  }
+  // @-mention fan-out for newly-added mentions in the user's bio. The bio
+  // is the only freeform-prose profile field; we don't notify on changes
+  // to job_title or contact fields. Diff against the previous value so
+  // re-saving doesn't re-ping mentioned teammates.
+  if (body.bio !== undefined) {
+    const prevTokens = extractMentions(before.bio ?? "");
+    const nextTokens = extractMentions(String(body.bio));
+    const added = diffMentions(prevTokens, nextTokens);
+    if (added.length > 0) {
+      await notifyMentions({
+        body: added.map(serializeMention).join(" "),
+        actorId: actor.id,
+        actorName: actor.name,
+        contextLabel: actor.name,
+        entityType: "user",
+        entityId: actor.id,
+        allowedRoles: null,
       });
     }
   }
@@ -8954,7 +9063,21 @@ router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedReque
       await audit(req.portalUser!.id, "checklist_task_add", "checklist", added.checklistId, `${req.portalUser!.name} added task "${body.title}" to today's checklist`);
     }
   }
-  if (body.assignedToId) {
+  // @-mention fan-out for the task notes (visible to all staff — tasks
+  // don't have per-task role visibility, so allowedRoles is null). We
+  // capture the recipient set so the generic "task assigned" notify below
+  // can skip anyone who was already pinged by name and avoid double
+  // notifications — same dedupe pattern used by ticket comments.
+  const taskMentioned = await notifyMentions({
+    body: body.notes ?? "",
+    actorId: req.portalUser!.id,
+    actorName: req.portalUser!.name,
+    contextLabel: body.title,
+    entityType: "task",
+    entityId: taskId,
+    allowedRoles: null,
+  });
+  if (body.assignedToId && !taskMentioned.has(body.assignedToId)) {
     await notify({
       userId: body.assignedToId,
       title: `Task assigned: ${body.title}`,
@@ -8965,7 +9088,8 @@ router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedReque
       entityId: taskId,
     });
   } else if (body.assignedRole && !body.assignedToId) {
-    const roleUserIds = await getActiveUserIdsByRole(body.assignedRole);
+    const roleUserIds = (await getActiveUserIdsByRole(body.assignedRole))
+      .filter((uid) => !taskMentioned.has(uid));
     await notifyUsers({
       userIds: roleUserIds,
       excludeUserId: req.portalUser!.id,
@@ -9041,6 +9165,23 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
   const cur = current.rows[0];
   const taskTitle: string = body.title ?? cur.title;
   const oldAssignee: string | null = cur.assigned_to_id ?? null;
+  // @-mention fan-out for newly-added mentions in task notes.
+  if (body.notes !== undefined) {
+    const prevTokens = extractMentions(cur.notes ?? "");
+    const nextTokens = extractMentions(body.notes ?? "");
+    const added = diffMentions(prevTokens, nextTokens);
+    if (added.length > 0) {
+      await notifyMentions({
+        body: added.map(serializeMention).join(" "),
+        actorId: req.portalUser!.id,
+        actorName: req.portalUser!.name,
+        contextLabel: taskTitle,
+        entityType: "task",
+        entityId: params.id,
+        allowedRoles: null,
+      });
+    }
+  }
   if (setAssignedTo && body.assignedToId && body.assignedToId !== oldAssignee) {
     await notify({
       userId: body.assignedToId,
@@ -10707,6 +10848,16 @@ router.post("/assets", requirePermissionDb("assets", "add"), async (req: AuthedR
   }
   await audit(actor.id, "asset_create", "asset", assetId, `${actor.name} created asset ${body.assetTag}`);
   await notifyAssetAssignment({ assetId, assetTag: body.assetTag, newUserId, actorId: actor.id, actorName: actor.name });
+  // @-mention fan-out for asset notes.
+  await notifyMentions({
+    body: body.notes ?? "",
+    actorId: actor.id,
+    actorName: actor.name,
+    contextLabel: body.assetTag,
+    entityType: "asset",
+    entityId: assetId,
+    allowedRoles: null,
+  });
   // Either user/client assignment counts toward Asset Manager badge.
   if (newUserId || newClientId) {
     void evaluateBadgesForUser(actor.id, { triggers: ["assets_assigned_total"] });
@@ -11389,7 +11540,7 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
     // the same point-in-time previous values that asset_assignment_history
     // does, keeping the two timelines internally consistent.
     const existing = await client.query(
-      "select assigned_user_id, assigned_client_id, status, location from assets where id = $1 for update",
+      "select assigned_user_id, assigned_client_id, status, location, notes from assets where id = $1 for update",
       [params.id],
     );
     if (!existing.rows[0]) {
@@ -11402,10 +11553,21 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
       assignmentChanged = prevUserId !== newUserId || prevClientId !== newClientId;
       const statusChanged = prevStatus !== newStatus;
       const locationChanged = prevLocation !== newLocation;
+      const prevNotesForMention = (existing.rows[0].notes as string | null) ?? "";
       await client.query(
         "update assets set asset_tag=$1, category=$2, assigned_user_id=$3, assigned_client_id=$4, serial_number=$5, purchase_date=$6, warranty_date=$7, status=$8, location=$9, notes=$10 where id = $11",
         [body.assetTag, body.category, newUserId, newClientId, body.serialNumber, body.purchaseDate ?? null, body.warrantyDate ?? null, newStatus, newLocation, body.notes ?? "", params.id],
       );
+      // @-mention fan-out for newly-added mentions in asset notes. Done
+      // inside the transaction's lifecycle but the notify call itself
+      // happens after commit (see below) so a rollback never leaves
+      // ghost notifications for an update that didn't persist.
+      (req as AuthedRequest & { _assetMentionDiff?: { prev: string; next: string; tag: string } })
+        ._assetMentionDiff = {
+          prev: prevNotesForMention,
+          next: body.notes ?? "",
+          tag: body.assetTag,
+        };
       if (assignmentChanged) {
         await client.query(
           "insert into asset_assignment_history (id, asset_id, prev_user_id, prev_client_id, new_user_id, new_client_id, changed_by) values ($1,$2,$3,$4,$5,$6,$7)",
@@ -11438,6 +11600,27 @@ router.patch("/assets/:id", requirePermissionDb("assets", "edit"), async (req: A
   }
   if (notFound) { res.status(404).json({ message: "Asset not found" }); return; }
   await audit(actor.id, "asset_update", "asset", params.id, `${actor.name} updated asset ${body.assetTag}`);
+  // @-mention fan-out for newly-added mentions in asset notes (post-commit
+  // so a rolled-back PATCH never produces ghost notifications).
+  {
+    const diff = (req as AuthedRequest & { _assetMentionDiff?: { prev: string; next: string; tag: string } })._assetMentionDiff;
+    if (diff) {
+      const prevTokens = extractMentions(diff.prev);
+      const nextTokens = extractMentions(diff.next);
+      const added = diffMentions(prevTokens, nextTokens);
+      if (added.length > 0) {
+        await notifyMentions({
+          body: added.map(serializeMention).join(" "),
+          actorId: actor.id,
+          actorName: actor.name,
+          contextLabel: diff.tag,
+          entityType: "asset",
+          entityId: params.id,
+          allowedRoles: null,
+        });
+      }
+    }
+  }
   // Only ping the assignee when the user actually changed to a non-null id —
   // a no-op patch (same user) shouldn't re-spam them, and reassignments
   // away from a user shouldn't ping anyone.

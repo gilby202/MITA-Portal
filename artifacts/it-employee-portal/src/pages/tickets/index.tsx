@@ -21,6 +21,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
 import { Search, Plus, Clock, Timer, AlertTriangle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useQueryClient } from "@tanstack/react-query";
@@ -196,7 +197,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
 
           <div className="space-y-1.5">
             <Label>Description</Label>
-            <Textarea value={form.description} onChange={e => set("description", e.target.value)} placeholder="Detailed description of the issue..." rows={3} />
+            <MentionInput value={form.description} onChange={(next) => set("description", next)} placeholder="Detailed description of the issue… type @ to mention" rows={3} data-testid="input-ticket-description" />
           </div>
 
           <div className="space-y-1.5">
@@ -346,7 +347,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
 
           <div className="space-y-1.5">
             <Label>Internal Notes</Label>
-            <Textarea value={form.internalNotes} onChange={e => set("internalNotes", e.target.value)} placeholder="Internal notes (not visible to client)" rows={2} />
+            <MentionInput value={form.internalNotes} onChange={(next) => set("internalNotes", next)} placeholder="Internal notes (not visible to client) — type @ to mention" rows={2} data-testid="input-ticket-internal-notes" />
           </div>
 
           <div className="space-y-2 rounded-lg border border-gray-200 dark:border-gray-700 p-3">

@@ -31,6 +31,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { MentionInput } from "@/components/mention-input";
+import { MentionText } from "@/components/mention-text";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
@@ -475,11 +477,11 @@ function AssetFormDialog({
           </div>
           <div className="space-y-1 sm:col-span-2">
             <Label htmlFor="asset-notes">Notes</Label>
-            <Textarea
+            <MentionInput
               id="asset-notes"
               value={form.notes}
-              onChange={(e) => update_("notes", e.target.value)}
-              placeholder="Anything noteworthy about this asset"
+              onChange={(next) => update_("notes", next)}
+              placeholder="Anything noteworthy about this asset — type @ to mention"
               rows={3}
               data-testid="input-asset-notes"
             />
@@ -558,7 +560,7 @@ function AssetDetailSheet({
               <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
                 Notes
               </div>
-              <p className="text-sm whitespace-pre-wrap">{asset.notes}</p>
+              <p className="text-sm"><MentionText body={asset.notes} /></p>
             </div>
           )}
           <AssetHistorySection assetId={asset.id} open={open} />
