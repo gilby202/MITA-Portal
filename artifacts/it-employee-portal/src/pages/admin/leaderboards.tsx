@@ -176,6 +176,7 @@ export default function AdminLeaderboards() {
             />
           </div>
 
+          {draft.enabled && (
           <div className="flex items-center justify-between gap-4 py-2 border-b">
             <div>
               <Label className="text-base">Limit managers to their team</Label>
@@ -189,7 +190,9 @@ export default function AdminLeaderboards() {
               data-testid="switch-leaderboards-manager-team"
             />
           </div>
+          )}
 
+          {draft.enabled && (
           <div className="space-y-3">
             <Label className="text-base">Categories</Label>
             <div className="space-y-2">
@@ -241,6 +244,7 @@ export default function AdminLeaderboards() {
               })}
             </div>
           </div>
+          )}
 
           <div className="flex justify-end gap-2">
             <Button
@@ -262,6 +266,8 @@ export default function AdminLeaderboards() {
         </CardContent>
       </Card>
 
+      {draft.enabled && (
+      <>
       <Card>
         <CardHeader>
           <CardTitle>Per-role visibility</CardTitle>
@@ -385,6 +391,8 @@ export default function AdminLeaderboards() {
           )}
         </CardContent>
       </Card>
+      </>
+      )}
     </div>
   );
 }
