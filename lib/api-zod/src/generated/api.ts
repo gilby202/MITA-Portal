@@ -5777,6 +5777,37 @@ export const CreateBadgeDefinitionBody = zod.object({
 });
 
 /**
+ * @summary Dry-run a proposed badge rule against the current tenant (super_admin / admin)
+ */
+export const PreviewBadgeDefinitionBody = zod.object({
+  ruleType: zod.enum([
+    "manual",
+    "tickets_closed_total",
+    "tickets_closed_in_window",
+    "fast_response",
+    "perfect_week",
+    "no_missed_clockouts_streak",
+    "assets_assigned_total",
+    "sop_edits_total",
+    "recurring_tasks_completed_total",
+    "vault_items_added_total",
+    "comments_total",
+  ]),
+  ruleConfig: zod.record(zod.string(), zod.unknown()),
+});
+
+export const PreviewBadgeDefinitionResponse = zod.object({
+  matchCount: zod.number(),
+  totalActive: zod.number(),
+  sample: zod.array(
+    zod.object({
+      userId: zod.string(),
+      name: zod.string(),
+    }),
+  ),
+});
+
+/**
  * @summary Update a badge definition (super_admin / admin; built-in badges cannot be deleted but all editable fields including rules are allowed)
  */
 export const UpdateBadgeDefinitionParams = zod.object({

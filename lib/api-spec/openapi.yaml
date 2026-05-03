@@ -3134,6 +3134,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BadgeDefinition"
+  /badges/definitions/preview:
+    post:
+      operationId: previewBadgeDefinition
+      tags: [portal]
+      summary: Dry-run a proposed badge rule against the current tenant (super_admin / admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BadgePreviewRequest"
+      responses:
+        "200":
+          description: Preview result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgePreviewResponse"
   /badges/definitions/{key}:
     patch:
       operationId: updateBadgeDefinition
@@ -5435,6 +5453,30 @@ components:
         enabled: { type: boolean }
         defaultPublic: { type: boolean }
       required: [key, name]
+    BadgePreviewRequest:
+      type: object
+      properties:
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
+      required: [ruleType, ruleConfig]
+    BadgePreviewSampleEntry:
+      type: object
+      properties:
+        userId: { type: string }
+        name: { type: string }
+      required: [userId, name]
+    BadgePreviewResponse:
+      type: object
+      properties:
+        matchCount: { type: integer }
+        totalActive: { type: integer }
+        sample:
+          type: array
+          items:
+            $ref: "#/components/schemas/BadgePreviewSampleEntry"
+      required: [matchCount, totalActive, sample]
     BadgeDefinitionUpdate:
       type: object
       properties:
