@@ -2409,11 +2409,6 @@ async function doSeed() {
     }
   }
 
-  // Task #204: Revoke any auto-granted badges whose rule no longer passes
-  // under the new tenure floor. Idempotent and per-tenant-scoped, so safe
-  // to run on every boot until the data is clean.
-  await backfillStaleAutoBadges();
-
   seeded = true;
 }
 
@@ -4247,34 +4242,17 @@ router.get("/dashboard", async (req: AuthedRequest, res) => {
   const notifications = await listNotifications(user);
   const checklist = await todayChecklist(user);
   const teamActivity = (await listActivityItems(user)).slice(0, 8);
-  // "Logged in" = active team members whose presence ping is still within
-  // the configured session timeout window. Mirrors the rule used by the
-  // /presence endpoint and the Users page online dot. Excludes GSA
-  // platform-support users from the team-member counts so customer
-  // dashboards don't include Replit support presence in their headcount.
-  const settingsForCounts = await getCachedSettings();
-  const onlineWindowMinutes = settingsForCounts.sessionTimeoutMinutes ?? 30;
   const counts = await pool.query(`
     select
       (select count(*)::int from tickets where status not in ('Resolved','Closed')) as open_tickets,
       (select count(*)::int from tickets where assigned_to_id is null and status not in ('Resolved','Closed')) as unassigned_tickets,
       (select count(*)::int from tickets where due_date < now() and status not in ('Resolved','Closed')) as overdue_tickets,
       (select count(*)::int from tasks where due_date < now() and status not in ('Completed','Cancelled')) as overdue_tasks,
-      (select count(*)::int from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))) as unread_notifications,
-      (select count(*)::int from portal_users
-         where status = 'active'
-           and coalesce(global_super_admin, false) = false) as total_team_members,
-      (select count(*)::int from portal_users
-         where status = 'active'
-           and coalesce(global_super_admin, false) = false
-           and last_activity_at is not null
-           and last_activity_at > now() - ($3 || ' minutes')::interval) as logged_in_team_members
-  `, [user.id, user.role, String(onlineWindowMinutes)]);
+      (select count(*)::int from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))) as unread_notifications
+  `, [user.id, user.role]);
   const c = counts.rows[0];
   res.json(api.GetDashboardResponse.parse({
     metrics: [
-      { label: "Total team members", value: c.total_team_members, tone: "neutral" },
-      { label: "Logged in now", value: c.logged_in_team_members, tone: "positive" },
       { label: "Open tickets", value: c.open_tickets, tone: "blue" },
       { label: "Unassigned", value: c.unassigned_tickets, tone: "amber" },
       { label: "Overdue tickets", value: c.overdue_tickets, tone: "red" },
@@ -13480,39 +13458,6 @@ function readNumber(cfg: Record<string, unknown>, key: string, fallback: number)
 }
 
 /**
- * How long the user has been around, in days, taken as the maximum of
- * (now - first clock-in) and (now - portal_users.created_at). We use the
- * MAX so a fresh tenant whose only user has zero clock-ins still sees a
- * positive tenure and a re-imported user with an old clock-in but a
- * recent account row gets credit for the historical activity. Returns
- * null if neither anchor exists. Used by window-based rules to refuse
- * grants on accounts that haven't lived long enough for the streak to
- * mean anything (Task #204).
- */
-async function userTenureDays(userId: string): Promise<number | null> {
-  // Anchor on the EARLIEST signal we have: imported clock-ins (when
-  // present) win over the row's `created_at`, otherwise fall back to
-  // `created_at`. `least(NULL, x) = NULL` in Postgres so we coalesce
-  // the nullable min(clock_in_at) against created_at first to keep a
-  // valid anchor for users with no time entries (Task #204 fix).
-  const r = await pool.query<{ days: string | null }>(
-    `select (extract(epoch from (now() - least(
-        coalesce(min(te.clock_in_at), pu.created_at),
-        pu.created_at
-      ))) / 86400)::text as days
-       from portal_users pu
-       left join time_entries te on te.user_id = pu.id
-      where pu.id = $1
-      group by pu.created_at`,
-    [userId],
-  );
-  const raw = r.rows[0]?.days;
-  if (raw == null) return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
-}
-
-/**
  * Run a single rule against the database for one user. Returns true when
  * the user currently satisfies the rule. Unknown / manual rules always
  * return false — manual badges are only granted via the admin award
@@ -13537,11 +13482,6 @@ async function evaluateBadgeRule(
       const target = readNumber(cfg, "count", 1);
       const days = readNumber(cfg, "windowDays", 7);
       if (target <= 0 || days <= 0) return false;
-      // Tenure floor: a brand new user can't earn an "X tickets in N days"
-      // badge until they've actually been around for N days. Without this,
-      // imported tickets on day 1 would immediately satisfy the rule (#204).
-      const tenure = await userTenureDays(userId);
-      if (tenure == null || tenure < days) return false;
       const r = await pool.query<{ n: string }>(
         `select count(*)::text as n from tickets
           where assigned_to_id = $1
@@ -13574,11 +13514,6 @@ async function evaluateBadgeRule(
     case "perfect_week": {
       const days = readNumber(cfg, "daysWorked", 5);
       if (days <= 0) return false;
-      // Tenure floor: must have been around at least a week so the count
-      // reflects a real perfect week, not an account that joined two days
-      // ago and worked both days (#204).
-      const tenure = await userTenureDays(userId);
-      if (tenure == null || tenure < 7) return false;
       // Distinct local dates with a clock-in in the last 7 days.
       const r = await pool.query<{ n: string }>(
         `select count(distinct (clock_in_at::date))::text as n
@@ -13592,17 +13527,7 @@ async function evaluateBadgeRule(
     case "no_missed_clockouts_streak": {
       const days = readNumber(cfg, "days", 30);
       if (days <= 0) return false;
-      // Tenure floor: the streak only makes sense once the account has
-      // existed for `days` days. Without this, a brand-new user who clocks
-      // in once on day 1 immediately satisfies "30 days without an auto
-      // clock-out", which is the bogus grant the user reported (#204).
-      const tenure = await userTenureDays(userId);
-      if (tenure == null || tenure < days) return false;
       // Need at least one clock-in and zero auto-clock-outs in window.
-      // The clock-in check is kept (and explicit) so a long-tenured user
-      // who hasn't actually clocked in over the window doesn't get the
-      // badge for being absent. The unique index on (user_id, badge_key)
-      // makes this idempotent against concurrent sweeps.
       const sinceParam = `${days} days`;
       const activity = await pool.query<{ n: string }>(
         `select count(*)::text as n from time_entries
@@ -13822,121 +13747,6 @@ export async function runBadgeSweeps(): Promise<void> {
   }
 }
 
-/**
- * Dry-run a proposed badge rule against every active user in the
- * current tenant context. Returns the count of users who would match
- * and a small sample so the admin can sanity-check before saving.
- * Honours the same tenure floors as evaluateBadgeRule, so a fresh
- * tenant correctly previews 0 matches for window-based rules. Used
- * by POST /badges/definitions/preview (Task #204).
- */
-async function previewBadgeRule(
-  ruleType: BadgeRuleType,
-  cfg: Record<string, unknown>,
-): Promise<{ matchCount: number; totalActive: number; sample: { userId: string; name: string }[] }> {
-  const users = await pool.query<{ id: string; name: string }>(
-    `select id, name from portal_users
-      where status = 'active'
-        and coalesce(global_super_admin, false) = false
-      order by name`,
-  );
-  const sample: { userId: string; name: string }[] = [];
-  let matchCount = 0;
-  for (const u of users.rows) {
-    let passes = false;
-    try {
-      passes = await evaluateBadgeRule(u.id, ruleType, cfg);
-    } catch {
-      passes = false;
-    }
-    if (passes) {
-      matchCount++;
-      if (sample.length < 10) sample.push({ userId: u.id, name: u.name });
-    }
-  }
-  return { matchCount, totalActive: users.rows.length, sample };
-}
-
-// Rules whose grant criteria changed in Task #204 (added a tenure floor).
-// Kept narrow so the boot backfill below only touches badges that may have
-// been mis-granted under the old logic, not unrelated user_badges rows.
-const TENURE_REVISED_RULE_TYPES: ReadonlySet<BadgeRuleType> = new Set([
-  "no_missed_clockouts_streak",
-  "tickets_closed_in_window",
-  "perfect_week",
-]);
-
-/**
- * One-time, idempotent backfill: revoke any auto-granted user_badges row
- * whose rule no longer passes after the tenure-floor fix. Re-running is
- * safe — rows that still pass are left alone, and rows that have already
- * been revoked simply won't be found. Audit each removal so admins can
- * see why the badge disappeared. Runs across all tenants (admin_mode).
- */
-async function backfillStaleAutoBadges(): Promise<void> {
-  try {
-    const stale = await withAdminContext(() =>
-      pool.query<{ id: string; user_id: string; badge_key: string; rule_type: string; rule_config: Record<string, unknown>; company_id: string }>(
-        `select ub.id, ub.user_id, ub.badge_key, bd.rule_type, bd.rule_config, pu.company_id
-           from user_badges ub
-           join badge_definitions bd on bd.key = ub.badge_key
-           join portal_users pu on pu.id = ub.user_id
-          where ub.source = 'auto'
-            and bd.rule_type = any ($1::text[])`,
-        [Array.from(TENURE_REVISED_RULE_TYPES)],
-      ),
-    );
-    let revoked = 0;
-    for (const row of stale.rows) {
-      try {
-        const ruleType = row.rule_type as BadgeRuleType;
-        if (!isBadgeRuleType(ruleType)) continue;
-        // Only revoke rows that fail the NEW tenure-floor predicate.
-        // Do NOT re-evaluate the full rule here — that would retroactively
-        // strip historical achievements just because the moving window
-        // no longer matches today (e.g. a perfect_week earned last month).
-        // We only care about grants the old logic let through despite
-        // insufficient tenure (#204).
-        const cfg = (row.rule_config ?? {}) as Record<string, unknown>;
-        const requiredDays =
-          ruleType === "no_missed_clockouts_streak"
-            ? readNumber(cfg, "days", 30)
-            : ruleType === "tickets_closed_in_window"
-              ? readNumber(cfg, "windowDays", 7)
-              : ruleType === "perfect_week"
-                ? 7
-                : 0;
-        if (requiredDays <= 0) continue;
-        const tenure = await withTenantContext(row.company_id, () => userTenureDays(row.user_id));
-        if (tenure != null && tenure >= requiredDays) continue;
-        await withTenantContext(row.company_id, async () => {
-          const del = await pool.query("delete from user_badges where id = $1 returning id", [row.id]);
-          if (del.rowCount === 0) return;
-          await pool.query(
-            `insert into badge_audit_log (id, badge_key, user_id, actor_id, action, reason, metadata)
-             values ($1, $2, $3, null, 'revoked', $4, $5::jsonb)`,
-            [
-              id("bal"),
-              row.badge_key,
-              row.user_id,
-              "Revoked: tenure floor not met (Task #204 backfill)",
-              JSON.stringify({ source: "backfill", reason: "tenure_floor" }),
-            ],
-          );
-        });
-        revoked++;
-      } catch (err) {
-        logger.warn({ err, badgeKey: row.badge_key, userId: row.user_id }, "stale_badge_revoke_failed");
-      }
-    }
-    if (revoked > 0) {
-      logger.info({ revoked }, "stale_auto_badges_revoked");
-    }
-  } catch (err) {
-    logger.warn({ err }, "stale_auto_badges_backfill_failed");
-  }
-}
-
 // ---- Endpoints ----
 
 // Badge management is super_admin/admin only (explicit, not via manage_users).
@@ -13962,17 +13772,6 @@ router.get("/badges/definitions", async (req: AuthedRequest, res) => {
       : "select * from badge_definitions where enabled = true order by built_in desc, name asc",
   );
   res.json(rows.rows.map(badgeDefDto));
-});
-
-router.post("/badges/definitions/preview", requireBadgeAdmin, async (req: AuthedRequest, res) => {
-  const body = api.PreviewBadgeDefinitionBody.parse(req.body ?? {});
-  if (!isBadgeRuleType(body.ruleType)) {
-    res.status(400).json({ message: "Unknown rule type" });
-    return;
-  }
-  const cfg = (body.ruleConfig ?? {}) as Record<string, unknown>;
-  const preview = await previewBadgeRule(body.ruleType as BadgeRuleType, cfg);
-  res.json(api.PreviewBadgeDefinitionResponse.parse(preview));
 });
 
 router.post("/badges/definitions", requireBadgeAdmin, async (req: AuthedRequest, res) => {

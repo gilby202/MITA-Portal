@@ -41,8 +41,6 @@ import type {
   BadgeDefinition,
   BadgeDefinitionCreate,
   BadgeDefinitionUpdate,
-  BadgePreviewRequest,
-  BadgePreviewResponse,
   Branding,
   BrandingInput,
   BulkImportAssetsInput,
@@ -15544,92 +15542,6 @@ export const useCreateBadgeDefinition = <
   TContext
 > => {
   return useMutation(getCreateBadgeDefinitionMutationOptions(options));
-};
-
-/**
- * @summary Dry-run a proposed badge rule against the current tenant (super_admin / admin)
- */
-export const getPreviewBadgeDefinitionUrl = () => {
-  return `/api/badges/definitions/preview`;
-};
-
-export const previewBadgeDefinition = async (
-  badgePreviewRequest: BadgePreviewRequest,
-  options?: RequestInit,
-): Promise<BadgePreviewResponse> => {
-  return customFetch<BadgePreviewResponse>(getPreviewBadgeDefinitionUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(badgePreviewRequest),
-  });
-};
-
-export const getPreviewBadgeDefinitionMutationOptions = <
-  TError = ErrorType<unknown>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof previewBadgeDefinition>>,
-    TError,
-    { data: BodyType<BadgePreviewRequest> },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof previewBadgeDefinition>>,
-  TError,
-  { data: BodyType<BadgePreviewRequest> },
-  TContext
-> => {
-  const mutationKey = ["previewBadgeDefinition"];
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof previewBadgeDefinition>>,
-    { data: BodyType<BadgePreviewRequest> }
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return previewBadgeDefinition(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type PreviewBadgeDefinitionMutationResult = NonNullable<
-  Awaited<ReturnType<typeof previewBadgeDefinition>>
->;
-export type PreviewBadgeDefinitionMutationBody = BodyType<BadgePreviewRequest>;
-export type PreviewBadgeDefinitionMutationError = ErrorType<unknown>;
-
-/**
- * @summary Dry-run a proposed badge rule against the current tenant (super_admin / admin)
- */
-export const usePreviewBadgeDefinition = <
-  TError = ErrorType<unknown>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof previewBadgeDefinition>>,
-    TError,
-    { data: BodyType<BadgePreviewRequest> },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationResult<
-  Awaited<ReturnType<typeof previewBadgeDefinition>>,
-  TError,
-  { data: BodyType<BadgePreviewRequest> },
-  TContext
-> => {
-  return useMutation(getPreviewBadgeDefinitionMutationOptions(options));
 };
 
 /**

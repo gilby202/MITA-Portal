@@ -1864,24 +1864,6 @@ export interface BadgeDefinitionCreate {
   defaultPublic?: boolean;
 }
 
-export type BadgePreviewRequestRuleConfig = { [key: string]: unknown };
-
-export interface BadgePreviewRequest {
-  ruleType: BadgeRuleType;
-  ruleConfig: BadgePreviewRequestRuleConfig;
-}
-
-export interface BadgePreviewSampleEntry {
-  userId: string;
-  name: string;
-}
-
-export interface BadgePreviewResponse {
-  matchCount: number;
-  totalActive: number;
-  sample: BadgePreviewSampleEntry[];
-}
-
 export type BadgeDefinitionUpdateRuleConfig = { [key: string]: unknown };
 
 export interface BadgeDefinitionUpdate {

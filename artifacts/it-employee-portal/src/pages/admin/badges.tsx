@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useDateFormat } from "@/hooks/use-date-format";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { customFetch, usePreviewBadgeDefinition } from "@workspace/api-client-react";
+import { customFetch } from "@workspace/api-client-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,8 +46,6 @@ import {
   Users as UsersIcon,
   X,
   Copy,
-  FlaskConical,
-  AlertTriangle,
 } from "lucide-react";
 
 const BADGE_ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -195,54 +193,15 @@ export function BadgesAdminCard() {
     queryFn: () => customFetch<AuditEntry[]>("/api/badges/audit?limit=100"),
   });
 
-  // Last preview result for the dialog. Cleared whenever the dialog
-  // opens/closes or the rule fields change so admins never see a stale
-  // count from a previous draft.
-  const [preview, setPreview] = useState<
-    | { matchCount: number; totalActive: number; sample: { userId: string; name: string }[] }
-    | null
-  >(null);
-  const [edit, _setEdit] = useState<EditState>(EMPTY_EDIT);
-  // Wrap setEdit so any change to the rule type/config invalidates a
-  // previous preview snapshot — otherwise the save-confirm gate could
-  // fire (or fail to fire) based on an outdated dry-run result.
-  const setEdit: typeof _setEdit = (next) => {
-    _setEdit((prev) => {
-      const resolved = typeof next === "function" ? (next as (p: EditState) => EditState)(prev) : next;
-      if (resolved.ruleType !== prev.ruleType || resolved.ruleConfigText !== prev.ruleConfigText) {
-        setPreview(null);
-      }
-      return resolved;
-    });
-  };
-
-  const previewMutation = usePreviewBadgeDefinition({
-    mutation: {
-      onSuccess: (data) => setPreview(data),
-      onError: (err: unknown) =>
-        toast({
-          title: "Couldn't preview rule",
-          description: err instanceof Error ? err.message : "Try again.",
-          variant: "destructive",
-        }),
-    },
-  });
-
-  function parseDraftRuleConfig(text: string): Record<string, unknown> {
-    try {
-      return text.trim() ? JSON.parse(text) : {};
-    } catch {
-      throw new Error("Rule config must be valid JSON");
-    }
-  }
+  const [edit, setEdit] = useState<EditState>(EMPTY_EDIT);
 
   const save = useMutation({
     mutationFn: async (state: EditState) => {
       let parsedConfig: Record<string, unknown> = {};
       try {
-        parsedConfig = parseDraftRuleConfig(state.ruleConfigText);
-      } catch (err) {
-        throw err instanceof Error ? err : new Error("Rule config must be valid JSON");
+        parsedConfig = state.ruleConfigText.trim() ? JSON.parse(state.ruleConfigText) : {};
+      } catch {
+        throw new Error("Rule config must be valid JSON");
       }
       const payload: Record<string, unknown> = {
         name: state.name.trim(),
@@ -271,7 +230,6 @@ export function BadgesAdminCard() {
       queryClient.invalidateQueries({ queryKey: auditKey });
       toast({ title: "Badge saved" });
       setEdit(EMPTY_EDIT);
-      setPreview(null);
     },
     onError: (err: unknown) =>
       toast({
@@ -374,7 +332,6 @@ export function BadgesAdminCard() {
   const selectedUser = (usersQuery.data ?? []).find((u) => u.id === selectedUserId);
 
   const openEdit = (def?: BadgeDef) => {
-    setPreview(null);
     if (!def) {
       setEdit({ ...EMPTY_EDIT, open: true, isNew: true });
       return;
@@ -396,7 +353,6 @@ export function BadgesAdminCard() {
   };
 
   const openCopy = (def: BadgeDef) => {
-    setPreview(null);
     setEdit({
       open: true,
       isNew: true,
@@ -887,89 +843,12 @@ export function BadgesAdminCard() {
               />
             </div>
           </div>
-          {preview && (
-            <div
-              className={`rounded-md border p-3 text-xs ${
-                preview.matchCount > 0
-                  ? "border-amber-300 bg-amber-50 dark:border-amber-700/50 dark:bg-amber-900/20"
-                  : "border-muted bg-muted/30"
-              }`}
-              data-testid="block-badge-preview"
-            >
-              <div className="flex items-center gap-1.5 font-medium">
-                {preview.matchCount > 0 && (
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                )}
-                <span data-testid="text-preview-summary">
-                  {preview.matchCount} of {preview.totalActive} active user
-                  {preview.totalActive === 1 ? "" : "s"} would earn this immediately.
-                </span>
-              </div>
-              {preview.sample.length > 0 && (
-                <ul className="list-disc pl-5 mt-1.5 space-y-0.5" data-testid="list-preview-sample">
-                  {preview.sample.map((s) => (
-                    <li key={s.userId}>{s.name}</li>
-                  ))}
-                  {preview.matchCount > preview.sample.length && (
-                    <li className="text-muted-foreground italic">
-                      …and {preview.matchCount - preview.sample.length} more
-                    </li>
-                  )}
-                </ul>
-              )}
-            </div>
-          )}
-          <DialogFooter className="gap-2 sm:gap-2">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setEdit(EMPTY_EDIT);
-                setPreview(null);
-              }}
-            >
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEdit(EMPTY_EDIT)}>
               Cancel
             </Button>
             <Button
-              variant="secondary"
-              onClick={() => {
-                let cfg: Record<string, unknown> = {};
-                try {
-                  cfg = parseDraftRuleConfig(edit.ruleConfigText);
-                } catch (err) {
-                  toast({
-                    title: "Couldn't preview rule",
-                    description: err instanceof Error ? err.message : "Rule config must be valid JSON",
-                    variant: "destructive",
-                  });
-                  return;
-                }
-                setPreview(null);
-                previewMutation.mutate({ data: { ruleType: edit.ruleType, ruleConfig: cfg } });
-              }}
-              disabled={previewMutation.isPending || edit.ruleType === "manual"}
-              title={edit.ruleType === "manual" ? "Manual badges have no rule to test" : "Dry-run this rule against the current tenant"}
-              data-testid="button-test-badge-rule"
-            >
-              {previewMutation.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-              ) : (
-                <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
-              )}
-              Test rule
-            </Button>
-            <Button
-              onClick={() => {
-                // If the most recent preview shows non-zero matches, confirm
-                // before persisting — saving immediately auto-grants the
-                // badge to those users on the next sweep tick (#204).
-                if (preview && preview.matchCount > 0) {
-                  const ok = window.confirm(
-                    `Saving will immediately grant this badge to ${preview.matchCount} user${preview.matchCount === 1 ? "" : "s"}. Continue?`,
-                  );
-                  if (!ok) return;
-                }
-                save.mutate(edit);
-              }}
+              onClick={() => save.mutate(edit)}
               disabled={save.isPending || !edit.name.trim() || (edit.isNew && !edit.key.trim())}
               data-testid="button-save-badge"
             >
