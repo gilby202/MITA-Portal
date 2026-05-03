@@ -1287,6 +1287,18 @@ async function doSeed() {
   await pool.query("alter table recurring_rules add column if not exists day_of_month integer");
   await pool.query("alter table recurring_rules add column if not exists time_of_day text");
   await pool.query("alter table recurring_rules add column if not exists priority text not null default 'Medium'");
+  // SLA levels: explicit ordering column. Defaults to 0; on first run we
+  // backfill from response_hours so existing rows keep their visual order.
+  await pool.query("alter table sla_levels add column if not exists sort_order integer not null default 0");
+  await pool.query(`
+    with ranked as (
+      select id, row_number() over (partition by company_id order by response_hours asc, name asc) as rn
+      from sla_levels
+      where sort_order = 0
+    )
+    update sla_levels s set sort_order = ranked.rn
+    from ranked where ranked.id = s.id and s.sort_order = 0
+  `);
   await pool.query("alter table announcements add column if not exists updated_at timestamptz");
   await pool.query(`
     create table if not exists announcement_edits (
@@ -5514,17 +5526,60 @@ router.get("/tickets/:id/work", async (req: AuthedRequest, res) => {
 });
 
 router.get("/sla-levels", async (_req, res) => {
-  const result = await pool.query("select id, name, response_hours, resolution_hours, color from sla_levels order by response_hours asc");
+  const result = await pool.query("select id, name, response_hours, resolution_hours, color from sla_levels order by sort_order asc, response_hours asc, name asc");
   res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, responseHours: Number(r.response_hours), resolutionHours: Number(r.resolution_hours), color: r.color })));
 });
 
 router.post("/sla-levels", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
   const body = api.CreateSlaLevelBody.parse(req.body);
   const slaId = id("sla");
-  await pool.query("insert into sla_levels (id,name,response_hours,resolution_hours,color) values ($1,$2,$3,$4,$5)", [slaId, body.name, body.responseHours, body.resolutionHours, body.color]);
+  // New rows go to the end of the list rather than jumping to the top of the
+  // sort_order = 0 bucket.
+  const maxRow = await pool.query<{ m: number | null }>("select coalesce(max(sort_order), 0) as m from sla_levels");
+  const nextOrder = Number(maxRow.rows[0]?.m ?? 0) + 1;
+  await pool.query(
+    "insert into sla_levels (id,name,response_hours,resolution_hours,color,sort_order) values ($1,$2,$3,$4,$5,$6)",
+    [slaId, body.name, body.responseHours, body.resolutionHours, body.color, nextOrder],
+  );
   const r = await pool.query("select * from sla_levels where id = $1", [slaId]);
   const row = r.rows[0];
   res.status(201).json({ id: row.id, name: row.name, responseHours: Number(row.response_hours), resolutionHours: Number(row.resolution_hours), color: row.color });
+});
+
+router.post("/sla-levels/reorder", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
+  const body = api.ReorderSlaLevelsBody.parse(req.body);
+  const ids = body.ids;
+  if (ids.length === 0) {
+    res.json([]);
+    return;
+  }
+  if (new Set(ids).size !== ids.length) {
+    res.status(400).json({ message: "ids must be unique" });
+    return;
+  }
+  const existing = await pool.query<{ id: string }>("select id from sla_levels");
+  const existingIds = new Set(existing.rows.map((r) => r.id));
+  if (existingIds.size !== ids.length || ids.some((i) => !existingIds.has(i))) {
+    res.status(400).json({ message: "ids must include every existing SLA level exactly once" });
+    return;
+  }
+  // Single round-trip: unnest the (id, order) pairs and update from the values list.
+  const orders = ids.map((_, i) => i + 1);
+  await pool.query(
+    `update sla_levels s set sort_order = v.ord
+     from (select unnest($1::text[]) as id, unnest($2::int[]) as ord) v
+     where s.id = v.id`,
+    [ids, orders],
+  );
+  const result = await pool.query(
+    "select id, name, response_hours, resolution_hours, color from sla_levels order by sort_order asc, response_hours asc, name asc",
+  );
+  res.json(result.rows.map((r: any) => ({
+    id: r.id, name: r.name,
+    responseHours: Number(r.response_hours),
+    resolutionHours: Number(r.resolution_hours),
+    color: r.color,
+  })));
 });
 
 router.patch("/sla-levels/:id", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {

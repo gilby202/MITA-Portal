@@ -144,6 +144,7 @@ import type {
   RecurringRuleRun,
   RecurringRuleUpdateInput,
   RegenerateCodeResult,
+  ReorderSlaLevelsInput,
   ReportAudit,
   ReportClients,
   ReportFilters,
@@ -3289,6 +3290,96 @@ export const useDeleteSlaLevel = <
   TContext
 > => {
   return useMutation(getDeleteSlaLevelMutationOptions(options));
+};
+
+/**
+ * Replace the sort order of all SLA levels. The `ids` array must contain
+every SLA level id exactly once; the server uses the array index as the
+new sort_order. Returns the updated list in the new order.
+
+ * @summary Reorder SLA levels
+ */
+export const getReorderSlaLevelsUrl = () => {
+  return `/api/sla-levels/reorder`;
+};
+
+export const reorderSlaLevels = async (
+  reorderSlaLevelsInput: ReorderSlaLevelsInput,
+  options?: RequestInit,
+): Promise<SlaLevel[]> => {
+  return customFetch<SlaLevel[]>(getReorderSlaLevelsUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(reorderSlaLevelsInput),
+  });
+};
+
+export const getReorderSlaLevelsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reorderSlaLevels>>,
+    TError,
+    { data: BodyType<ReorderSlaLevelsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reorderSlaLevels>>,
+  TError,
+  { data: BodyType<ReorderSlaLevelsInput> },
+  TContext
+> => {
+  const mutationKey = ["reorderSlaLevels"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reorderSlaLevels>>,
+    { data: BodyType<ReorderSlaLevelsInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return reorderSlaLevels(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReorderSlaLevelsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reorderSlaLevels>>
+>;
+export type ReorderSlaLevelsMutationBody = BodyType<ReorderSlaLevelsInput>;
+export type ReorderSlaLevelsMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Reorder SLA levels
+ */
+export const useReorderSlaLevels = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reorderSlaLevels>>,
+    TError,
+    { data: BodyType<ReorderSlaLevelsInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof reorderSlaLevels>>,
+  TError,
+  { data: BodyType<ReorderSlaLevelsInput> },
+  TContext
+> => {
+  return useMutation(getReorderSlaLevelsMutationOptions(options));
 };
 
 /**

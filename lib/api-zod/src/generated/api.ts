@@ -1099,6 +1099,28 @@ export const DeleteSlaLevelParams = zod.object({
 });
 
 /**
+ * Replace the sort order of all SLA levels. The `ids` array must contain
+every SLA level id exactly once; the server uses the array index as the
+new sort_order. Returns the updated list in the new order.
+
+ * @summary Reorder SLA levels
+ */
+export const ReorderSlaLevelsBody = zod.object({
+  ids: zod
+    .array(zod.string())
+    .describe("Every SLA level id, in the desired display order."),
+});
+
+export const ReorderSlaLevelsResponseItem = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  responseHours: zod.number(),
+  resolutionHours: zod.number(),
+  color: zod.string(),
+});
+export const ReorderSlaLevelsResponse = zod.array(ReorderSlaLevelsResponseItem);
+
+/**
  * @summary List every contact across all clients (primary + per-client extras)
  */
 export const ListAllContactsResponseItem = zod.object({

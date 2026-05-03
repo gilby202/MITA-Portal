@@ -714,6 +714,11 @@ export interface SlaLevelInput {
   color: string;
 }
 
+export interface ReorderSlaLevelsInput {
+  /** Every SLA level id, in the desired display order. */
+  ids: string[];
+}
+
 export interface TicketWorkSession {
   id: string;
   ticketId: string;

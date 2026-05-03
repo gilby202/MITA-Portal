@@ -605,6 +605,30 @@ paths:
       responses:
         "204":
           description: Deleted
+  /sla-levels/reorder:
+    post:
+      operationId: reorderSlaLevels
+      tags: [portal]
+      summary: Reorder SLA levels
+      description: |
+        Replace the sort order of all SLA levels. The `ids` array must contain
+        every SLA level id exactly once; the server uses the array index as the
+        new sort_order. Returns the updated list in the new order.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReorderSlaLevelsInput"
+      responses:
+        "200":
+          description: Reordered SLA levels
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SlaLevel"
   /contacts:
     get:
       operationId: listAllContacts
@@ -4116,6 +4140,14 @@ components:
         resolutionHours: { type: number }
         color: { type: string }
       required: [name, responseHours, resolutionHours, color]
+    ReorderSlaLevelsInput:
+      type: object
+      properties:
+        ids:
+          type: array
+          items: { type: string }
+          description: Every SLA level id, in the desired display order.
+      required: [ids]
     TicketWorkSession:
       type: object
       properties:

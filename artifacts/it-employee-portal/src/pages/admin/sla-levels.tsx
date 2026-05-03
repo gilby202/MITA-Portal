@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { useListSlaLevels, useCreateSlaLevel, useUpdateSlaLevel, useDeleteSlaLevel, getListSlaLevelsQueryKey } from "@workspace/api-client-react";
+import { useListSlaLevels, useCreateSlaLevel, useUpdateSlaLevel, useDeleteSlaLevel, useReorderSlaLevels, getListSlaLevelsQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, Pencil, Trash2, Zap, Clock } from "lucide-react";
+import { Plus, Pencil, Trash2, Zap, Clock, ChevronUp, ChevronDown } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 const COLOR_OPTIONS = [
@@ -134,6 +134,7 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
 export default function SlaLevelsAdmin() {
   const { data: levels, isLoading } = useListSlaLevels();
   const deleteSla = useDeleteSlaLevel();
+  const reorderSla = useReorderSlaLevels();
   const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<(FormState & { id: string }) | undefined>();
@@ -143,6 +144,18 @@ export default function SlaLevelsAdmin() {
     await deleteSla.mutateAsync({ id });
     qc.invalidateQueries({ queryKey: getListSlaLevelsQueryKey() });
     setDeleteConfirm(null);
+  }
+
+  // Move the SLA at `index` up or down by one slot. We send the entire id list
+  // so the server's sort_order numbering stays compact (1..N).
+  async function handleMove(index: number, delta: -1 | 1) {
+    if (!levels) return;
+    const target = index + delta;
+    if (target < 0 || target >= levels.length) return;
+    const ids = levels.map((l) => l.id);
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    await reorderSla.mutateAsync({ data: { ids } });
+    qc.invalidateQueries({ queryKey: getListSlaLevelsQueryKey() });
   }
 
   function openEdit(level: any) {
@@ -188,17 +201,39 @@ export default function SlaLevelsAdmin() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {levels?.map(level => (
-            <div key={level.id} className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5 hover:shadow-md transition-shadow">
+          {levels?.map((level, index) => (
+            <div key={level.id} className="bg-white dark:bg-gray-950 rounded-xl border border-gray-200 dark:border-gray-800 p-5 hover:shadow-md transition-shadow" data-testid={`sla-card-${level.id}`}>
               <div className="flex items-start justify-between mb-3">
                 <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-semibold border ${COLOR_MAP[level.color] ?? ""}`}>
                   <Zap className="h-3.5 w-3.5" /> {level.name}
                 </span>
                 <div className="flex gap-1">
-                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(level)}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={() => handleMove(index, -1)}
+                    disabled={index === 0 || reorderSla.isPending}
+                    title="Move up"
+                    data-testid={`button-sla-move-up-${level.id}`}
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7"
+                    onClick={() => handleMove(index, 1)}
+                    disabled={!levels || index === levels.length - 1 || reorderSla.isPending}
+                    title="Move down"
+                    data-testid={`button-sla-move-down-${level.id}`}
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(level)} title="Edit">
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
-                  <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteConfirm(level.id)}>
+                  <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => setDeleteConfirm(level.id)} title="Delete">
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 </div>
