@@ -91,6 +91,12 @@ export const notificationPreferencesTable = pgTable(
   }),
 );
 
+export const dashboardLayoutsTable = pgTable("dashboard_layouts", {
+  userId: text("user_id").primaryKey(),
+  tileOrder: jsonb("tile_order").$type<string[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const timeEntriesTable = pgTable("time_entries", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),

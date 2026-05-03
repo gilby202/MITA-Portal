@@ -76,6 +76,8 @@ import type {
   CreateCompanyInput,
   CreatedCompany,
   DailyChecklist,
+  DashboardLayout,
+  DashboardLayoutInput,
   DashboardResponse,
   DateTimeFormatSettings,
   DeleteCompanyResult,
@@ -1946,6 +1948,167 @@ export function useGetDashboard<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Get the current user's saved dashboard tile order
+ */
+export const getGetDashboardLayoutUrl = () => {
+  return `/api/me/dashboard-layout`;
+};
+
+export const getDashboardLayout = async (
+  options?: RequestInit,
+): Promise<DashboardLayout> => {
+  return customFetch<DashboardLayout>(getGetDashboardLayoutUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetDashboardLayoutQueryKey = () => {
+  return [`/api/me/dashboard-layout`] as const;
+};
+
+export const getGetDashboardLayoutQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDashboardLayout>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<
+    Awaited<ReturnType<typeof getDashboardLayout>>,
+    TError,
+    TData
+  >>;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetDashboardLayoutQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getDashboardLayout>>
+  > = ({ signal }) => getDashboardLayout({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getDashboardLayout>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetDashboardLayoutQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDashboardLayout>>
+>;
+export type GetDashboardLayoutQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the current user's saved dashboard tile order
+ */
+
+export function useGetDashboardLayout<
+  TData = Awaited<ReturnType<typeof getDashboardLayout>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<
+    Awaited<ReturnType<typeof getDashboardLayout>>,
+    TError,
+    TData
+  >>;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetDashboardLayoutQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Replace the current user's saved dashboard tile order
+ */
+export const getUpdateDashboardLayoutUrl = () => {
+  return `/api/me/dashboard-layout`;
+};
+
+export const updateDashboardLayout = async (
+  dashboardLayoutInput: DashboardLayoutInput,
+  options?: RequestInit,
+): Promise<DashboardLayout> => {
+  return customFetch<DashboardLayout>(getUpdateDashboardLayoutUrl(), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(dashboardLayoutInput),
+  });
+};
+
+export const getUpdateDashboardLayoutMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateDashboardLayout>>,
+    TError,
+    { data: BodyType<DashboardLayoutInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateDashboardLayout>>,
+  TError,
+  { data: BodyType<DashboardLayoutInput> },
+  TContext
+> => {
+  const mutationKey = ["updateDashboardLayout"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateDashboardLayout>>,
+    { data: BodyType<DashboardLayoutInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateDashboardLayout(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateDashboardLayoutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateDashboardLayout>>
+>;
+export type UpdateDashboardLayoutMutationBody = BodyType<DashboardLayoutInput>;
+export type UpdateDashboardLayoutMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Replace the current user's saved dashboard tile order
+ */
+export const useUpdateDashboardLayout = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateDashboardLayout>>,
+    TError,
+    { data: BodyType<DashboardLayoutInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateDashboardLayout>>,
+  TError,
+  { data: BodyType<DashboardLayoutInput> },
+  TContext
+> => {
+  return useMutation(getUpdateDashboardLayoutMutationOptions(options));
+};
 
 /**
  * @summary Current time clock status

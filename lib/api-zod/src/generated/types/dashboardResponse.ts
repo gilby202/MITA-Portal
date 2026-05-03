@@ -8,6 +8,7 @@
 import type { ActivityItem } from "./activityItem";
 import type { Announcement } from "./announcement";
 import type { DailyChecklist } from "./dailyChecklist";
+import type { DashboardTrendPoint } from "./dashboardTrendPoint";
 import type { MetricCard } from "./metricCard";
 import type { Notification } from "./notification";
 import type { Task } from "./task";
@@ -23,4 +24,6 @@ export interface DashboardResponse {
   notifications: Notification[];
   checklist: DailyChecklist;
   teamActivity: ActivityItem[];
+  /** Ticket activity for the user over the last 7 days (one entry per day, oldest first). */
+  ticketTrend: DashboardTrendPoint[];
 }

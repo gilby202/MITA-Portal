@@ -565,6 +565,44 @@ export const GetDashboardResponse = zod.object({
       createdAt: zod.string(),
     }),
   ),
+  ticketTrend: zod
+    .array(
+      zod.object({
+        label: zod.string().describe("Short day label, e.g. 'Mon'."),
+        date: zod.string().describe("ISO date (YYYY-MM-DD) for the day."),
+        opened: zod.number(),
+        closed: zod.number(),
+      }),
+    )
+    .describe(
+      "Ticket activity for the user over the last 7 days (one entry per day, oldest first).",
+    ),
+});
+
+/**
+ * @summary Get the current user's saved dashboard tile order
+ */
+export const GetDashboardLayoutResponse = zod.object({
+  tileOrder: zod
+    .array(zod.string())
+    .describe(
+      "Per-user ordered list of tile ids. Empty means use the default order.",
+    ),
+});
+
+/**
+ * @summary Replace the current user's saved dashboard tile order
+ */
+export const UpdateDashboardLayoutBody = zod.object({
+  tileOrder: zod.array(zod.string()),
+});
+
+export const UpdateDashboardLayoutResponse = zod.object({
+  tileOrder: zod
+    .array(zod.string())
+    .describe(
+      "Per-user ordered list of tile ids. Empty means use the default order.",
+    ),
 });
 
 /**

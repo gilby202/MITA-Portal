@@ -345,6 +345,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DashboardResponse"
+  /me/dashboard-layout:
+    get:
+      operationId: getDashboardLayout
+      tags: [portal]
+      summary: Get the current user's saved dashboard tile order
+      responses:
+        "200":
+          description: Dashboard layout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardLayout"
+    put:
+      operationId: updateDashboardLayout
+      tags: [portal]
+      summary: Replace the current user's saved dashboard tile order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DashboardLayoutInput"
+      responses:
+        "200":
+          description: Updated dashboard layout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardLayout"
   /time-clock/status:
     get:
       operationId: getTimeClockStatus
@@ -4193,7 +4222,35 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ActivityItem"
-      required: [metrics, clock, myTickets, myTasks, announcements, notifications, checklist, teamActivity]
+        ticketTrend:
+          type: array
+          description: "Ticket activity for the user over the last 7 days (one entry per day, oldest first)."
+          items:
+            $ref: "#/components/schemas/DashboardTrendPoint"
+      required: [metrics, clock, myTickets, myTasks, announcements, notifications, checklist, teamActivity, ticketTrend]
+    DashboardTrendPoint:
+      type: object
+      properties:
+        label: { type: string, description: "Short day label, e.g. 'Mon'." }
+        date: { type: string, description: "ISO date (YYYY-MM-DD) for the day." }
+        opened: { type: integer }
+        closed: { type: integer }
+      required: [label, date, opened, closed]
+    DashboardLayout:
+      type: object
+      properties:
+        tileOrder:
+          type: array
+          items: { type: string }
+          description: "Per-user ordered list of tile ids. Empty means use the default order."
+      required: [tileOrder]
+    DashboardLayoutInput:
+      type: object
+      properties:
+        tileOrder:
+          type: array
+          items: { type: string }
+      required: [tileOrder]
     TimeClockStatus:
       type: object
       properties:

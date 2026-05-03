@@ -699,6 +699,15 @@ export interface ActivityItem {
   createdAt: string;
 }
 
+export interface DashboardTrendPoint {
+  /** Short day label, e.g. 'Mon'. */
+  label: string;
+  /** ISO date (YYYY-MM-DD) for the day. */
+  date: string;
+  opened: number;
+  closed: number;
+}
+
 export interface DashboardResponse {
   metrics: MetricCard[];
   clock: TimeClockStatus;
@@ -708,6 +717,17 @@ export interface DashboardResponse {
   notifications: Notification[];
   checklist: DailyChecklist;
   teamActivity: ActivityItem[];
+  /** Ticket activity for the user over the last 7 days (one entry per day, oldest first). */
+  ticketTrend: DashboardTrendPoint[];
+}
+
+export interface DashboardLayout {
+  /** Per-user ordered list of tile ids. Empty means use the default order. */
+  tileOrder: string[];
+}
+
+export interface DashboardLayoutInput {
+  tileOrder: string[];
 }
 
 export interface NoteInput {

@@ -1305,6 +1305,13 @@ async function doSeed() {
       primary key (user_id, category, channel)
     )
   `);
+  await pool.query(`
+    create table if not exists dashboard_layouts (
+      user_id text primary key,
+      tile_order jsonb not null default '[]'::jsonb,
+      updated_at timestamptz not null default now()
+    )
+  `);
   await pool.query("alter table recurring_rules add column if not exists ticket_id text");
   await pool.query("alter table recurring_rules add column if not exists day_of_week integer");
   await pool.query("alter table recurring_rules add column if not exists day_of_month integer");
@@ -4274,6 +4281,31 @@ router.get("/dashboard", async (req: AuthedRequest, res) => {
       (select count(*)::int from notifications where read = false and (user_id = $1 or role = $2 or (user_id is null and role is null))) as unread_notifications
   `, [user.id, user.role]);
   const c = counts.rows[0];
+
+  // 7-day ticket trend, scoped to the current user. We bucket by the user's
+  // local day in UTC (matches how the rest of the dashboard counts already
+  // ignore tz). Use a generated date series so days with zero activity still
+  // appear in the chart.
+  const trend = await pool.query(
+    `with days as (
+       select (date_trunc('day', now()) - (i || ' day')::interval)::date as d
+       from generate_series(0, 6) as i
+     )
+     select
+       to_char(d, 'YYYY-MM-DD') as date,
+       to_char(d, 'Dy') as label,
+       coalesce((select count(*) from tickets t
+                 where (t.assigned_to_id = $1 or t.created_by_id = $1)
+                   and t.created_at::date = d), 0)::int as opened,
+       coalesce((select count(*) from tickets t
+                 where t.assigned_to_id = $1
+                   and t.resolved_at is not null
+                   and t.resolved_at::date = d), 0)::int as closed
+     from days
+     order by d asc`,
+    [user.id],
+  );
+
   res.json(api.GetDashboardResponse.parse({
     metrics: [
       { label: "Open tickets", value: c.open_tickets, tone: "blue" },
@@ -4289,7 +4321,40 @@ router.get("/dashboard", async (req: AuthedRequest, res) => {
     notifications: notifications.slice(0, 5),
     checklist,
     teamActivity,
+    ticketTrend: trend.rows,
   }));
+});
+
+// ---------------------------------------------------------------------------
+// Per-user dashboard layout (tile order persisted across reloads/devices)
+// ---------------------------------------------------------------------------
+
+router.get("/me/dashboard-layout", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const result = await pool.query<{ tile_order: string[] }>(
+    "select tile_order from dashboard_layouts where user_id = $1",
+    [user.id],
+  );
+  const tileOrder = Array.isArray(result.rows[0]?.tile_order) ? result.rows[0]!.tile_order : [];
+  res.json(api.GetDashboardLayoutResponse.parse({ tileOrder }));
+});
+
+router.put("/me/dashboard-layout", async (req: AuthedRequest, res) => {
+  const user = req.portalUser!;
+  const body = api.UpdateDashboardLayoutBody.parse(req.body);
+  // Defensive cap so a malicious or buggy client can't park megabytes of ids
+  // in the prefs table. Real layouts are <20 ids.
+  const tileOrder = body.tileOrder
+    .filter((id) => typeof id === "string" && id.length > 0 && id.length <= 64)
+    .slice(0, 64);
+  await pool.query(
+    `insert into dashboard_layouts (user_id, tile_order, updated_at)
+     values ($1, $2::jsonb, now())
+     on conflict (user_id) do update
+       set tile_order = excluded.tile_order, updated_at = now()`,
+    [user.id, JSON.stringify(tileOrder)],
+  );
+  res.json(api.UpdateDashboardLayoutResponse.parse({ tileOrder }));
 });
 
 async function timeStatus(userId: string) {
