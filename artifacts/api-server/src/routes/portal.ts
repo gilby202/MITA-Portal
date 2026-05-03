@@ -13463,7 +13463,7 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
 router.get("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const result = await withAdminContext(() =>
     pool.query(
-      "select * from portal_users where company_id = $1 and (global_super_admin is null or global_super_admin = false) order by department, name",
+      "select * from portal_users where company_id = $1 order by department, name",
       [req.portalUser!.companyId],
     ),
   );
