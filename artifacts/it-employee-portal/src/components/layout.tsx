@@ -566,8 +566,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto bg-gray-50 dark:bg-gray-900 p-3 sm:p-6 lg:p-8">
-          <div className="mx-auto w-full max-w-[1400px]">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-gray-50 dark:bg-gray-900 p-3 sm:p-6 lg:p-8">
+          <div className="mx-auto w-full min-w-0 max-w-[1400px]">
             {children}
           </div>
         </main>

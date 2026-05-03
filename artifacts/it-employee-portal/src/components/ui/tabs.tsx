@@ -81,7 +81,11 @@ const TabsList = React.forwardRef<
     <TabsPrimitive.List
       ref={setRefs}
       className={cn(
-        "inline-flex h-9 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground max-w-full overflow-x-auto overflow-y-hidden whitespace-nowrap cursor-grab select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        // `flex w-full min-w-0 justify-start` (instead of inline-flex / max-w-full)
+        // pins the strip to its slot's width so it can never bleed past the
+        // sidebar; combined with overflow-x-auto + the drag handler, hidden
+        // tabs are reachable by scroll/drag instead of being clipped.
+        "flex w-full min-w-0 h-9 items-center justify-start rounded-lg bg-muted p-1 text-muted-foreground overflow-x-auto overflow-y-hidden whitespace-nowrap cursor-grab select-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         className
       )}
       {...props}
