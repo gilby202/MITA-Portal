@@ -82,6 +82,7 @@ type NavGroup = {
   id: string;
   label: string;
   children: NavChild[];
+  tone?: "default" | "purple";
 };
 
 const ADMIN_LABEL: Record<string, string> = {
@@ -102,6 +103,10 @@ function SidebarGroup({
   children: React.ReactNode;
 }) {
   const panelId = `sidebar-group-${group.id}`;
+  const isPurple = group.tone === "purple";
+  const headerToneClass = isPurple
+    ? "text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300"
+    : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200";
   return (
     <div className="pt-2 first:pt-0">
       <button
@@ -109,7 +114,7 @@ function SidebarGroup({
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 rounded-md"
+        className={`w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-md ${headerToneClass}`}
         data-testid={`sidebar-group-toggle-${group.id}`}
       >
         <span>{group.label}</span>
@@ -382,10 +387,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {
                 id: "admin",
                 label: "Admin",
+                children: adminLabel
+                  ? [{ name: adminLabel, href: "/admin", icon: ShieldAlert } as NavChild]
+                  : [],
+              },
+              {
+                id: "global-admin",
+                label: "Global Admin",
+                tone: "purple",
                 children: [
-                  ...(adminLabel
-                    ? [{ name: adminLabel, href: "/admin", icon: ShieldAlert } as NavChild]
-                    : []),
                   { name: "Companies", href: "/global/companies", icon: Building2 },
                   { name: "Audit Log", href: "/global/audit", icon: ClipboardList },
                 ],
@@ -410,21 +420,32 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     const isActive = isItemActive(item.href);
                     const isNotifications = item.href === "/notifications";
                     const showBadge = isNotifications && unreadCount > 0;
+                    const isPurpleItem = group.tone === "purple";
+                    const linkClass = isPurpleItem
+                      ? isActive
+                        ? "bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                        : "text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 hover:text-violet-800 dark:hover:text-violet-200"
+                      : isActive
+                        ? "bg-primary/10 text-primary"
+                        : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100";
+                    const iconClass = isPurpleItem
+                      ? isActive
+                        ? "text-violet-700 dark:text-violet-300"
+                        : "text-violet-500 dark:text-violet-400"
+                      : isActive
+                        ? "text-primary"
+                        : "text-gray-500 dark:text-gray-400";
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
                         aria-label={showBadge ? `${item.name}, ${unreadCount} unread` : undefined}
-                        className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                          isActive
-                            ? "bg-primary/10 text-primary"
-                            : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100"
-                        }`}
+                        className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${linkClass}`}
                         onClick={() => setSidebarOpen(false)}
                         data-testid={item.testId}
                       >
                         <span className="relative shrink-0">
-                          <item.icon size={18} className={isActive ? "text-primary" : "text-gray-500 dark:text-gray-400"} />
+                          <item.icon size={18} className={iconClass} />
                           {showBadge && (
                             <span
                               aria-hidden="true"
