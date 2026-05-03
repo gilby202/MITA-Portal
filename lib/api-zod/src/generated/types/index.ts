@@ -44,6 +44,8 @@ export * from "./badgeRuleType";
 export * from "./badgeSuggestInput";
 export * from "./badgeSuggestion";
 export * from "./badgeSuggestionRuleConfig";
+export * from "./badgeSuggestPartial";
+export * from "./badgeSuggestPartialRuleConfig";
 export * from "./badgeSuggestResponse";
 export * from "./badgeTestInput";
 export * from "./badgeTestInputRuleConfig";

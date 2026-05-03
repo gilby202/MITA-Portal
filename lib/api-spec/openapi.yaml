@@ -5608,10 +5608,25 @@ components:
           items:
             $ref: "#/components/schemas/BadgeTestResult"
       required: [manual, passCount, totalCount, results]
+    BadgeSuggestPartial:
+      type: object
+      description: Optional partial form fields the admin has already filled in.
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        category: { type: string }
+        ruleType: { $ref: "#/components/schemas/BadgeRuleType" }
+        ruleConfig:
+          type: object
+          additionalProperties: true
     BadgeSuggestInput:
       type: object
       properties:
         prompt: { type: string }
+        partial:
+          $ref: "#/components/schemas/BadgeSuggestPartial"
       required: [prompt]
     BadgeSuggestion:
       type: object

@@ -1992,8 +1992,24 @@ export interface BadgeTestResponse {
   results: BadgeTestResult[];
 }
 
+export type BadgeSuggestPartialRuleConfig = { [key: string]: unknown };
+
+/**
+ * Optional partial form fields the admin has already filled in.
+ */
+export interface BadgeSuggestPartial {
+  key?: string;
+  name?: string;
+  description?: string;
+  icon?: string;
+  category?: string;
+  ruleType?: BadgeRuleType;
+  ruleConfig?: BadgeSuggestPartialRuleConfig;
+}
+
 export interface BadgeSuggestInput {
   prompt: string;
+  partial?: BadgeSuggestPartial;
 }
 
 export type BadgeSuggestionRuleConfig = { [key: string]: unknown };

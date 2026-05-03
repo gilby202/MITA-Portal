@@ -39,7 +39,7 @@ import {
   type WebPushPayload,
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
-import { anthropic } from "@workspace/integrations-anthropic-ai";
+import { getAnthropic, isAnthropicConfigured } from "@workspace/integrations-anthropic-ai";
 import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
 import { assertUploadAllowed } from "../lib/uploadPolicy";
 import { z } from "zod";
@@ -14171,6 +14171,63 @@ const RULE_TYPE_DOCS = `Available rule types and their config schemas (use ONLY 
 - vault_items_added_total { count: number } — has created at least \`count\` vault items.
 - comments_total { count: number } — has authored at least \`count\` ticket comments.`;
 
+// Anthropic "tool use" forces the model to return arguments matching this
+// JSON Schema — no free-form prose to parse, no chance of inventing
+// fields. Either it picks `submit_badge` with a valid ruleType from the
+// enum, or it picks `cannot_express` with a reason.
+const SUGGEST_TOOLS = [
+  {
+    name: "submit_badge",
+    description:
+      "Return a single badge definition that fully captures the admin's request using exactly one supported rule type.",
+    input_schema: {
+      type: "object",
+      properties: {
+        key: {
+          type: "string",
+          description: "3-64 chars, lowercase letters / digits / hyphens.",
+          pattern: "^[a-z0-9-]{3,64}$",
+        },
+        name: { type: "string", maxLength: 80 },
+        description: { type: "string", maxLength: 500 },
+        icon: {
+          type: "string",
+          description:
+            "Lucide icon slug (one of: award, medal, crown, zap, flame, star, shield-check, shield, boxes, file-text, wrench, key-round, users). Default 'award'.",
+        },
+        category: {
+          type: "string",
+          description: "Short lowercase tag (e.g. tickets, time, tasks).",
+          maxLength: 32,
+        },
+        ruleType: {
+          type: "string",
+          enum: BADGE_RULE_TYPES as readonly string[],
+        },
+        ruleConfig: {
+          type: "object",
+          description:
+            "Only include the exact keys named for the chosen ruleType. Omit for ruleType='manual'.",
+          additionalProperties: true,
+        },
+      },
+      required: ["key", "name", "description", "icon", "category", "ruleType", "ruleConfig"],
+    },
+  },
+  {
+    name: "cannot_express",
+    description:
+      "Use when the admin's request cannot be captured by any of the supported rule types.",
+    input_schema: {
+      type: "object",
+      properties: {
+        reason: { type: "string", maxLength: 300 },
+      },
+      required: ["reason"],
+    },
+  },
+] as const;
+
 router.post("/badges/suggest", requireBadgeAdmin, async (req: AuthedRequest, res) => {
   await seed();
   const prompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
@@ -14182,37 +14239,50 @@ router.post("/badges/suggest", requireBadgeAdmin, async (req: AuthedRequest, res
     res.status(400).json({ message: "prompt is too long (max 1000 chars)" });
     return;
   }
+  if (!isAnthropicConfigured()) {
+    res.status(503).json({
+      message: "AI assistant isn't configured on this server. Ask your admin to provision the Anthropic integration.",
+    });
+    return;
+  }
+  // Optional partial fields the admin has already typed — passed back to
+  // the model so suggestions extend (not overwrite) what they're building.
+  const partial = (req.body?.partial && typeof req.body.partial === "object")
+    ? (req.body.partial as Record<string, unknown>)
+    : {};
+  const partialSummary = Object.entries(partial)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `  - ${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+    .join("\n");
+
   const system = `You help an IT-services admin design auto-granted achievement badges for their employee portal.
 
 ${RULE_TYPE_DOCS}
 
-You MUST respond with a single JSON object matching this shape:
-{
-  "ok": boolean,
-  "explanation": string,            // short human note (1-2 sentences)
-  "suggestion": {                   // omit when ok=false
-    "key": string,                  // 3-64 chars, lowercase letters/digits/hyphens
-    "name": string,                 // human title (<=60 chars)
-    "description": string,          // 1-2 sentences shown to users
-    "icon": string,                 // lucide icon name, default "award"
-    "category": string,             // lowercase short tag, e.g. "tickets","time","tasks"
-    "ruleType": string,             // one of the rule types listed above
-    "ruleConfig": object            // ONLY the keys named for that ruleType
-  }
-}
+Respond by calling exactly one tool: \`submit_badge\` if you can express the request with one of the supported rule types, or \`cannot_express\` otherwise. Never invent rule types or extra ruleConfig keys. Numeric thresholds should be reasonable integers (1-1000).${partialSummary ? `
 
-Set ok=false (omit suggestion) when the request can't be expressed using exactly one of the rule types above. Never invent new ruleType values or extra ruleConfig keys. Keep numeric thresholds reasonable (1-1000). Output JSON only — no prose, no markdown fences.`;
+The admin has already filled in some fields — keep these values unless they obviously contradict the prompt:
+${partialSummary}` : ""}`;
 
-  let text = "";
+  let toolName: string | null = null;
+  let toolInput: Record<string, unknown> = {};
   try {
-    const resp = await anthropic.messages.create({
+    const resp = await getAnthropic().messages.create({
       model: "claude-sonnet-4-5",
       max_tokens: 1024,
       system,
+      tools: SUGGEST_TOOLS as unknown as Parameters<
+        ReturnType<typeof getAnthropic>["messages"]["create"]
+      >[0]["tools"],
+      tool_choice: { type: "any" },
       messages: [{ role: "user", content: prompt }],
     });
     for (const block of resp.content) {
-      if (block.type === "text") text += block.text;
+      if (block.type === "tool_use") {
+        toolName = block.name;
+        toolInput = (block.input ?? {}) as Record<string, unknown>;
+        break;
+      }
     }
   } catch (err) {
     req.log.warn({ err }, "badge_suggest_anthropic_failed");
@@ -14220,48 +14290,49 @@ Set ok=false (omit suggestion) when the request can't be expressed using exactly
     return;
   }
 
-  let parsed: unknown;
-  try {
-    const cleaned = text.trim().replace(/^```(?:json)?\s*|\s*```$/g, "");
-    parsed = JSON.parse(cleaned);
-  } catch {
-    res.status(200).json({
+  if (toolName === "cannot_express" || !toolName) {
+    const reason = typeof toolInput.reason === "string" ? toolInput.reason : "";
+    res.json({
       ok: false,
-      explanation: "The AI response could not be parsed — please rephrase your request.",
-      raw: text.slice(0, 500),
+      explanation: reason || "That doesn't fit any of the supported rule types — try a different angle (tickets, clock-ins, SOP edits, etc.).",
     });
     return;
   }
 
-  const obj = (parsed ?? {}) as Record<string, unknown>;
-  const ok = obj.ok === true;
-  const explanation = typeof obj.explanation === "string" ? obj.explanation : "";
-  if (!ok) {
-    res.json({ ok: false, explanation: explanation || "No matching rule type." });
-    return;
-  }
-  const s = (obj.suggestion ?? {}) as Record<string, unknown>;
-  const ruleType = isBadgeRuleType(s.ruleType) ? (s.ruleType as BadgeRuleType) : null;
+  const ruleType = isBadgeRuleType(toolInput.ruleType)
+    ? (toolInput.ruleType as BadgeRuleType)
+    : null;
   if (!ruleType) {
     res.json({
       ok: false,
-      explanation: explanation || "AI returned an unsupported rule type.",
+      explanation: "AI returned an unsupported rule type — try rephrasing.",
     });
     return;
   }
   const suggestion = {
-    key: typeof s.key === "string" ? s.key.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 64) : "",
-    name: typeof s.name === "string" ? s.name.slice(0, 80) : "",
-    description: typeof s.description === "string" ? s.description.slice(0, 500) : "",
-    icon: typeof s.icon === "string" && s.icon ? s.icon : "award",
-    category: typeof s.category === "string" && s.category ? s.category.toLowerCase() : "general",
+    key:
+      typeof toolInput.key === "string"
+        ? toolInput.key.toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 64)
+        : "",
+    name: typeof toolInput.name === "string" ? toolInput.name.slice(0, 80) : "",
+    description:
+      typeof toolInput.description === "string" ? toolInput.description.slice(0, 500) : "",
+    icon: typeof toolInput.icon === "string" && toolInput.icon ? toolInput.icon : "award",
+    category:
+      typeof toolInput.category === "string" && toolInput.category
+        ? toolInput.category.toLowerCase()
+        : "general",
     ruleType,
     ruleConfig:
-      s.ruleConfig && typeof s.ruleConfig === "object"
-        ? (s.ruleConfig as Record<string, unknown>)
+      toolInput.ruleConfig && typeof toolInput.ruleConfig === "object"
+        ? (toolInput.ruleConfig as Record<string, unknown>)
         : {},
   };
-  res.json({ ok: true, explanation, suggestion });
+  res.json({
+    ok: true,
+    explanation: `Filled in a ${ruleType} rule. Review the form and tweak before saving.`,
+    suggestion,
+  });
 });
 
 router.get("/badges/audit", requireBadgeAdmin, async (req: AuthedRequest, res) => {

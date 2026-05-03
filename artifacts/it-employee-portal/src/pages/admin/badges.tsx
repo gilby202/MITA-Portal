@@ -9,6 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
   DialogContent,
@@ -234,6 +237,7 @@ export function BadgesAdminCard() {
   const [testResult, setTestResult] = useState<BadgeTestResponse | null>(null);
   const [aiPrompt, setAiPrompt] = useState<string>("");
   const [aiNote, setAiNote] = useState<string>("");
+  const [testUserIds, setTestUserIds] = useState<string[]>([]);
 
   const save = useMutation({
     mutationFn: async (state: EditState) => {
@@ -289,7 +293,11 @@ export function BadgesAdminCard() {
       }
       return customFetch<BadgeTestResponse>("/api/badges/test", {
         method: "POST",
-        body: JSON.stringify({ ruleType: state.ruleType, ruleConfig: parsedConfig }),
+        body: JSON.stringify({
+          ruleType: state.ruleType,
+          ruleConfig: parsedConfig,
+          ...(testUserIds.length > 0 ? { userIds: testUserIds } : {}),
+        }),
       });
     },
     onSuccess: (data) => setTestResult(data),
@@ -310,6 +318,7 @@ export function BadgesAdminCard() {
       return { def, r };
     },
     onSuccess: ({ def, r }) => {
+      setTestUserIds([]);
       setEdit({
         open: true,
         isNew: false,
@@ -336,29 +345,66 @@ export function BadgesAdminCard() {
   });
 
   const aiSuggest = useMutation({
-    mutationFn: async (prompt: string) =>
-      customFetch<BadgeSuggestResponse>("/api/badges/suggest", {
+    mutationFn: async (prompt: string) => {
+      let partialRuleConfig: Record<string, unknown> | undefined;
+      try {
+        partialRuleConfig = edit.ruleConfigText.trim()
+          ? JSON.parse(edit.ruleConfigText)
+          : undefined;
+      } catch {
+        partialRuleConfig = undefined;
+      }
+      const partial: Record<string, unknown> = {};
+      if (edit.key.trim()) partial.key = edit.key.trim();
+      if (edit.name.trim()) partial.name = edit.name.trim();
+      if (edit.description.trim()) partial.description = edit.description.trim();
+      if (edit.icon && edit.icon !== "award") partial.icon = edit.icon;
+      if (edit.category && edit.category !== "general") partial.category = edit.category;
+      if (edit.ruleType !== "manual") partial.ruleType = edit.ruleType;
+      if (partialRuleConfig && Object.keys(partialRuleConfig).length > 0) {
+        partial.ruleConfig = partialRuleConfig;
+      }
+      return customFetch<BadgeSuggestResponse>("/api/badges/suggest", {
         method: "POST",
-        body: JSON.stringify({ prompt }),
-      }),
+        body: JSON.stringify({
+          prompt,
+          ...(Object.keys(partial).length > 0 ? { partial } : {}),
+        }),
+      });
+    },
     onSuccess: (data) => {
       if (!data.ok || !data.suggestion) {
         setAiNote(data.explanation || "No matching rule type — try rephrasing.");
         return;
       }
       const s = data.suggestion;
-      setEdit((prev) => ({
-        ...prev,
-        key: prev.key || s.key,
-        name: s.name || prev.name,
-        description: s.description || prev.description,
-        icon: s.icon || prev.icon,
-        category: s.category || prev.category,
-        ruleType: s.ruleType,
-        ruleConfigText: JSON.stringify(s.ruleConfig ?? {}, null, 2),
-      }));
+      // Preserve admin-entered values; only fall back to the AI suggestion
+      // when the field is empty / at its default.
+      let nextState: EditState | null = null;
+      setEdit((prev) => {
+        const next: EditState = {
+          ...prev,
+          key: prev.key.trim() ? prev.key : s.key,
+          name: prev.name.trim() ? prev.name : s.name,
+          description: prev.description.trim() ? prev.description : s.description,
+          icon: prev.icon && prev.icon !== "award" ? prev.icon : s.icon || prev.icon,
+          category:
+            prev.category && prev.category !== "general"
+              ? prev.category
+              : s.category || prev.category,
+          ruleType: s.ruleType,
+          ruleConfigText: JSON.stringify(s.ruleConfig ?? {}, null, 2),
+        };
+        nextState = next;
+        return next;
+      });
       setTestResult(null);
-      setAiNote(data.explanation || "Filled in. Review and tweak before saving.");
+      setAiNote(data.explanation || "Filled in. Running test against real users…");
+      // Auto-run the test panel against the freshly suggested rule so the
+      // admin sees how the threshold lands without an extra click.
+      if (nextState && (nextState as EditState).ruleType !== "manual") {
+        testRule.mutate(nextState as EditState);
+      }
     },
     onError: (err: unknown) =>
       toast({
@@ -504,6 +550,7 @@ export function BadgesAdminCard() {
     setTestResult(null);
     setAiPrompt("");
     setAiNote("");
+    setTestUserIds([]);
     if (!def) {
       setEdit({ ...EMPTY_EDIT, open: true, isNew: true });
       return;
@@ -528,6 +575,7 @@ export function BadgesAdminCard() {
     setTestResult(null);
     setAiPrompt("");
     setAiNote("");
+    setTestUserIds([]);
     setEdit({
       open: true,
       isNew: true,
@@ -1119,13 +1167,87 @@ export function BadgesAdminCard() {
                   Run test
                 </Button>
               </div>
+              {edit.ruleType !== "manual" && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="text-muted-foreground">Test against:</span>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[11px]"
+                        data-testid="button-badge-test-users"
+                      >
+                        {testUserIds.length === 0
+                          ? "Auto (10 most active)"
+                          : `${testUserIds.length} selected`}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-64 p-2" align="start">
+                      <div className="flex items-center justify-between pb-1">
+                        <span className="text-xs font-medium">Pick users</span>
+                        {testUserIds.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 px-2 text-[11px]"
+                            onClick={() => setTestUserIds([])}
+                            data-testid="button-badge-test-users-clear"
+                          >
+                            Clear
+                          </Button>
+                        )}
+                      </div>
+                      <ScrollArea className="h-56">
+                        <div className="space-y-1 pr-2">
+                          {usersList.length === 0 ? (
+                            <p className="text-xs text-muted-foreground px-1 py-2">
+                              No users yet.
+                            </p>
+                          ) : (
+                            usersList.map((u) => {
+                              const checked = testUserIds.includes(u.id);
+                              return (
+                                <label
+                                  key={u.id}
+                                  className="flex items-center gap-2 text-xs px-1 py-1 rounded hover:bg-accent cursor-pointer"
+                                  data-testid={`option-badge-test-user-${u.id}`}
+                                >
+                                  <Checkbox
+                                    checked={checked}
+                                    onCheckedChange={(v) => {
+                                      setTestUserIds((prev) =>
+                                        v === true
+                                          ? Array.from(new Set([...prev, u.id]))
+                                          : prev.filter((id) => id !== u.id),
+                                      );
+                                    }}
+                                  />
+                                  <span className="truncate">
+                                    {u.name || u.email || u.id}
+                                  </span>
+                                </label>
+                              );
+                            })
+                          )}
+                        </div>
+                      </ScrollArea>
+                    </PopoverContent>
+                  </Popover>
+                  {testUserIds.length === 0 && (
+                    <span className="text-muted-foreground">
+                      (defaults to recently active)
+                    </span>
+                  )}
+                </div>
+              )}
               {edit.ruleType === "manual" ? (
                 <p className="text-xs text-muted-foreground" data-testid="text-test-manual">
                   Cannot auto-test — manual badges are granted by admins only.
                 </p>
               ) : !testResult ? (
                 <p className="text-[11px] text-muted-foreground">
-                  Evaluates the current rule against up to 10 recently active users.
+                  Evaluates the current rule against the selected users (or up to 10 recently active users).
                 </p>
               ) : testResult.manual ? (
                 <p className="text-xs text-muted-foreground" data-testid="text-test-manual">

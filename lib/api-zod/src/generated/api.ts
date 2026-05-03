@@ -5978,6 +5978,32 @@ export const TestBadgeDefinitionResponse = zod.object({
  */
 export const SuggestBadgeFromPromptBody = zod.object({
   prompt: zod.string(),
+  partial: zod
+    .object({
+      key: zod.string().optional(),
+      name: zod.string().optional(),
+      description: zod.string().optional(),
+      icon: zod.string().optional(),
+      category: zod.string().optional(),
+      ruleType: zod
+        .enum([
+          "manual",
+          "tickets_closed_total",
+          "tickets_closed_in_window",
+          "fast_response",
+          "perfect_week",
+          "no_missed_clockouts_streak",
+          "assets_assigned_total",
+          "sop_edits_total",
+          "recurring_tasks_completed_total",
+          "vault_items_added_total",
+          "comments_total",
+        ])
+        .optional(),
+      ruleConfig: zod.record(zod.string(), zod.unknown()).optional(),
+    })
+    .optional()
+    .describe("Optional partial form fields the admin has already filled in."),
 });
 
 export const SuggestBadgeFromPromptResponse = zod.object({
