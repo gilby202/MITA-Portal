@@ -14006,6 +14006,29 @@ router.get("/users/:userId/badges/history", async (req: AuthedRequest, res) => {
   })));
 });
 
+// Wipe a user's badge audit history. badge_admin only (super_admin / admin).
+// This deletes only the per-user audit trail in badge_audit_log; it does NOT
+// revoke earned badges (use the revoke endpoint for that). The wipe itself is
+// recorded in the global audit() log so the action is traceable.
+router.delete("/users/:userId/badges/history", requireBadgeAdmin, async (req: AuthedRequest, res) => {
+  await seed();
+  const actor = req.portalUser!;
+  const targetUserId = String(req.params.userId);
+  const removed = await pool.query(
+    "delete from badge_audit_log where user_id = $1",
+    [targetUserId],
+  );
+  await audit(
+    actor.id,
+    "badge_history_wipe",
+    "user",
+    targetUserId,
+    `${actor.name} wiped badge history for user ${targetUserId}`,
+    { removed: removed.rowCount ?? 0 },
+  );
+  res.json({ removed: removed.rowCount ?? 0 });
+});
+
 // ============================================================
 // Leaderboards (Task #63)
 // ============================================================

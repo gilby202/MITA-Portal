@@ -403,9 +403,72 @@ export function Layout({ children }: { children: React.ReactNode }) {
             ];
             const isItemActive = (href: string) =>
               location === href || location.startsWith(href + "/");
+            const renderChild = (item: NavChild, groupTone: NavGroup["tone"]) => {
+              const isActive = isItemActive(item.href);
+              const isNotifications = item.href === "/notifications";
+              const showBadge = isNotifications && unreadCount > 0;
+              const isPurpleItem = groupTone === "purple";
+              const linkClass = isPurpleItem
+                ? isActive
+                  ? "bg-violet-500/10 text-violet-700 dark:text-violet-300"
+                  : "text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 hover:text-violet-800 dark:hover:text-violet-200"
+                : isActive
+                  ? "bg-primary/10 text-primary"
+                  : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100";
+              const iconClass = isPurpleItem
+                ? isActive
+                  ? "text-violet-700 dark:text-violet-300"
+                  : "text-violet-500 dark:text-violet-400"
+                : isActive
+                  ? "text-primary"
+                  : "text-gray-500 dark:text-gray-400";
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-label={showBadge ? `${item.name}, ${unreadCount} unread` : undefined}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${linkClass}`}
+                  onClick={() => setSidebarOpen(false)}
+                  data-testid={item.testId}
+                >
+                  <span className="relative shrink-0">
+                    <item.icon size={18} className={iconClass} />
+                    {showBadge && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center ring-2 ring-white dark:ring-gray-950"
+                        data-testid="badge-unread-icon"
+                      >
+                        {unreadLabel}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex-1">{item.name}</span>
+                  {showBadge && (
+                    <span
+                      aria-hidden="true"
+                      className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold"
+                      data-testid="badge-unread-count"
+                    >
+                      {unreadLabel}
+                    </span>
+                  )}
+                </Link>
+              );
+            };
             return groups.map((group) => {
               const visibleChildren = group.children.filter((c) => isChildVisible(c.href));
               if (visibleChildren.length === 0) return null;
+              // Single-child groups render as a flat link instead of a
+              // collapsible — there's nothing to collapse, and the group label
+              // would just duplicate the child's name.
+              if (visibleChildren.length === 1) {
+                return (
+                  <div key={group.id} className="pt-2 first:pt-0">
+                    {renderChild(visibleChildren[0]!, group.tone)}
+                  </div>
+                );
+              }
               const groupHasActive = visibleChildren.some((c) => isItemActive(c.href));
               const stored = openGroups[group.id];
               const expanded = (stored ?? true) || groupHasActive;
@@ -416,59 +479,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   expanded={expanded}
                   onToggle={() => toggleGroup(group.id, expanded)}
                 >
-                  {visibleChildren.map((item) => {
-                    const isActive = isItemActive(item.href);
-                    const isNotifications = item.href === "/notifications";
-                    const showBadge = isNotifications && unreadCount > 0;
-                    const isPurpleItem = group.tone === "purple";
-                    const linkClass = isPurpleItem
-                      ? isActive
-                        ? "bg-violet-500/10 text-violet-700 dark:text-violet-300"
-                        : "text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 hover:text-violet-800 dark:hover:text-violet-200"
-                      : isActive
-                        ? "bg-primary/10 text-primary"
-                        : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100";
-                    const iconClass = isPurpleItem
-                      ? isActive
-                        ? "text-violet-700 dark:text-violet-300"
-                        : "text-violet-500 dark:text-violet-400"
-                      : isActive
-                        ? "text-primary"
-                        : "text-gray-500 dark:text-gray-400";
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        aria-label={showBadge ? `${item.name}, ${unreadCount} unread` : undefined}
-                        className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${linkClass}`}
-                        onClick={() => setSidebarOpen(false)}
-                        data-testid={item.testId}
-                      >
-                        <span className="relative shrink-0">
-                          <item.icon size={18} className={iconClass} />
-                          {showBadge && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute -top-1.5 -right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-semibold leading-4 text-center ring-2 ring-white dark:ring-gray-950"
-                              data-testid="badge-unread-icon"
-                            >
-                              {unreadLabel}
-                            </span>
-                          )}
-                        </span>
-                        <span className="flex-1">{item.name}</span>
-                        {showBadge && (
-                          <span
-                            aria-hidden="true"
-                            className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-semibold"
-                            data-testid="badge-unread-count"
-                          >
-                            {unreadLabel}
-                          </span>
-                        )}
-                      </Link>
-                    );
-                  })}
+                  {visibleChildren.map((item) => renderChild(item, group.tone))}
                 </SidebarGroup>
               );
             });

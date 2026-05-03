@@ -345,6 +345,27 @@ export function BadgesAdminCard() {
       }),
   });
 
+  const wipeHistoryForUser = useMutation({
+    mutationFn: async () =>
+      customFetch<{ removed: number }>(
+        `/api/users/${selectedUserId}/badges/history`,
+        { method: "DELETE" },
+      ),
+    onSuccess: (data) => {
+      invalidateUserBadgeViews();
+      toast({
+        title: "Badge history wiped",
+        description: `Removed ${data?.removed ?? 0} entries.`,
+      });
+    },
+    onError: (err: unknown) =>
+      toast({
+        title: "Couldn't wipe history",
+        description: err instanceof Error ? err.message : "Try again.",
+        variant: "destructive",
+      }),
+  });
+
   const earnedKeysForUser = new Set((userBadgesQuery.data ?? []).map((b) => b.badgeKey));
   const enabledDefinitions = (definitionsQuery.data ?? []).filter((d) => d.enabled);
   const availableForUser = enabledDefinitions.filter((d) => !earnedKeysForUser.has(d.key));
@@ -635,8 +656,37 @@ export function BadgesAdminCard() {
               </div>
 
               <div>
-                <div className="text-xs font-medium text-muted-foreground mb-2">
-                  Badge history for {selectedUser?.name ?? "this user"}
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="text-xs font-medium text-muted-foreground">
+                    Badge history for {selectedUser?.name ?? "this user"}
+                  </div>
+                  {(userHistoryQuery.data ?? []).length > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs text-destructive hover:text-destructive"
+                      disabled={wipeHistoryForUser.isPending}
+                      onClick={() => {
+                        const name = selectedUser?.name ?? "this user";
+                        if (
+                          window.confirm(
+                            `Wipe ALL badge history for ${name}? This permanently deletes their audit trail (it does not revoke earned badges).`,
+                          )
+                        ) {
+                          wipeHistoryForUser.mutate();
+                        }
+                      }}
+                      data-testid="button-wipe-user-badge-history"
+                    >
+                      {wipeHistoryForUser.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5 mr-1" />
+                      )}
+                      Wipe history
+                    </Button>
+                  )}
                 </div>
                 {userHistoryQuery.isLoading ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
