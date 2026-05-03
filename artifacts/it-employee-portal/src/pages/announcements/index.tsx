@@ -462,7 +462,7 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
               <div className="space-y-1.5 pt-2">
                 <Label>Push to</Label>
                 <p className="text-xs text-gray-500">
-                  Must be a subset of the target audience.
+                  Must be a subset of the target audience. Pick at least one role.
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   {pushAllowed.map((r) => {
@@ -487,7 +487,16 @@ function NewAnnouncementDialog({ open, onClose }: NewAnnouncementDialogProps) {
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={saving || !form.title.trim() || !form.body.trim()}>
+            <Button
+              type="submit"
+              disabled={
+                saving ||
+                !form.title.trim() ||
+                !form.body.trim() ||
+                (!!form.sendPush && (form.pushRoles ?? []).length === 0)
+              }
+              data-testid="ann-create-submit"
+            >
               {saving ? "Publishing..." : "Publish"}
             </Button>
           </DialogFooter>
