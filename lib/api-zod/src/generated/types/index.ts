@@ -138,6 +138,7 @@ export * from "./listTicketsView";
 export * from "./listUserActivityEventsParams";
 export * from "./listUserActivityScreenshotsParams";
 export * from "./listUserBadgeHistoryParams";
+export * from "./logoSize";
 export * from "./metricCard";
 export * from "./monitoringAcknowledgement";
 export * from "./myCompany";

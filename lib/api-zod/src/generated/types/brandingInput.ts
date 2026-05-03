@@ -5,10 +5,13 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { LogoSize } from "./logoSize";
 
 export interface BrandingInput {
   /** Data URL of the new logo image, or null to clear. Omit to leave unchanged. */
   logoDataUrl?: string | null;
+  /** Size preset for the logo. Null clears back to default ("medium"). Omit to leave unchanged. */
+  logoSize?: LogoSize | null;
   /**
    * New portal title (1-60 chars), or null to clear and fall back to "IT Portal". Omit to leave unchanged.
    * @maxLength 60

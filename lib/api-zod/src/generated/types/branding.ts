@@ -5,9 +5,12 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { LogoSize } from "./logoSize";
 
 export interface Branding {
   logoDataUrl: string | null;
+  /** Size preset for the logo. Null falls back to "medium". */
+  logoSize: LogoSize | null;
   /** Custom portal title shown at the top of the sidebar/header. Null falls back to "IT Portal". */
   portalTitle: string | null;
   updatedAt: Date | null;

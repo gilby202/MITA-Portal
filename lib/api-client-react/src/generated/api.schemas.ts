@@ -269,8 +269,21 @@ export interface Timesheet {
   days: TimesheetDaysItem[];
 }
 
+/**
+ * Size preset used to render the portal logo across the sidebar header and landing page.
+ */
+export type LogoSize = (typeof LogoSize)[keyof typeof LogoSize];
+
+export const LogoSize = {
+  small: "small",
+  medium: "medium",
+  large: "large",
+} as const;
+
 export interface Branding {
   logoDataUrl: string | null;
+  /** Size preset for the logo. Null falls back to "medium". */
+  logoSize: LogoSize | null;
   /** Custom portal title shown at the top of the sidebar/header. Null falls back to "IT Portal". */
   portalTitle: string | null;
   updatedAt: string | null;
@@ -279,6 +292,8 @@ export interface Branding {
 export interface BrandingInput {
   /** Data URL of the new logo image, or null to clear. Omit to leave unchanged. */
   logoDataUrl?: string | null;
+  /** Size preset for the logo. Null clears back to default ("medium"). Omit to leave unchanged. */
+  logoSize?: LogoSize | null;
   /**
    * New portal title (1-60 chars), or null to clear and fall back to "IT Portal". Omit to leave unchanged.
    * @maxLength 60

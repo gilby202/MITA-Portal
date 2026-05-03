@@ -5705,6 +5705,13 @@ export const ListAdminTimesheetsResponse = zod.array(
  */
 export const GetBrandingResponse = zod.object({
   logoDataUrl: zod.string().nullable(),
+  logoSize: zod
+    .enum(["small", "medium", "large"])
+    .describe(
+      "Size preset used to render the portal logo across the sidebar header and landing page.",
+    )
+    .nullable()
+    .describe('Size preset for the logo. Null falls back to \"medium\".'),
   portalTitle: zod
     .string()
     .nullable()
@@ -5726,6 +5733,15 @@ export const UpdateBrandingBody = zod.object({
     .describe(
       "Data URL of the new logo image, or null to clear. Omit to leave unchanged.",
     ),
+  logoSize: zod
+    .enum(["small", "medium", "large"])
+    .describe(
+      "Size preset used to render the portal logo across the sidebar header and landing page.",
+    )
+    .nullish()
+    .describe(
+      'Size preset for the logo. Null clears back to default (\"medium\"). Omit to leave unchanged.',
+    ),
   portalTitle: zod
     .string()
     .max(updateBrandingBodyPortalTitleMax)
@@ -5737,6 +5753,13 @@ export const UpdateBrandingBody = zod.object({
 
 export const UpdateBrandingResponse = zod.object({
   logoDataUrl: zod.string().nullable(),
+  logoSize: zod
+    .enum(["small", "medium", "large"])
+    .describe(
+      "Size preset used to render the portal logo across the sidebar header and landing page.",
+    )
+    .nullable()
+    .describe('Size preset for the logo. Null falls back to \"medium\".'),
   portalTitle: zod
     .string()
     .nullable()

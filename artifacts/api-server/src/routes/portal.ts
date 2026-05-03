@@ -13183,18 +13183,31 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   res.status(204).end();
 });
 
+// Allowed values for the logo size preset. Kept in lock-step with the
+// `LogoSize` enum in the OpenAPI spec.
+const LOGO_SIZE_VALUES = ["small", "medium", "large"] as const;
+type LogoSizeValue = (typeof LOGO_SIZE_VALUES)[number];
+function normalizeLogoSize(raw: unknown): LogoSizeValue | null {
+  if (raw == null) return null;
+  return (LOGO_SIZE_VALUES as readonly string[]).includes(String(raw))
+    ? (raw as LogoSizeValue)
+    : null;
+}
+
 router.get("/branding", async (_req, res) => {
   const result = await pool.query(
-    "select key, value, updated_at from app_settings where key in ('logo_data_url', 'portal_title')",
+    "select key, value, updated_at from app_settings where key in ('logo_data_url', 'portal_title', 'logo_size')",
   );
   const byKey = new Map(result.rows.map((r) => [r.key as string, r]));
   const logoRow = byKey.get("logo_data_url");
   const titleRow = byKey.get("portal_title");
-  const updatedAt = [logoRow?.updated_at, titleRow?.updated_at]
+  const sizeRow = byKey.get("logo_size");
+  const updatedAt = [logoRow?.updated_at, titleRow?.updated_at, sizeRow?.updated_at]
     .filter((d): d is Date => d != null)
     .sort((a, b) => b.getTime() - a.getTime())[0];
   res.json(api.GetBrandingResponse.parse({
     logoDataUrl: logoRow?.value ?? null,
+    logoSize: normalizeLogoSize(sizeRow?.value),
     portalTitle: titleRow?.value ?? null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
   }));
@@ -13206,12 +13219,17 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
     return;
   }
   const body = api.UpdateBrandingBody.parse(req.body);
-  // The OpenAPI schema marks both fields optional. We treat undefined as
+  // The OpenAPI schema marks all fields optional. We treat undefined as
   // "leave unchanged" and explicit null as "clear back to default".
   const logoProvided = Object.prototype.hasOwnProperty.call(body, "logoDataUrl");
   const titleProvided = Object.prototype.hasOwnProperty.call(body, "portalTitle");
-  if (!logoProvided && !titleProvided) {
-    res.status(400).json({ message: "Provide at least one of logoDataUrl or portalTitle" });
+  const sizeProvided = Object.prototype.hasOwnProperty.call(body, "logoSize");
+  if (!logoProvided && !titleProvided && !sizeProvided) {
+    res.status(400).json({ message: "Provide at least one of logoDataUrl, logoSize, or portalTitle" });
+    return;
+  }
+  if (sizeProvided && body.logoSize != null && !(LOGO_SIZE_VALUES as readonly string[]).includes(body.logoSize)) {
+    res.status(400).json({ message: `logoSize must be one of: ${LOGO_SIZE_VALUES.join(", ")}` });
     return;
   }
   if (logoProvided && body.logoDataUrl && !body.logoDataUrl.startsWith("data:image/")) {
@@ -13253,18 +13271,35 @@ router.put("/branding", requirePermission("manage_users"), async (req: AuthedReq
     );
     await audit(req.portalUser!.id, "branding_update", "settings", "portal_title", `${req.portalUser!.name} ${normalizedTitle ? `set the portal title to "${normalizedTitle}"` : "cleared the portal title"}`, { portalTitle: normalizedTitle });
   }
-  // Re-read both rows so the response always reflects current state.
+  if (sizeProvided) {
+    const newSize = body.logoSize ?? null;
+    await pool.query(
+      "insert into app_settings (key, value, updated_at) values ('logo_size', $1, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
+      [newSize],
+    );
+    await audit(
+      req.portalUser!.id,
+      "branding_update",
+      "settings",
+      "logo_size",
+      `${req.portalUser!.name} ${newSize ? `set the logo size to ${newSize}` : "reset the logo size to default"}`,
+      { logoSize: newSize },
+    );
+  }
+  // Re-read all rows so the response always reflects current state.
   const result = await pool.query(
-    "select key, value, updated_at from app_settings where key in ('logo_data_url', 'portal_title')",
+    "select key, value, updated_at from app_settings where key in ('logo_data_url', 'portal_title', 'logo_size')",
   );
   const byKey = new Map(result.rows.map((r) => [r.key as string, r]));
   const logoRow = byKey.get("logo_data_url");
   const titleRow = byKey.get("portal_title");
-  const updatedAt = [logoRow?.updated_at, titleRow?.updated_at]
+  const sizeRow = byKey.get("logo_size");
+  const updatedAt = [logoRow?.updated_at, titleRow?.updated_at, sizeRow?.updated_at]
     .filter((d): d is Date => d != null)
     .sort((a, b) => b.getTime() - a.getTime())[0];
   res.json(api.UpdateBrandingResponse.parse({
     logoDataUrl: logoRow?.value ?? null,
+    logoSize: normalizeLogoSize(sizeRow?.value),
     portalTitle: titleRow?.value ?? null,
     updatedAt: updatedAt ? updatedAt.toISOString() : null,
   }));

@@ -77,6 +77,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/user-avatar";
+import { logoHeaderClass, logoSidebarClass } from "@/lib/logo-size";
 
 type NavChild = {
   name: string;
@@ -295,9 +296,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <div className="h-16 flex items-center justify-between px-4 border-b border-gray-200 dark:border-gray-800">
           <Link href="/portal" className="flex items-center gap-2 font-bold text-lg text-primary min-w-0">
             {branding?.logoDataUrl ? (
-              <img src={branding.logoDataUrl} alt="Logo" className="h-8 w-8 rounded object-contain bg-white shrink-0" />
+              <img src={branding.logoDataUrl} alt="Logo" className={`${logoSidebarClass(branding?.logoSize)} rounded object-contain bg-white shrink-0`} />
             ) : (
-              <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground shrink-0">
+              <div className={`${logoSidebarClass(branding?.logoSize)} rounded bg-primary flex items-center justify-center text-primary-foreground shrink-0`}>
                 IT
               </div>
             )}
@@ -630,7 +631,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <Menu size={24} />
             </button>
             {branding?.logoDataUrl && (
-              <img src={branding.logoDataUrl} alt="Logo" className="h-7 w-7 rounded object-contain shrink-0" />
+              <img src={branding.logoDataUrl} alt="Logo" className={`${logoHeaderClass(branding?.logoSize)} rounded object-contain shrink-0`} />
             )}
             <div className="flex flex-col min-w-0">
               <span className="font-bold text-base sm:text-lg text-primary leading-tight truncate" title={branding?.portalTitle ?? "IT Portal"}>{branding?.portalTitle ?? "IT Portal"}</span>

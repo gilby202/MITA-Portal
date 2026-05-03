@@ -12,6 +12,13 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Upload, Trash2, ImageIcon } from "lucide-react";
+import {
+  DEFAULT_LOGO_SIZE,
+  LOGO_SIZE_OPTIONS,
+  logoPreviewClass,
+  normalizeLogoSize,
+  type LogoSize,
+} from "@/lib/logo-size";
 
 const MAX_BYTES = 15 * 1024 * 1024;
 const TITLE_MAX = 60;
@@ -50,6 +57,24 @@ export function BrandingUpload() {
   });
 
   const currentLogo = preview ?? data?.logoDataUrl ?? null;
+  const currentSize: LogoSize = normalizeLogoSize(data?.logoSize);
+
+  const onChangeSize = (next: LogoSize) => {
+    if (next === currentSize) return;
+    mutation.mutate(
+      { data: { logoSize: next } },
+      {
+        onSuccess: () => {
+          toast({
+            title: "Logo size updated",
+            description: next === DEFAULT_LOGO_SIZE
+              ? "Reset to the default medium size."
+              : `Logo now renders at ${next} size everywhere.`,
+          });
+        },
+      },
+    );
+  };
 
   const onPick = () => inputRef.current?.click();
 
@@ -155,7 +180,10 @@ export function BrandingUpload() {
         <div className="space-y-2">
           <Label>Logo</Label>
           <div className="flex items-center gap-6">
-            <div className="h-24 w-24 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden">
+            <div
+              className={`${logoPreviewClass(currentSize)} rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden transition-all`}
+              data-testid="logo-preview"
+            >
               {isLoading ? (
                 <div className="animate-pulse h-6 w-6 rounded bg-gray-200" />
               ) : currentLogo ? (
@@ -187,6 +215,39 @@ export function BrandingUpload() {
               <p className="text-xs text-muted-foreground">PNG, JPG, SVG, or WebP up to 15 MB.</p>
             </div>
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Logo size</Label>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Logo size">
+            {LOGO_SIZE_OPTIONS.map((opt) => {
+              const active = opt.value === currentSize;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`button-logo-size-${opt.value}`}
+                  onClick={() => onChangeSize(opt.value)}
+                  disabled={mutation.isPending}
+                  className={[
+                    "flex flex-col items-start gap-0.5 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                    active
+                      ? "border-primary bg-primary/5 text-primary"
+                      : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800",
+                    mutation.isPending ? "opacity-60 cursor-not-allowed" : "cursor-pointer",
+                  ].join(" ")}
+                >
+                  <span className="font-medium">{opt.label}</span>
+                  <span className="text-xs text-muted-foreground">{opt.description}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Applies to the sidebar header and landing page logo. Default is Medium.
+          </p>
         </div>
 
         {data?.updatedAt && (
