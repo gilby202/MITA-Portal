@@ -6354,11 +6354,40 @@ export const GlobalSearchQueryParams = zod.object({
   q: zod.coerce.string(),
 });
 
-export const GlobalSearchResponseItem = zod.object({
-  id: zod.string(),
-  type: zod.string(),
-  title: zod.string(),
-  subtitle: zod.string(),
-  url: zod.string(),
+export const GlobalSearchResponse = zod.object({
+  groups: zod.array(
+    zod.object({
+      type: zod.enum([
+        "user",
+        "ticket",
+        "client",
+        "device",
+        "sop",
+        "announcement",
+        "task",
+        "admin_setting",
+      ]),
+      label: zod.string(),
+      iconKey: zod.string(),
+      total: zod.number(),
+      results: zod.array(
+        zod.object({
+          id: zod.string(),
+          type: zod.enum([
+            "user",
+            "ticket",
+            "client",
+            "device",
+            "sop",
+            "announcement",
+            "task",
+            "admin_setting",
+          ]),
+          title: zod.string(),
+          subtitle: zod.string(),
+          url: zod.string(),
+        }),
+      ),
+    }),
+  ),
 });
-export const GlobalSearchResponse = zod.array(GlobalSearchResponseItem);

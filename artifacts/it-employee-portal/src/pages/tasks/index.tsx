@@ -1360,6 +1360,22 @@ export default function Tasks() {
     (t.assignedToId && t.assignedToId === currentUserId) ||
     (t.assignedRole && currentRole && t.assignedRole === currentRole);
 
+  // Open the task editor when arriving from global search via `?id=…`.
+  // Looks across `allTasks` so the deep-link works regardless of the
+  // currently-selected view (e.g. Due Today vs. All). Strips the param
+  // from the URL once consumed so back-navigation behaves.
+  useEffect(() => {
+    if (!allTasks) return;
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const targetId = url.searchParams.get("id");
+    if (!targetId) return;
+    const target = allTasks.find((t) => t.id === targetId);
+    if (target) setEditing(target);
+    url.searchParams.delete("id");
+    window.history.replaceState({}, "", url.toString());
+  }, [allTasks]);
+
   // Seed the "seen" set on first ever load so existing assignments don't all
   // show up as newly assigned. Keyed by storage key so it re-runs cleanly if
   // the signed-in user changes within the same session.

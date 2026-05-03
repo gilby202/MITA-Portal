@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useParams } from "wouter";
 import {
   useListSops,
   useCreateSop,
@@ -701,6 +702,16 @@ export default function SOPs() {
     const fresh = sops.find((s) => s.id === readerSop.id);
     if (fresh && fresh !== readerSop) setReaderSop(fresh);
   }, [sops, readerSop]);
+
+  // Auto-open a SOP when navigating to `/sops/:id` (used by the global
+  // search "open" link). Runs once per id change, after the list loads.
+  const routeParams = useParams<{ id?: string }>();
+  const routeSopId = routeParams.id ?? null;
+  useEffect(() => {
+    if (!sops || !routeSopId) return;
+    const target = sops.find((s) => s.id === routeSopId);
+    if (target) setReaderSop(target);
+  }, [sops, routeSopId]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();

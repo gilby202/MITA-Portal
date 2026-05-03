@@ -3491,13 +3491,11 @@ paths:
             type: string
       responses:
         "200":
-          description: Search results
+          description: Search results grouped by entity type
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/SearchResult"
+                $ref: "#/components/schemas/GlobalSearchResults"
 components:
   parameters:
     IdPath:
@@ -6046,15 +6044,48 @@ components:
         department: { type: string }
         status: { type: string, enum: [active, disabled] }
         phone: { type: string }
+    SearchResultType:
+      type: string
+      enum:
+        - user
+        - ticket
+        - client
+        - device
+        - sop
+        - announcement
+        - task
+        - admin_setting
     SearchResult:
       type: object
       properties:
         id: { type: string }
-        type: { type: string }
+        type:
+          $ref: "#/components/schemas/SearchResultType"
         title: { type: string }
         subtitle: { type: string }
         url: { type: string }
       required: [id, type, title, subtitle, url]
+    SearchResultGroup:
+      type: object
+      properties:
+        type:
+          $ref: "#/components/schemas/SearchResultType"
+        label: { type: string }
+        iconKey: { type: string }
+        total: { type: integer }
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchResult"
+      required: [type, label, iconKey, total, results]
+    GlobalSearchResults:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchResultGroup"
+      required: [groups]
     ReportType:
       type: string
       enum:

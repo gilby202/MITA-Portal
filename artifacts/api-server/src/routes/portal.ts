@@ -13394,33 +13394,386 @@ router.delete("/profile/avatar", async (req: AuthedRequest, res) => {
   res.json({ ok: true });
 });
 
+// ---- Global search (Task #215) ----
+//
+// Returns up to 5 hits per entity type, grouped, with a `total` per group so
+// the dropdown can show "+N more". Ranking inside each group:
+//   1. Prefix matches on the primary title field beat substring matches.
+//   2. Within the same rank, more recently updated rows come first.
+// RBAC mirrors each entity's list endpoint:
+//   - SOPs filter by allowed_roles (or `view_sensitive`).
+//   - Announcements filter by target_roles (or announcement admin).
+//   - Admin Settings only surface to roles that can `manage_users` /
+//     `manage_team`.
+// Tenant scoping comes from the tenantClient middleware (RLS via
+// app.current_company_id), so plain pool.query is sufficient here.
+type AdminSettingEntry = {
+  id: string;
+  label: string;
+  subtitle: string;
+  url: string;
+  /** When true, only roles that can `manage_users` see this entry. */
+  requiresManageUsers?: boolean;
+};
+const ADMIN_SETTINGS_CATALOG: AdminSettingEntry[] = [
+  { id: "people", label: "People", subtitle: "Manage portal users", url: "/admin/people", requiresManageUsers: true },
+  { id: "permissions", label: "Permissions", subtitle: "Role-based access control", url: "/admin/permissions", requiresManageUsers: true },
+  { id: "profiles", label: "Profile settings", subtitle: "Public profile visibility", url: "/admin/profiles", requiresManageUsers: true },
+  { id: "checklists", label: "Checklists", subtitle: "Onboarding & daily checklists", url: "/admin/checklists", requiresManageUsers: true },
+  { id: "badges", label: "Badges", subtitle: "Achievement rules & awards", url: "/admin/badges", requiresManageUsers: true },
+  { id: "leaderboards", label: "Leaderboards", subtitle: "Categories & exclusions", url: "/admin/leaderboards", requiresManageUsers: true },
+  { id: "impersonation", label: "Impersonation log", subtitle: "Audit who acted as whom", url: "/admin/impersonation", requiresManageUsers: true },
+  { id: "system", label: "System", subtitle: "Branding, integrations, security", url: "/admin/system", requiresManageUsers: true },
+  { id: "tickets", label: "Ticket settings", subtitle: "Visibility & SLA levels", url: "/admin/tickets" },
+  { id: "time", label: "Time & attendance", subtitle: "Time clock + timesheets", url: "/admin/time" },
+  { id: "screenshots", label: "Activity screenshots", subtitle: "Browse captured screenshots", url: "/admin/screenshots" },
+];
+
+function matchesQuery(haystack: string | null | undefined, q: string): "prefix" | "substring" | null {
+  if (!haystack) return null;
+  const lower = haystack.toLowerCase();
+  const needle = q.toLowerCase();
+  if (lower.startsWith(needle)) return "prefix";
+  if (lower.includes(needle)) return "substring";
+  return null;
+}
+
 router.get("/search", async (req: AuthedRequest, res) => {
   const parsed = api.GlobalSearchQueryParams.parse(req.query);
-  const q = `%${parsed.q}%`;
-  const results: Array<{ id: string; type: string; title: string; subtitle: string; url: string }> = [];
-  // Search across business name, the new split contact fields, AND the
-  // legacy main_contact column so individuals (clients with no business
-  // name) are still findable. Display title falls back through the same
-  // chain — never expose a blank label to the user.
-  const clients = await pool.query(
-    `select id, business_name, main_contact, main_contact_first, main_contact_last,
-            ${clientDisplayNameSql("clients")} as display_name
+  const user = req.portalUser!;
+  const raw = parsed.q.trim();
+  const PER_GROUP_LIMIT = 5;
+
+  type GroupBuilder = {
+    type: "user" | "ticket" | "client" | "device" | "sop" | "announcement" | "task" | "admin_setting";
+    label: string;
+    iconKey: string;
+    total: number;
+    results: Array<{ id: string; type: GroupBuilder["type"]; title: string; subtitle: string; url: string }>;
+  };
+  const groups: GroupBuilder[] = [];
+
+  if (raw.length === 0) {
+    res.json(api.GlobalSearchResponse.parse({ groups: [] }));
+    return;
+  }
+
+  const like = `%${raw}%`;
+  const prefixLike = `${raw}%`;
+  const me = user.id;
+
+  // Shared ranking idea: rank=0 prefix on title, rank=1 substring; within each
+  // tier, items the current user owns/is-assigned-to get a small boost via
+  // `own_rank` (0 = mine, 1 = others). Tiebreak by updated_at desc.
+  // Where RBAC can be expressed in SQL we use it directly so `count(*) over ()`
+  // is an accurate per-group total. Where RBAC must run in JS (tickets) we
+  // pull a wider window and recompute the total post-filter.
+  // ---- Users (portal_users) ----
+  // Mirrors the same profile-visibility rule used by `/users/:userId/profile`:
+  // admin/manager/super_admin always see everyone; other viewers only see
+  // users whose public profile is visible to them (per global setting and
+  // per-user override). Pull a wider window then filter in JS so the visible
+  // top 5 + accurate total still reflect what this user can open.
+  type UserSearchRow = {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    last_seen_at: Date | null;
+  };
+  const viewerIsAdminish =
+    user.role === "super_admin" || user.role === "admin" || user.role === "manager";
+  const usersRaw = await pool.query<UserSearchRow & { rank: number }>(
+    `select id, name, email, role, last_seen_at,
+            case when name ilike $2 or email ilike $2 then 0 else 1 end as rank
+       from portal_users
+      where status = 'active' and (name ilike $1 or email ilike $1)
+      order by rank asc, last_seen_at desc nulls last, name asc
+      limit ${viewerIsAdminish ? PER_GROUP_LIMIT : 50}`,
+    [like, prefixLike],
+  );
+  let usersVisible: UserSearchRow[];
+  if (viewerIsAdminish) {
+    usersVisible = usersRaw.rows;
+  } else {
+    const settings = await getProfileSettings();
+    // Avoid N round-trips by loading overrides for matched ids in one query.
+    const ids = usersRaw.rows.map((r) => r.id);
+    type OverrideShape = NonNullable<Awaited<ReturnType<typeof getUserProfileOverride>>>;
+    const overridesById = new Map<string, OverrideShape>();
+    if (ids.length) {
+      const ovr = await pool.query<{
+        user_id: string;
+        public_enabled: boolean | null;
+        field_overrides: Record<string, "visible" | "hidden"> | null;
+        admin_notes: string | null;
+      }>(
+        `select user_id, public_enabled, field_overrides, admin_notes
+           from user_profile_overrides where user_id = any($1::text[])`,
+        [ids],
+      );
+      for (const r of ovr.rows) {
+        overridesById.set(r.user_id, {
+          publicEnabled: r.public_enabled,
+          fieldOverrides: r.field_overrides ?? {},
+          adminNotes: r.admin_notes ?? "",
+        });
+      }
+    }
+    usersVisible = usersRaw.rows.filter((row) =>
+      isProfileVisibleToViewer({
+        viewerId: user.id,
+        viewerRole: user.role,
+        targetUserId: row.id,
+        globalEnabled: settings.enabled,
+        override: overridesById.get(row.id) ?? null,
+      }).visible,
+    );
+  }
+  if (usersVisible.length) {
+    groups.push({
+      type: "user",
+      label: "Users",
+      iconKey: "user",
+      total: usersVisible.length,
+      results: usersVisible.slice(0, PER_GROUP_LIMIT).map((row) => ({
+        id: row.id,
+        type: "user" as const,
+        title: row.name,
+        subtitle: row.email ?? String(row.role ?? "").replace("_", " "),
+        url: `/users/${row.id}`,
+      })),
+    });
+  }
+
+  // ---- Tickets (RBAC: same canSeeTicket rule as /tickets list/detail) ----
+  // Pull a wider window then filter in JS using the shared visibility helper.
+  // Total reflects only tickets this user is permitted to see.
+  const ticketVis = await getTicketVisibilitySettings();
+  const ticketsRaw = await pool.query(
+    `select id, title, status, allowed_roles, assigned_to_id,
+            case when title ilike $2 then 0 else 1 end as rank,
+            case when assigned_to_id = $3 then 0 else 1 end as own_rank
+       from tickets
+      where title ilike $1
+      order by rank asc, own_rank asc, updated_at desc nulls last
+      limit 200`,
+    [like, prefixLike, me],
+  );
+  const ticketsVisible = ticketsRaw.rows.filter((row) =>
+    canSeeTicket(user.role, Array.isArray(row.allowed_roles) ? row.allowed_roles : [], ticketVis),
+  );
+  if (ticketsVisible.length) {
+    groups.push({
+      type: "ticket",
+      label: "Tickets",
+      iconKey: "ticket",
+      total: ticketsVisible.length,
+      results: ticketsVisible.slice(0, PER_GROUP_LIMIT).map((row) => ({
+        id: row.id,
+        type: "ticket" as const,
+        title: row.title,
+        subtitle: String(row.status ?? ""),
+        url: `/tickets/${row.id}`,
+      })),
+    });
+  }
+
+  // ---- Clients ----
+  const clientsRes = await pool.query(
+    `select id, main_contact,
+            ${clientDisplayNameSql("clients")} as display_name,
+            case
+              when business_name ilike $2 or main_contact ilike $2
+                or main_contact_first ilike $2 or main_contact_last ilike $2
+              then 0 else 1 end as rank,
+            count(*) over () as total
        from clients
       where business_name ilike $1
          or main_contact ilike $1
          or main_contact_first ilike $1
          or main_contact_last ilike $1
-      limit 8`,
-    [q],
+      order by rank asc, updated_at desc nulls last
+      limit ${PER_GROUP_LIMIT}`,
+    [like, prefixLike],
   );
-  results.push(...clients.rows.map((row) => ({ id: row.id, type: "Client", title: row.display_name, subtitle: row.main_contact, url: `/clients?id=${row.id}` })));
-  const foundTickets = await pool.query("select id, title, status from tickets where title ilike $1 limit 8", [q]);
-  results.push(...foundTickets.rows.map((row) => ({ id: row.id, type: "Ticket", title: row.title, subtitle: row.status, url: `/tickets?id=${row.id}` })));
-  const foundTasks = await pool.query("select id, title, status from tasks where title ilike $1 limit 8", [q]);
-  results.push(...foundTasks.rows.map((row) => ({ id: row.id, type: "Task", title: row.title, subtitle: row.status, url: `/tasks?id=${row.id}` })));
-  const foundSops = await pool.query("select id, title, category, allowed_roles from sops where title ilike $1 or description ilike $1 limit 8", [q]);
-  results.push(...foundSops.rows.filter((row) => row.allowed_roles.includes(req.portalUser!.role) || can(req.portalUser!.role, "view_sensitive")).map((row) => ({ id: row.id, type: "SOP", title: row.title, subtitle: row.category, url: `/sops?id=${row.id}` })));
-  res.json(api.GlobalSearchResponse.parse(results));
+  if (clientsRes.rows.length) {
+    groups.push({
+      type: "client",
+      label: "Clients",
+      iconKey: "building",
+      total: Number(clientsRes.rows[0]?.total ?? 0),
+      results: clientsRes.rows.map((row) => ({
+        id: row.id,
+        type: "client" as const,
+        title: row.display_name ?? "(unnamed client)",
+        subtitle: row.main_contact ?? "",
+        url: `/clients/${row.id}`,
+      })),
+    });
+  }
+
+  // ---- Devices / Assets ----
+  // Note: the `assets` table has no `updated_at` column, so we tiebreak by
+  // asset_tag for a deterministic order instead.
+  const assetsRes = await pool.query(
+    `select id, asset_tag, category, serial_number, status,
+            case when asset_tag ilike $2 then 0 else 1 end as rank,
+            case when assigned_user_id = $3 then 0 else 1 end as own_rank,
+            count(*) over () as total
+       from assets
+      where asset_tag ilike $1
+         or coalesce(serial_number,'') ilike $1
+         or coalesce(category,'') ilike $1
+      order by rank asc, own_rank asc, asset_tag asc
+      limit ${PER_GROUP_LIMIT}`,
+    [like, prefixLike, me],
+  );
+  if (assetsRes.rows.length) {
+    groups.push({
+      type: "device",
+      label: "Devices",
+      iconKey: "laptop",
+      total: Number(assetsRes.rows[0]?.total ?? 0),
+      results: assetsRes.rows.map((row) => ({
+        id: row.id,
+        type: "device" as const,
+        title: row.asset_tag,
+        subtitle: [row.category, row.serial_number].filter(Boolean).join(" · "),
+        url: `/assets?id=${encodeURIComponent(row.id)}`,
+      })),
+    });
+  }
+
+  // ---- SOPs (RBAC: allowed_roles, or `view_sensitive`) ----
+  // RBAC pushed into SQL so `count(*) over ()` is the accurate total of
+  // SOPs this user can see, even when matches exceed the page window.
+  // `allowed_roles` is jsonb array of strings — `?` checks element presence.
+  const canSensitive = can(user.role, "view_sensitive");
+  const sopsRes = await pool.query(
+    `select id, title, category,
+            case when title ilike $2 then 0 else 1 end as rank,
+            case when owner_id = $3 then 0 else 1 end as own_rank,
+            count(*) over () as total
+       from sops
+      where (title ilike $1 or description ilike $1)
+        and ($4::boolean
+             or jsonb_array_length(allowed_roles) = 0
+             or allowed_roles ? $5)
+      order by rank asc, own_rank asc, last_updated_at desc nulls last
+      limit ${PER_GROUP_LIMIT}`,
+    [like, prefixLike, me, canSensitive, user.role],
+  );
+  if (sopsRes.rows.length) {
+    groups.push({
+      type: "sop",
+      label: "SOPs",
+      iconKey: "book",
+      total: Number(sopsRes.rows[0]?.total ?? 0),
+      results: sopsRes.rows.map((row) => ({
+        id: row.id,
+        type: "sop" as const,
+        title: row.title,
+        subtitle: row.category ?? "",
+        url: `/sops/${encodeURIComponent(row.id)}`,
+      })),
+    });
+  }
+
+  // ---- Announcements (RBAC: target_roles or announcement admin) ----
+  // RBAC pushed into SQL: admins/authors see archived too, everyone else
+  // only sees non-archived. target_roles=[] means "everyone". Total reflects
+  // only what this user can see.
+  const isAnnAdmin = isAnnouncementAdmin(user);
+  const annRes = await pool.query(
+    `select id, title, body,
+            case when title ilike $2 then 0 else 1 end as rank,
+            case when published_by_id = $3 then 0 else 1 end as own_rank,
+            count(*) over () as total
+       from announcements
+      where (title ilike $1 or body ilike $1)
+        and ($4::boolean or not archived or published_by_id = $3)
+        and (jsonb_array_length(target_roles) = 0 or target_roles ? $5)
+      order by rank asc, own_rank asc, updated_at desc nulls last
+      limit ${PER_GROUP_LIMIT}`,
+    [like, prefixLike, me, isAnnAdmin, user.role],
+  );
+  if (annRes.rows.length) {
+    groups.push({
+      type: "announcement",
+      label: "Announcements",
+      iconKey: "megaphone",
+      total: Number(annRes.rows[0]?.total ?? 0),
+      results: annRes.rows.map((row) => ({
+        id: row.id,
+        type: "announcement" as const,
+        title: row.title,
+        subtitle: String(row.body ?? "").replace(/\s+/g, " ").slice(0, 80),
+        url: `/announcements/${encodeURIComponent(row.id)}`,
+      })),
+    });
+  }
+
+  // ---- Tasks ----
+  const tasksRes = await pool.query(
+    `select id, title, status,
+            case when title ilike $2 then 0 else 1 end as rank,
+            case when assigned_to_id = $3 then 0 else 1 end as own_rank,
+            count(*) over () as total
+       from tasks
+      where title ilike $1
+      order by rank asc, own_rank asc, updated_at desc nulls last
+      limit ${PER_GROUP_LIMIT}`,
+    [like, prefixLike, me],
+  );
+  if (tasksRes.rows.length) {
+    groups.push({
+      type: "task",
+      label: "Tasks",
+      iconKey: "check",
+      total: Number(tasksRes.rows[0]?.total ?? 0),
+      results: tasksRes.rows.map((row) => ({
+        id: row.id,
+        type: "task" as const,
+        title: row.title,
+        subtitle: String(row.status ?? ""),
+        url: `/tasks?id=${encodeURIComponent(row.id)}`,
+      })),
+    });
+  }
+
+  // ---- Admin settings (static catalog, role-gated) ----
+  const isAdminish = can(user.role, "manage_users") || can(user.role, "manage_team");
+  if (isAdminish) {
+    const canManageUsers = can(user.role, "manage_users");
+    const adminMatches = ADMIN_SETTINGS_CATALOG
+      .filter((entry) => !entry.requiresManageUsers || canManageUsers)
+      .map((entry) => ({ entry, match: matchesQuery(entry.label, raw) ?? matchesQuery(entry.subtitle, raw) }))
+      .filter((row) => row.match !== null)
+      .sort((a, b) => {
+        const ar = a.match === "prefix" ? 0 : 1;
+        const br = b.match === "prefix" ? 0 : 1;
+        if (ar !== br) return ar - br;
+        return a.entry.label.localeCompare(b.entry.label);
+      });
+    if (adminMatches.length) {
+      groups.push({
+        type: "admin_setting",
+        label: "Admin Settings",
+        iconKey: "settings",
+        total: adminMatches.length,
+        results: adminMatches.slice(0, PER_GROUP_LIMIT).map((row) => ({
+          id: row.entry.id,
+          type: "admin_setting" as const,
+          title: row.entry.label,
+          subtitle: row.entry.subtitle,
+          url: row.entry.url,
+        })),
+      });
+    }
+  }
+
+  res.json(api.GlobalSearchResponse.parse({ groups }));
 });
 
 // ---- Badges & achievements (Task #62) ----

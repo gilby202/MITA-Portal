@@ -97,6 +97,7 @@ import type {
   GlobalAuditResponse,
   GlobalCompaniesResponse,
   GlobalSearchParams,
+  GlobalSearchResults,
   HealthStatus,
   LeaderboardExclusion,
   LeaderboardExclusionInput,
@@ -161,7 +162,6 @@ import type {
   RetryClerkCleanupResult,
   RoleProfilePermissions,
   RoleProfilePermissionsInput,
-  SearchResult,
   SessionResponse,
   SlaLevel,
   SlaLevelInput,
@@ -17109,8 +17109,8 @@ export const getGlobalSearchUrl = (params: GlobalSearchParams) => {
 export const globalSearch = async (
   params: GlobalSearchParams,
   options?: RequestInit,
-): Promise<SearchResult[]> => {
-  return customFetch<SearchResult[]>(getGlobalSearchUrl(params), {
+): Promise<GlobalSearchResults> => {
+  return customFetch<GlobalSearchResults>(getGlobalSearchUrl(params), {
     ...options,
     method: "GET",
   });

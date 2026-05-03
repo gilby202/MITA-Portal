@@ -14,7 +14,6 @@ import {
   ListChecks, 
   Activity, 
   BarChart3, 
-  Search,
   Menu,
   LogOut,
   X,
@@ -63,6 +62,7 @@ import {
 } from "@workspace/api-client-react";
 import { ActiveTicketBadge } from "@/components/active-ticket-badge";
 import { NotificationsBell } from "@/components/notifications-bell";
+import { GlobalSearch } from "@/components/global-search";
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import { useLogout } from "@/hooks/use-logout";
 import { useActivityTracker } from "@/hooks/use-activity-tracker";
@@ -667,16 +667,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               {soundMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
             </Button>
             <ThemeToggle />
-            <Button variant="outline" size="sm" className="hidden md:flex" onClick={() => setLocation("/search")}>
-              <Search className="mr-2 h-4 w-4" />
-              Search...
-              <kbd className="ml-2 pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
-                <span className="text-xs">⌘</span>K
-              </kbd>
-            </Button>
-            <Button variant="ghost" size="icon" className="md:hidden" onClick={() => setLocation("/search")} aria-label="Search">
-              <Search className="h-5 w-5" />
-            </Button>
+            <GlobalSearch />
           </div>
         </header>
 

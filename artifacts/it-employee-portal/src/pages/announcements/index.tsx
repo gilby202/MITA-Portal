@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { useParams } from "wouter";
 import { useDateFormat } from "@/hooks/use-date-format";
 import { formatDateTime as fmtDateTimeUtil, formatDate as fmtDateUtil, DEFAULT_DATE_TIME_FORMAT } from "@/lib/date-format";
 import {
@@ -103,6 +104,7 @@ function fromLocalDatetimeInput(value: string): string | null {
 
 interface AnnouncementCardProps {
   a: Announcement;
+  highlighted?: boolean;
   onMarkRead: (id: string) => void;
   onTogglePin: (a: Announcement) => void;
   onArchive: (a: Announcement, archived: boolean) => void;
@@ -112,7 +114,7 @@ interface AnnouncementCardProps {
   onViewHistory: (a: Announcement) => void;
 }
 
-function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete, onEdit, onViewHistory }: AnnouncementCardProps) {
+function AnnouncementCard({ a, highlighted, onMarkRead, onTogglePin, onArchive, onSchedule, onDelete, onEdit, onViewHistory }: AnnouncementCardProps) {
   const { fmt, fmtDateTime } = useDateFormat();
   const accent = a.archived
     ? "border-l-gray-300"
@@ -128,8 +130,9 @@ function AnnouncementCard({ a, onMarkRead, onTogglePin, onArchive, onSchedule, o
 
   return (
     <Card
+      id={`announcement-${a.id}`}
       onClick={handleClick}
-      className={`border-l-4 ${accent} transition hover:shadow-sm ${!a.read && !a.archived ? "bg-blue-50/40 dark:bg-blue-950/10 cursor-pointer" : "cursor-default"} ${a.archived ? "opacity-70" : ""}`}
+      className={`border-l-4 ${accent} transition hover:shadow-sm ${!a.read && !a.archived ? "bg-blue-50/40 dark:bg-blue-950/10 cursor-pointer" : "cursor-default"} ${a.archived ? "opacity-70" : ""} ${highlighted ? "ring-2 ring-blue-400 ring-offset-2" : ""}`}
     >
       <CardContent className="p-5 space-y-3">
         <div className="flex items-start justify-between gap-3">
@@ -727,6 +730,26 @@ export default function Announcements() {
   const [deleteTarget, setDeleteTarget] = useState<Announcement | null>(null);
   const [editTarget, setEditTarget] = useState<Announcement | null>(null);
   const [historyTarget, setHistoryTarget] = useState<Announcement | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+
+  // Jump to + briefly highlight an announcement when navigating to
+  // `/announcements/:id` from global search. Switches Active/Archived
+  // tab if needed so the matching card is in the rendered list.
+  const routeParams = useParams<{ id?: string }>();
+  const routeAnnId = routeParams.id ?? null;
+  useEffect(() => {
+    if (!announcements || !routeAnnId) return;
+    const target = announcements.find((a) => a.id === routeAnnId);
+    if (!target) return;
+    if (target.archived !== showArchived) setShowArchived(target.archived);
+    setHighlightId(routeAnnId);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`announcement-${routeAnnId}`);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    const t = setTimeout(() => setHighlightId(null), 2500);
+    return () => clearTimeout(t);
+  }, [announcements, routeAnnId, showArchived]);
 
   const archivedCount = useMemo(
     () => (announcements ?? []).filter((a) => a.archived).length,
@@ -927,6 +950,7 @@ export default function Announcements() {
             <AnnouncementCard
               key={a.id}
               a={a}
+              highlighted={highlightId === a.id}
               onMarkRead={handleMarkRead}
               onTogglePin={handleTogglePin}
               onArchive={handleArchive}
@@ -950,6 +974,7 @@ export default function Announcements() {
             <AnnouncementCard
               key={a.id}
               a={a}
+              highlighted={highlightId === a.id}
               onMarkRead={handleMarkRead}
               onTogglePin={handleTogglePin}
               onArchive={handleArchive}

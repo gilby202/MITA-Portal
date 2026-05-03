@@ -2390,12 +2390,38 @@ export interface UserUpdateInput {
   phone?: string;
 }
 
+export type SearchResultType =
+  (typeof SearchResultType)[keyof typeof SearchResultType];
+
+export const SearchResultType = {
+  user: "user",
+  ticket: "ticket",
+  client: "client",
+  device: "device",
+  sop: "sop",
+  announcement: "announcement",
+  task: "task",
+  admin_setting: "admin_setting",
+} as const;
+
 export interface SearchResult {
   id: string;
-  type: string;
+  type: SearchResultType;
   title: string;
   subtitle: string;
   url: string;
+}
+
+export interface SearchResultGroup {
+  type: SearchResultType;
+  label: string;
+  iconKey: string;
+  total: number;
+  results: SearchResult[];
+}
+
+export interface GlobalSearchResults {
+  groups: SearchResultGroup[];
 }
 
 export type ReportType = (typeof ReportType)[keyof typeof ReportType];

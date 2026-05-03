@@ -424,7 +424,9 @@ function ClerkProviderWithRoutes() {
           <Route path="/clients/:id" component={() => <ProtectedRoute component={ClientDetail} />} />
           <Route path="/tasks" component={() => <ProtectedRoute component={Tasks} />} />
           <Route path="/announcements" component={() => <ProtectedRoute component={Announcements} />} />
+          <Route path="/announcements/:id" component={() => <ProtectedRoute component={Announcements} />} />
           <Route path="/sops" component={() => <ProtectedRoute component={SOPs} />} />
+          <Route path="/sops/:id" component={() => <ProtectedRoute component={SOPs} />} />
           <Route path="/assets" component={() => <ProtectedRoute component={Assets} />} />
           <Route path="/notifications" component={() => <ProtectedRoute component={Notifications} />} />
           <Route path="/notifications/preferences" component={() => <ProtectedRoute component={NotificationPreferences} />} />

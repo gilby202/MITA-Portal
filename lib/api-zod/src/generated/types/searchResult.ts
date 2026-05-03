@@ -5,10 +5,11 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SearchResultType } from "./searchResultType";
 
 export interface SearchResult {
   id: string;
-  type: string;
+  type: SearchResultType;
   title: string;
   subtitle: string;
   url: string;

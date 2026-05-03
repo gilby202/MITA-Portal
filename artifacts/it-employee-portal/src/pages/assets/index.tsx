@@ -1428,6 +1428,20 @@ export default function Assets() {
     syncMineToUrl(mineOnly);
   }, [mineOnly]);
 
+  // Open the asset detail sheet when arriving from global search via `?id=…`.
+  // Strips the param from the URL once consumed so back-navigation behaves.
+  useEffect(() => {
+    if (!assets) return;
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const targetId = url.searchParams.get("id");
+    if (!targetId) return;
+    const target = assets.find((a) => a.id === targetId);
+    if (target) setDetail(target);
+    url.searchParams.delete("id");
+    window.history.replaceState({}, "", url.toString());
+  }, [assets]);
+
   // Strip ?importBatch from the URL when the sheet closes so back-navigation
   // doesn't pop it open again. Keeps `?mine=1` and other params intact.
   function closeHistory() {
