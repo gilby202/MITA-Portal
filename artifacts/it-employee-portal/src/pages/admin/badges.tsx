@@ -195,7 +195,6 @@ export function BadgesAdminCard() {
     queryFn: () => customFetch<AuditEntry[]>("/api/badges/audit?limit=100"),
   });
 
-  const [edit, setEdit] = useState<EditState>(EMPTY_EDIT);
   // Last preview result for the dialog. Cleared whenever the dialog
   // opens/closes or the rule fields change so admins never see a stale
   // count from a previous draft.
@@ -203,6 +202,19 @@ export function BadgesAdminCard() {
     | { matchCount: number; totalActive: number; sample: { userId: string; name: string }[] }
     | null
   >(null);
+  const [edit, _setEdit] = useState<EditState>(EMPTY_EDIT);
+  // Wrap setEdit so any change to the rule type/config invalidates a
+  // previous preview snapshot — otherwise the save-confirm gate could
+  // fire (or fail to fire) based on an outdated dry-run result.
+  const setEdit: typeof _setEdit = (next) => {
+    _setEdit((prev) => {
+      const resolved = typeof next === "function" ? (next as (p: EditState) => EditState)(prev) : next;
+      if (resolved.ruleType !== prev.ruleType || resolved.ruleConfigText !== prev.ruleConfigText) {
+        setPreview(null);
+      }
+      return resolved;
+    });
+  };
 
   const previewMutation = usePreviewBadgeDefinition({
     mutation: {

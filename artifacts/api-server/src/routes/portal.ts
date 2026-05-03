@@ -13490,11 +13490,16 @@ function readNumber(cfg: Record<string, unknown>, key: string, fallback: number)
  * mean anything (Task #204).
  */
 async function userTenureDays(userId: string): Promise<number | null> {
+  // Anchor on the EARLIEST signal we have: imported clock-ins (when
+  // present) win over the row's `created_at`, otherwise fall back to
+  // `created_at`. `least(NULL, x) = NULL` in Postgres so we coalesce
+  // the nullable min(clock_in_at) against created_at first to keep a
+  // valid anchor for users with no time entries (Task #204 fix).
   const r = await pool.query<{ days: string | null }>(
-    `select greatest(
-        extract(epoch from (now() - min(te.clock_in_at))) / 86400,
-        extract(epoch from (now() - pu.created_at)) / 86400
-      )::text as days
+    `select (extract(epoch from (now() - least(
+        coalesce(min(te.clock_in_at), pu.created_at),
+        pu.created_at
+      ))) / 86400)::text as days
        from portal_users pu
        left join time_entries te on te.user_id = pu.id
       where pu.id = $1
@@ -13886,10 +13891,24 @@ async function backfillStaleAutoBadges(): Promise<void> {
       try {
         const ruleType = row.rule_type as BadgeRuleType;
         if (!isBadgeRuleType(ruleType)) continue;
-        const stillPasses = await withTenantContext(row.company_id, () =>
-          evaluateBadgeRule(row.user_id, ruleType, (row.rule_config ?? {}) as Record<string, unknown>),
-        );
-        if (stillPasses) continue;
+        // Only revoke rows that fail the NEW tenure-floor predicate.
+        // Do NOT re-evaluate the full rule here — that would retroactively
+        // strip historical achievements just because the moving window
+        // no longer matches today (e.g. a perfect_week earned last month).
+        // We only care about grants the old logic let through despite
+        // insufficient tenure (#204).
+        const cfg = (row.rule_config ?? {}) as Record<string, unknown>;
+        const requiredDays =
+          ruleType === "no_missed_clockouts_streak"
+            ? readNumber(cfg, "days", 30)
+            : ruleType === "tickets_closed_in_window"
+              ? readNumber(cfg, "windowDays", 7)
+              : ruleType === "perfect_week"
+                ? 7
+                : 0;
+        if (requiredDays <= 0) continue;
+        const tenure = await withTenantContext(row.company_id, () => userTenureDays(row.user_id));
+        if (tenure != null && tenure >= requiredDays) continue;
         await withTenantContext(row.company_id, async () => {
           const del = await pool.query("delete from user_badges where id = $1 returning id", [row.id]);
           if (del.rowCount === 0) return;
