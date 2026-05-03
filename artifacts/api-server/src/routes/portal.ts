@@ -1228,6 +1228,14 @@ export async function bootstrap(): Promise<void> {
   await pool.query(`grant all privileges on all tables in schema public to portal_app`);
   await pool.query(`grant all privileges on all sequences in schema public to portal_app`);
   await pool.query(`grant execute on all functions in schema public to portal_app`);
+  // Grant portal_app membership to whatever role the app connects as so that
+  // `SET LOCAL ROLE portal_app` (used by withAdminContext / withTenantContext /
+  // tenantClient) actually succeeds. In dev this is `postgres` (superuser, would
+  // succeed anyway); in production (Neon) this is `neondb_owner`, which is NOT
+  // a member by default and otherwise gets `permission denied to set role
+  // "portal_app"` (SQLSTATE 42501) — taking down /companies/lookup, currentUser,
+  // and every other endpoint that calls seed() / withAdminContext. Idempotent.
+  await pool.query(`do $$ begin execute format('grant portal_app to %I', current_user); end $$;`);
   // Task #200: deactivate any existing role_permissions / user_permission_overrides
   // rows that target feature/action pairs marked N/A in the shared matrix.
   // Idempotent and safe to run on every boot — see permissionsMatrix.ts.
@@ -1273,6 +1281,9 @@ async function doSeed() {
   await pool.query(`grant all privileges on all tables in schema public to portal_app`);
   await pool.query(`grant all privileges on all sequences in schema public to portal_app`);
   await pool.query(`grant execute on all functions in schema public to portal_app`);
+  // See identical comment in bootstrap() above — required for prod (Neon) so
+  // that `SET LOCAL ROLE portal_app` doesn't throw permission denied (42501).
+  await pool.query(`do $$ begin execute format('grant portal_app to %I', current_user); end $$;`);
 
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
   await pool.query("alter table portal_users add column if not exists quiet_hours_enabled boolean not null default false");
