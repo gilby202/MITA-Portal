@@ -18,4 +18,5 @@ export const SearchResultType = {
   announcement: "announcement",
   task: "task",
   admin_setting: "admin_setting",
+  page: "page",
 } as const;

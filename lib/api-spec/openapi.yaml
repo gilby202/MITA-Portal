@@ -6055,6 +6055,7 @@ components:
         - announcement
         - task
         - admin_setting
+        - page
     SearchResult:
       type: object
       properties:

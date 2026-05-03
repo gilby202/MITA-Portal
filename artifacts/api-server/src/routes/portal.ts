@@ -13415,6 +13415,73 @@ type AdminSettingEntry = {
   /** When true, only roles that can `manage_users` see this entry. */
   requiresManageUsers?: boolean;
 };
+// Static catalog of every top-level navigation destination in the sidebar
+// (artifacts/it-employee-portal/src/components/layout.tsx). Each entry is
+// surfaced as a "Pages" search result so users can jump to any section by
+// typing its name — even when no record matches.
+//
+// `roles` gates visibility to the same set as the sidebar. `null` means
+// visible to every authenticated user. `requiresGlobalSuperAdmin` mirrors
+// the Global Admin section gate.
+type NavPageEntry = {
+  id: string;
+  label: string;
+  subtitle: string;
+  url: string;
+  roles?: ReadonlyArray<string> | null;
+  requiresGlobalSuperAdmin?: boolean;
+  keywords?: string;
+};
+const NAV_PAGES_CATALOG: ReadonlyArray<NavPageEntry> = [
+  // Workspace
+  { id: "page-dashboard", label: "Dashboard", subtitle: "Workspace overview", url: "/portal", keywords: "home portal start" },
+  { id: "page-activity", label: "Activity", subtitle: "Recent activity feed", url: "/activity", keywords: "feed events" },
+  { id: "page-notifications", label: "Notifications", subtitle: "Your notifications inbox", url: "/notifications", keywords: "alerts inbox" },
+  { id: "page-notification-prefs", label: "Notification preferences", subtitle: "Tune alerts & delivery", url: "/notifications/preferences", keywords: "notification settings email" },
+  // People
+  { id: "page-team", label: "Team", subtitle: "Browse teammates", url: "/team", keywords: "people coworkers" },
+  { id: "page-clients", label: "Clients", subtitle: "Customer accounts", url: "/clients", keywords: "customers accounts businesses" },
+  { id: "page-profile", label: "My profile", subtitle: "View and edit your profile", url: "/profile", keywords: "me account avatar" },
+  // Work
+  { id: "page-tickets", label: "Tickets", subtitle: "Ticket queue", url: "/tickets", keywords: "support requests issues" },
+  { id: "page-tasks", label: "Tasks", subtitle: "Task list & board", url: "/tasks", keywords: "todo work" },
+  { id: "page-checklists", label: "Checklists", subtitle: "Onboarding & daily checklists", url: "/checklists" },
+  { id: "page-schedule", label: "Schedule", subtitle: "Shift & calendar schedule", url: "/schedule", keywords: "calendar shifts" },
+  { id: "page-pto", label: "PTO", subtitle: "Paid time off requests", url: "/pto", keywords: "vacation time off leave" },
+  // Knowledge
+  { id: "page-sops", label: "SOPs", subtitle: "Standard operating procedures", url: "/sops", keywords: "knowledge base docs" },
+  { id: "page-announcements", label: "Announcements", subtitle: "Company announcements", url: "/announcements", keywords: "news posts" },
+  // Operations
+  { id: "page-assets", label: "Assets", subtitle: "Devices & inventory", url: "/assets", keywords: "devices laptops inventory hardware" },
+  { id: "page-reports", label: "Reports", subtitle: "Analytics & exports", url: "/reports", keywords: "analytics charts metrics" },
+  {
+    id: "page-leaderboards",
+    label: "Leaderboards",
+    subtitle: "Performance leaderboards",
+    url: "/leaderboards",
+    keywords: "rankings standings scores",
+  },
+  // Search results page itself
+  { id: "page-search", label: "Search", subtitle: "Full search results page", url: "/search" },
+  // Global Admin (super-admins of Replit only)
+  {
+    id: "page-global-companies",
+    label: "Companies",
+    subtitle: "All companies (global admin)",
+    url: "/global/companies",
+    requiresGlobalSuperAdmin: true,
+    keywords: "tenants orgs",
+  },
+  {
+    id: "page-global-audit",
+    label: "Audit log",
+    subtitle: "Global audit log",
+    url: "/global/audit",
+    requiresGlobalSuperAdmin: true,
+    keywords: "audit history events",
+  },
+];
+
 const ADMIN_SETTINGS_CATALOG: AdminSettingEntry[] = [
   { id: "people", label: "People", subtitle: "Manage portal users", url: "/admin/people", requiresManageUsers: true },
   { id: "permissions", label: "Permissions", subtitle: "Role-based access control", url: "/admin/permissions", requiresManageUsers: true },
@@ -13445,7 +13512,7 @@ router.get("/search", async (req: AuthedRequest, res) => {
   const PER_GROUP_LIMIT = 5;
 
   type GroupBuilder = {
-    type: "user" | "ticket" | "client" | "device" | "sop" | "announcement" | "task" | "admin_setting";
+    type: "user" | "ticket" | "client" | "device" | "sop" | "announcement" | "task" | "admin_setting" | "page";
     label: string;
     iconKey: string;
     total: number;
@@ -13549,16 +13616,28 @@ router.get("/search", async (req: AuthedRequest, res) => {
   // ---- Tickets (RBAC: same canSeeTicket rule as /tickets list/detail) ----
   // Pull a wider window then filter in JS using the shared visibility helper.
   // Total reflects only tickets this user is permitted to see.
+  // Match against title, description, ticket_code AND ticket_number so users
+  // can search by "#42", "TKT-251103-A1B2C", or any phrase from the body.
   const ticketVis = await getTicketVisibilitySettings();
+  // Strip a leading '#' so people searching "#42" still match ticket_number=42.
+  const numericPart = raw.replace(/^#/, "").trim();
+  const numericMatch = /^\d+$/.test(numericPart) ? Number(numericPart) : null;
   const ticketsRaw = await pool.query(
-    `select id, title, status, allowed_roles, assigned_to_id,
-            case when title ilike $2 then 0 else 1 end as rank,
+    `select id, title, status, allowed_roles, assigned_to_id, ticket_number, ticket_code,
+            case
+              when title ilike $2 or coalesce(ticket_code,'') ilike $2 then 0
+              when ($4::int is not null and ticket_number = $4::int) then 0
+              else 1
+            end as rank,
             case when assigned_to_id = $3 then 0 else 1 end as own_rank
        from tickets
       where title ilike $1
+         or description ilike $1
+         or coalesce(ticket_code,'') ilike $1
+         or ($4::int is not null and ticket_number = $4::int)
       order by rank asc, own_rank asc, updated_at desc nulls last
       limit 200`,
-    [like, prefixLike, me],
+    [like, prefixLike, me, numericMatch],
   );
   const ticketsVisible = ticketsRaw.rows.filter((row) =>
     canSeeTicket(user.role, Array.isArray(row.allowed_roles) ? row.allowed_roles : [], ticketVis),
@@ -13569,13 +13648,17 @@ router.get("/search", async (req: AuthedRequest, res) => {
       label: "Tickets",
       iconKey: "ticket",
       total: ticketsVisible.length,
-      results: ticketsVisible.slice(0, PER_GROUP_LIMIT).map((row) => ({
-        id: row.id,
-        type: "ticket" as const,
-        title: row.title,
-        subtitle: String(row.status ?? ""),
-        url: `/tickets/${row.id}`,
-      })),
+      results: ticketsVisible.slice(0, PER_GROUP_LIMIT).map((row) => {
+        const num = row.ticket_number ? `#${row.ticket_number}` : "";
+        const sub = [num, String(row.status ?? "")].filter(Boolean).join(" · ");
+        return {
+          id: row.id,
+          type: "ticket" as const,
+          title: row.title,
+          subtitle: sub,
+          url: `/tickets/${row.id}`,
+        };
+      }),
     });
   }
 
@@ -13738,6 +13821,54 @@ router.get("/search", async (req: AuthedRequest, res) => {
         title: row.title,
         subtitle: String(row.status ?? ""),
         url: `/tasks?id=${encodeURIComponent(row.id)}`,
+      })),
+    });
+  }
+
+  // ---- Pages / nav shortcuts (static catalog, role-gated to mirror sidebar) ----
+  // Lets users jump to any sidebar destination by typing its name even when
+  // there are no underlying records that match. Leaderboards uses the same
+  // DB-backed permission (`leaderboards:view`) the sidebar consults via
+  // useCanPermission, so the search result tracks tenant overrides.
+  const canViewLeaderboards = await canDbWithOverride(
+    user.companyId,
+    user.id,
+    user.role,
+    "leaderboards",
+    "view",
+  );
+  const navMatches = NAV_PAGES_CATALOG
+    .filter((entry) => {
+      if (entry.requiresGlobalSuperAdmin && !user.globalSuperAdmin) return false;
+      if (entry.id === "page-leaderboards" && !canViewLeaderboards) return false;
+      return true;
+    })
+    .map((entry) => {
+      const m =
+        matchesQuery(entry.label, raw) ??
+        matchesQuery(entry.subtitle, raw) ??
+        (entry.keywords ? matchesQuery(entry.keywords, raw) : null);
+      return { entry, match: m };
+    })
+    .filter((row) => row.match !== null)
+    .sort((a, b) => {
+      const ar = a.match === "prefix" ? 0 : 1;
+      const br = b.match === "prefix" ? 0 : 1;
+      if (ar !== br) return ar - br;
+      return a.entry.label.localeCompare(b.entry.label);
+    });
+  if (navMatches.length) {
+    groups.push({
+      type: "page",
+      label: "Pages",
+      iconKey: "compass",
+      total: navMatches.length,
+      results: navMatches.slice(0, PER_GROUP_LIMIT).map((row) => ({
+        id: row.entry.id,
+        type: "page" as const,
+        title: row.entry.label,
+        subtitle: row.entry.subtitle,
+        url: row.entry.url,
       })),
     });
   }

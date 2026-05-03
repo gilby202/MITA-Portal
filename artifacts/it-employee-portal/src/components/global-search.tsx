@@ -10,6 +10,7 @@ import {
   Megaphone,
   CheckSquare,
   Settings as SettingsIcon,
+  Compass,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -69,6 +70,11 @@ const TYPE_STYLES: Record<SearchResultType, TypeStyle> = {
     icon: SettingsIcon,
     badgeClass: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
     iconClass: "text-slate-600 dark:text-slate-400",
+  },
+  [SearchResultType.page]: {
+    icon: Compass,
+    badgeClass: "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300",
+    iconClass: "text-indigo-600 dark:text-indigo-400",
   },
 };
 
