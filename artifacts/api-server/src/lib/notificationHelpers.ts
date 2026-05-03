@@ -1,5 +1,6 @@
 import type { NotificationCategory, NotificationPayload } from "./notificationsBus";
-import type { NotificationChannel } from "./notificationPreferences";
+import type { NotificationChannel, QuietHours } from "./notificationPreferences";
+import { isInQuietHours } from "./notificationPreferences";
 
 export type Role =
   | "super_admin"
@@ -150,6 +151,47 @@ export function resolveAnnouncementPushRoles(
  * a database. In production `portal.ts` passes a closure that runs a
  * SELECT against `portal_users`.
  */
+/**
+ * Pure routing/filtering for the opt-in announcement Web Push fan-out.
+ *
+ * Given the SQL-resolved `candidateIds` (active users in the requested
+ * pushRoles), drop the author and any @mentioned users, then split the
+ * remainder into who should be pushed now vs. who is suppressed by their
+ * personal quiet hours window.
+ *
+ * Pulled out of the route so the recipient logic can be unit tested
+ * exhaustively without standing up VAPID, push_subscriptions, or HTTP.
+ */
+export type AnnouncementPushRoutingResult = {
+  sendIds: string[];
+  suppressedIds: string[];
+};
+
+export function filterAnnouncementPushRecipients(opts: {
+  candidateIds: readonly string[];
+  authorId: string;
+  mentionedIds: ReadonlySet<string>;
+  quietByUser: ReadonlyMap<string, QuietHours>;
+  now: Date;
+}): AnnouncementPushRoutingResult {
+  const sendIds: string[] = [];
+  const suppressedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const uid of opts.candidateIds) {
+    if (seen.has(uid)) continue;
+    seen.add(uid);
+    if (uid === opts.authorId) continue;
+    if (opts.mentionedIds.has(uid)) continue;
+    const quiet = opts.quietByUser.get(uid);
+    if (quiet && isInQuietHours(quiet, opts.now)) {
+      suppressedIds.push(uid);
+      continue;
+    }
+    sendIds.push(uid);
+  }
+  return { sendIds, suppressedIds };
+}
+
 export async function resolveRecipientIds(
   recipients: CreateNotificationInput["recipients"],
   resolveRoleMembers: (role: Role) => Promise<string[]>,

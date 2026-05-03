@@ -2,11 +2,13 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   defaultLinkFor,
+  filterAnnouncementPushRecipients,
   notificationFromRow,
   resolveAnnouncementPushRoles,
   resolveRecipientIds,
   type Role,
 } from "../src/lib/notificationHelpers";
+import type { QuietHours } from "../src/lib/notificationPreferences";
 
 describe("defaultLinkFor", () => {
   it("returns null when entity type or id is missing", () => {
@@ -236,5 +238,86 @@ describe("resolveAnnouncementPushRoles", () => {
   it("dedupes both inputs", () => {
     const r = resolveAnnouncementPushRoles(["admin", "admin", "manager"], ["manager", "manager"]);
     assert.deepEqual(r, { ok: true, roles: ["manager"] });
+  });
+});
+
+describe("filterAnnouncementPushRecipients", () => {
+  // 10:00 UTC, well outside the 20:00–08:00 quiet window used in fixtures.
+  const NOON = new Date("2025-01-15T10:00:00Z");
+  // 23:00 UTC, inside a 20:00–08:00 quiet window.
+  const NIGHT = new Date("2025-01-15T23:00:00Z");
+  const QUIET_NIGHT: QuietHours = {
+    enabled: true,
+    start: "20:00",
+    end: "08:00",
+    timezone: "UTC",
+  };
+  const QUIET_OFF: QuietHours = {
+    enabled: false,
+    start: "20:00",
+    end: "08:00",
+    timezone: "UTC",
+  };
+
+  it("excludes the author from the push fan-out", () => {
+    const r = filterAnnouncementPushRecipients({
+      candidateIds: ["u-author", "u-tech-1", "u-tech-2"],
+      authorId: "u-author",
+      mentionedIds: new Set(),
+      quietByUser: new Map(),
+      now: NOON,
+    });
+    assert.deepEqual(r.sendIds, ["u-tech-1", "u-tech-2"]);
+    assert.deepEqual(r.suppressedIds, []);
+  });
+
+  it("excludes any @mentioned users (they get a direct mention push instead)", () => {
+    const r = filterAnnouncementPushRecipients({
+      candidateIds: ["u-tech-1", "u-tech-2", "u-tech-3"],
+      authorId: "u-author",
+      mentionedIds: new Set(["u-tech-2"]),
+      quietByUser: new Map(),
+      now: NOON,
+    });
+    assert.deepEqual(r.sendIds, ["u-tech-1", "u-tech-3"]);
+    assert.deepEqual(r.suppressedIds, []);
+  });
+
+  it("suppresses users currently inside their quiet hours window", () => {
+    const r = filterAnnouncementPushRecipients({
+      candidateIds: ["u-day", "u-night"],
+      authorId: "u-author",
+      mentionedIds: new Set(),
+      quietByUser: new Map<string, QuietHours>([
+        ["u-day", QUIET_OFF],
+        ["u-night", QUIET_NIGHT],
+      ]),
+      now: NIGHT,
+    });
+    assert.deepEqual(r.sendIds, ["u-day"]);
+    assert.deepEqual(r.suppressedIds, ["u-night"]);
+  });
+
+  it("does not double-count a duplicate candidate id", () => {
+    const r = filterAnnouncementPushRecipients({
+      candidateIds: ["u-tech-1", "u-tech-1", "u-tech-2"],
+      authorId: "u-author",
+      mentionedIds: new Set(),
+      quietByUser: new Map(),
+      now: NOON,
+    });
+    assert.deepEqual(r.sendIds, ["u-tech-1", "u-tech-2"]);
+  });
+
+  it("applies all four filters together (author + mention + quiet + dedup)", () => {
+    const r = filterAnnouncementPushRecipients({
+      candidateIds: ["u-author", "u-mentioned", "u-quiet", "u-quiet", "u-active"],
+      authorId: "u-author",
+      mentionedIds: new Set(["u-mentioned"]),
+      quietByUser: new Map<string, QuietHours>([["u-quiet", QUIET_NIGHT]]),
+      now: NIGHT,
+    });
+    assert.deepEqual(r.sendIds, ["u-active"]);
+    assert.deepEqual(r.suppressedIds, ["u-quiet"]);
   });
 });

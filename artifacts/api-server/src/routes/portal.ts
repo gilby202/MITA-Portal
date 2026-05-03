@@ -56,12 +56,12 @@ import {
 import { sendMail } from "../lib/mailer";
 import {
   defaultLinkFor,
+  filterAnnouncementPushRecipients,
   notificationFromRow,
   resolveAnnouncementPushRoles,
   resolveRecipientIds,
   type CreateNotificationInput,
 } from "../lib/notificationHelpers";
-import { isInQuietHours } from "../lib/notificationPreferences";
 import {
   type Role,
   type PortalUser,
@@ -9944,13 +9944,20 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
           "select id from portal_users where status = 'active' and role = any($1::portal_role[]) and id <> $2",
           [pushRoles, req.portalUser!.id],
         );
-    const eligibleIds = pushRecipients.rows
-      .map((r) => r.id)
-      .filter((uid) => !mentionedIds.has(uid));
-    const quietByUser = await loadPreferencesFor(eligibleIds);
+    const candidateIds = pushRecipients.rows.map((r) => r.id);
+    const quietByUser = await loadPreferencesFor(candidateIds);
     const now = new Date();
-    let sent = 0;
-    let suppressed = 0;
+    const routing = filterAnnouncementPushRecipients({
+      candidateIds,
+      authorId: req.portalUser!.id,
+      mentionedIds,
+      quietByUser: new Map(
+        Array.from(quietByUser.entries()).map(([uid, v]) => [uid, v.quiet]),
+      ),
+      now,
+    });
+    const sent = routing.sendIds.length;
+    const suppressed = routing.suppressedIds.length;
     const wp: WebPushPayload = {
       title: notifTitle,
       body: notifBody,
@@ -9965,10 +9972,7 @@ router.post("/announcements", requirePermission("publish"), async (req: AuthedRe
         entityId: announcementId,
       },
     };
-    for (const uid of eligibleIds) {
-      const quiet = quietByUser.get(uid)?.quiet;
-      if (quiet && isInQuietHours(quiet, now)) { suppressed += 1; continue; }
-      sent += 1;
+    for (const uid of routing.sendIds) {
       // Same rationale as deliverChannel(): escape the request's tenant
       // AsyncLocalStorage so a push delivery error can't poison this
       // transaction's COMMIT.
