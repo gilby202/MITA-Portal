@@ -5411,7 +5411,10 @@ router.post("/tickets", requirePermission("manage_tickets"), async (req: AuthedR
     [ticketId, ticketCode, body.title, body.description ?? "", body.clientId, body.category, body.source ?? "Portal", body.priority, body.status, body.slaLevelId ?? null, body.assignedToId ?? null, req.portalUser!.id, body.dueDate, body.billingStatus ?? "Non-billable", body.internalNotes ?? "", rolesArray],
   );
   await audit(req.portalUser!.id, "ticket_create", "ticket", ticketId, `${req.portalUser!.name} created ticket ${body.title}`, { allowedRoles: rolesArray });
-  if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
+  // Notify the assignee — including when the creator assigned themselves.
+  // Self-assignment notifications give users a single durable record in
+  // their inbox so newly-created "mine" tickets are never invisible.
+  if (body.assignedToId) {
     const meta = await pool.query<{ ticket_number: number; business_name: string }>(
       `select t.ticket_number, ${clientDisplayNameSql("c")} as business_name from tickets t join clients c on c.id = t.client_id where t.id = $1`,
       [ticketId],
@@ -5565,7 +5568,9 @@ router.patch("/tickets/:id", requirePermission("manage_tickets"), async (req: Au
   if ("assignedToId" in body) {
     const oldAssignee: string | null = current.rows[0].assigned_to_id ?? null;
     const newAssignee: string | null = body.assignedToId ?? null;
-    if (newAssignee && newAssignee !== oldAssignee && newAssignee !== user.id) {
+    // Notify on every assignee change, including self-assignment, so
+    // picking up a ticket leaves a record in the user's inbox.
+    if (newAssignee && newAssignee !== oldAssignee) {
       const ticketTitle: string = body.title ?? current.rows[0].title;
       const meta = await pool.query<{ ticket_number: number; business_name: string }>(
         `select t.ticket_number, ${clientDisplayNameSql("c")} as business_name from tickets t join clients c on c.id = t.client_id where t.id = $1`,
@@ -8884,7 +8889,7 @@ router.post("/tasks", requirePermission("manage_tasks"), async (req: AuthedReque
       await audit(req.portalUser!.id, "checklist_task_add", "checklist", added.checklistId, `${req.portalUser!.name} added task "${body.title}" to today's checklist`);
     }
   }
-  if (body.assignedToId && body.assignedToId !== req.portalUser!.id) {
+  if (body.assignedToId) {
     await notify({
       userId: body.assignedToId,
       title: `Task assigned: ${body.title}`,
@@ -8971,7 +8976,7 @@ router.patch("/tasks/:id", async (req: AuthedRequest, res) => {
   const cur = current.rows[0];
   const taskTitle: string = body.title ?? cur.title;
   const oldAssignee: string | null = cur.assigned_to_id ?? null;
-  if (setAssignedTo && body.assignedToId && body.assignedToId !== oldAssignee && body.assignedToId !== req.portalUser!.id) {
+  if (setAssignedTo && body.assignedToId && body.assignedToId !== oldAssignee) {
     await notify({
       userId: body.assignedToId,
       title: `Task assigned: ${taskTitle}`,
