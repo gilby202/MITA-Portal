@@ -236,6 +236,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
               <CardTitle className="flex items-center gap-2">
                 <UserCircle2 className="h-5 w-5 text-muted-foreground" />
                 User Management
+                <InfoTooltip text={ROLE_RANK_TOOLTIP} />
               </CardTitle>
               <CardDescription className="mt-1">
                 {users.length} employee{users.length !== 1 ? "s" : ""} · <span className="text-green-600 font-medium">{onlineCount} online</span>

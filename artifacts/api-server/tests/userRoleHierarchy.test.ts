@@ -24,6 +24,14 @@ const { default: app } = await import("../src/app");
 const { withAdminContext, seedCompanyDefaults } = await import(
   "../src/routes/portal"
 );
+const { rolePermissions } = await import("../src/lib/permissions");
+
+// The static `manage_users` permission is granted only to admin/super_admin.
+// To exercise the rank-check code path with a manager actor (which is what
+// Task #203 actually targets — any user with manage_users, not just admins),
+// temporarily grant the permission for the duration of this suite.
+const managerHadManageUsers = rolePermissions.manager.includes("manage_users");
+if (!managerHadManageUsers) rolePermissions.manager.push("manage_users");
 
 const RUN = `urh${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 const COMPANY = `co-${RUN}`;
@@ -89,6 +97,10 @@ before(async () => {
 });
 
 after(async () => {
+  if (!managerHadManageUsers) {
+    const i = rolePermissions.manager.indexOf("manage_users");
+    if (i >= 0) rolePermissions.manager.splice(i, 1);
+  }
   if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   await withAdminContext(async () => {
     // Clean up anything created during the run by either the seeded users
@@ -132,6 +144,111 @@ test("(203) admin can create a manager", async () => {
   });
   assert.equal(res.status, 201, `expected 201, got ${res.status}: ${res.raw}`);
   assert.equal(res.body?.role, "manager");
+});
+
+test("(203) manager cannot create an admin", async () => {
+  const res = await asUser(MANAGER, {
+    path: "/api/admin/users",
+    method: "POST",
+    body: JSON.stringify({
+      name: `${RUN} mgr->admin`,
+      email: `${RUN}-mgr-admin@example.test`,
+      role: "admin",
+      department: "Test",
+    }),
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+  assert.match(String(res.body?.message ?? ""), /below your own/i);
+});
+
+test("(203) manager cannot create another manager (equal rank)", async () => {
+  const res = await asUser(MANAGER, {
+    path: "/api/admin/users",
+    method: "POST",
+    body: JSON.stringify({
+      name: `${RUN} mgr->mgr`,
+      email: `${RUN}-mgr-mgr@example.test`,
+      role: "manager",
+      department: "Test",
+    }),
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager can create a technician", async () => {
+  const res = await asUser(MANAGER, {
+    path: "/api/admin/users",
+    method: "POST",
+    body: JSON.stringify({
+      name: `${RUN} mgr ok tech`,
+      email: `${RUN}-mgr-ok-tech@example.test`,
+      role: "technician",
+      department: "Test",
+    }),
+  });
+  assert.equal(res.status, 201, `expected 201, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager cannot edit an admin", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${ADMIN}`,
+    method: "PATCH",
+    body: JSON.stringify({ department: "Mgr-edit" }),
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager cannot edit a peer manager", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${PEER_MANAGER}`,
+    method: "PATCH",
+    body: JSON.stringify({ department: "Mgr-peer-edit" }),
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager can edit a technician", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${TECH}`,
+    method: "PATCH",
+    body: JSON.stringify({ department: "Mgr-tech-edit" }),
+  });
+  assert.equal(res.status, 200, `expected 200, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager cannot promote a technician to admin", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${TECH}`,
+    method: "PATCH",
+    body: JSON.stringify({ role: "admin" }),
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager cannot change own role", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${MANAGER}`,
+    method: "PATCH",
+    body: JSON.stringify({ role: "admin" }),
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+  assert.match(String(res.body?.message ?? ""), /your own role/i);
+});
+
+test("(203) manager cannot delete an admin", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${ADMIN}`,
+    method: "DELETE",
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
+});
+
+test("(203) manager cannot delete a peer manager", async () => {
+  const res = await asUser(MANAGER, {
+    path: `/api/admin/users/${PEER_MANAGER}`,
+    method: "DELETE",
+  });
+  assert.equal(res.status, 403, `expected 403, got ${res.status}: ${res.raw}`);
 });
 
 test("(203) admin cannot edit a peer admin", async () => {
