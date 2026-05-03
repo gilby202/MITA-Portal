@@ -28,11 +28,39 @@ const COLOR_MAP: Record<string, string> = {
 interface FormState {
   name: string;
   responseHours: string;
+  responseHoursMax: string;
   resolutionHours: string;
+  resolutionHoursMax: string;
   color: string;
 }
 
-const EMPTY_FORM: FormState = { name: "", responseHours: "4", resolutionHours: "24", color: "blue" };
+const EMPTY_FORM: FormState = {
+  name: "",
+  responseHours: "4",
+  responseHoursMax: "",
+  resolutionHours: "24",
+  resolutionHoursMax: "",
+  color: "blue",
+};
+
+// Render a min/optional-max pair as either "Xh" or "X-Yh" (with min/d
+// formatting). Used in the card preview so the admin sees the same string
+// the rest of the portal will show.
+function formatHourRange(min: number, max: number | null | undefined, unit: "h" | "auto" = "auto") {
+  const fmt = (h: number) => {
+    if (unit === "h") return `${h}h`;
+    if (h < 1) return `${Math.round(h * 60)}min`;
+    if (h >= 24 && h % 24 === 0) return `${h / 24}d`;
+    return `${h}h`;
+  };
+  if (max == null || max === min) return fmt(min);
+  // Strip the trailing unit on the lower bound so "4-6h" reads cleanly when
+  // both sides share the same unit.
+  const a = fmt(min);
+  const b = fmt(max);
+  const sameUnit = a.replace(/^[\d.]+/, "") === b.replace(/^[\d.]+/, "");
+  return sameUnit ? `${a.replace(/[a-z]+$/i, "")}-${b}` : `${a}-${b}`;
+}
 
 interface SlaLevelDialogProps {
   open: boolean;
@@ -46,18 +74,41 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
   const updateSla = useUpdateSlaLevel();
   const [form, setForm] = useState<FormState>(initial ?? EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  function set(k: keyof FormState, v: string) { setForm(f => ({ ...f, [k]: v })); }
+  function set(k: keyof FormState, v: string) {
+    setForm(f => ({ ...f, [k]: v }));
+    setError(null);
+  }
+
+  // Mirror the server validation so the form gives instant feedback before
+  // we round-trip a 400.
+  const responseMin = Number(form.responseHours);
+  const responseMax = form.responseHoursMax.trim() === "" ? null : Number(form.responseHoursMax);
+  const resolutionMin = Number(form.resolutionHours);
+  const resolutionMax = form.resolutionHoursMax.trim() === "" ? null : Number(form.resolutionHoursMax);
+  const responseRangeInvalid = responseMax != null && Number.isFinite(responseMax) && responseMax < responseMin;
+  const resolutionRangeInvalid = resolutionMax != null && Number.isFinite(resolutionMax) && resolutionMax < resolutionMin;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.name) return;
+    if (responseRangeInvalid) {
+      setError("Response max must be greater than or equal to response min.");
+      return;
+    }
+    if (resolutionRangeInvalid) {
+      setError("Resolution max must be greater than or equal to resolution min.");
+      return;
+    }
     setSaving(true);
     try {
       const data = {
         name: form.name,
-        responseHours: Number(form.responseHours),
-        resolutionHours: Number(form.resolutionHours),
+        responseHours: responseMin,
+        responseHoursMax: responseMax,
+        resolutionHours: resolutionMin,
+        resolutionHoursMax: resolutionMax,
         color: form.color,
       };
       if (initial?.id) {
@@ -67,6 +118,8 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
       }
       qc.invalidateQueries({ queryKey: getListSlaLevelsQueryKey() });
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save SLA level.");
     } finally {
       setSaving(false);
     }
@@ -86,17 +139,61 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
             <Label>Name *</Label>
             <Input value={form.name} onChange={e => set("name", e.target.value)} placeholder="e.g. Platinum, Gold, Silver..." required />
           </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label>Response Time (hours) *</Label>
-              <Input type="number" min="0.5" step="0.5" value={form.responseHours} onChange={e => set("responseHours", e.target.value)} required />
-              <p className="text-xs text-gray-500">First response SLA</p>
+          <div className="space-y-1.5">
+            <Label>Response Time (hours) *</Label>
+            <div className="grid grid-cols-[1fr,auto,1fr] gap-2 items-center">
+              <Input
+                type="number"
+                min="0.5"
+                step="0.5"
+                value={form.responseHours}
+                onChange={e => set("responseHours", e.target.value)}
+                placeholder="Min"
+                required
+                data-testid="input-response-hours-min"
+              />
+              <span className="text-gray-400 text-sm">to</span>
+              <Input
+                type="number"
+                min="0.5"
+                step="0.5"
+                value={form.responseHoursMax}
+                onChange={e => set("responseHoursMax", e.target.value)}
+                placeholder="Max (optional)"
+                data-testid="input-response-hours-max"
+              />
             </div>
-            <div className="space-y-1.5">
-              <Label>Resolution Time (hours) *</Label>
-              <Input type="number" min="1" step="1" value={form.resolutionHours} onChange={e => set("resolutionHours", e.target.value)} required />
-              <p className="text-xs text-gray-500">Resolution target</p>
+            <p className="text-xs text-gray-500">
+              First response SLA. Leave Max empty for a single value, or enter both for a range like 4–6h.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Resolution Time (hours) *</Label>
+            <div className="grid grid-cols-[1fr,auto,1fr] gap-2 items-center">
+              <Input
+                type="number"
+                min="1"
+                step="1"
+                value={form.resolutionHours}
+                onChange={e => set("resolutionHours", e.target.value)}
+                placeholder="Min"
+                required
+                data-testid="input-resolution-hours-min"
+              />
+              <span className="text-gray-400 text-sm">to</span>
+              <Input
+                type="number"
+                min="1"
+                step="1"
+                value={form.resolutionHoursMax}
+                onChange={e => set("resolutionHoursMax", e.target.value)}
+                placeholder="Max (optional)"
+                data-testid="input-resolution-hours-max"
+              />
             </div>
+            <p className="text-xs text-gray-500">
+              Resolution target. Leave Max empty for a single value, or enter both for a range like 12–24h.
+            </p>
           </div>
           <div className="space-y-2">
             <Label>Badge Color</Label>
@@ -119,9 +216,17 @@ function SlaLevelDialog({ open, initial, onClose }: SlaLevelDialogProps) {
               </span>
             </div>
           </div>
+          {error && (
+            <p className="text-sm text-red-600 dark:text-red-400" data-testid="sla-form-error">
+              {error}
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={saving || !form.name}>
+            <Button
+              type="submit"
+              disabled={saving || !form.name || responseRangeInvalid || resolutionRangeInvalid}
+            >
               {saving ? "Saving..." : initial?.id ? "Update" : "Create"}
             </Button>
           </DialogFooter>
@@ -163,7 +268,9 @@ export default function SlaLevelsAdmin() {
       id: level.id,
       name: level.name,
       responseHours: String(level.responseHours),
+      responseHoursMax: level.responseHoursMax == null ? "" : String(level.responseHoursMax),
       resolutionHours: String(level.resolutionHours),
+      resolutionHoursMax: level.resolutionHoursMax == null ? "" : String(level.resolutionHoursMax),
       color: level.color,
     });
     setDialogOpen(true);
@@ -241,14 +348,14 @@ export default function SlaLevelsAdmin() {
               <div className="space-y-2 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-gray-500 flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Response</span>
-                  <span className="font-semibold text-gray-900 dark:text-white">
-                    {level.responseHours < 1 ? `${level.responseHours * 60}min` : `${level.responseHours}h`}
+                  <span className="font-semibold text-gray-900 dark:text-white" data-testid={`sla-response-${level.id}`}>
+                    {formatHourRange(level.responseHours, level.responseHoursMax)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-gray-500 flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Resolution</span>
-                  <span className="font-semibold text-gray-900 dark:text-white">
-                    {level.resolutionHours >= 24 ? `${level.resolutionHours / 24}d` : `${level.resolutionHours}h`}
+                  <span className="font-semibold text-gray-900 dark:text-white" data-testid={`sla-resolution-${level.id}`}>
+                    {formatHourRange(level.resolutionHours, level.resolutionHoursMax)}
                   </span>
                 </div>
               </div>

@@ -9,6 +9,8 @@
 export interface SlaLevelInput {
   name: string;
   responseHours: number;
+  responseHoursMax?: number | null;
   resolutionHours: number;
+  resolutionHoursMax?: number | null;
   color: string;
 }

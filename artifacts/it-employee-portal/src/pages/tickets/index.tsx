@@ -305,7 +305,7 @@ function NewTicketDialog({ open, onClose }: NewTicketDialogProps) {
                   <SelectItem value="none">No SLA</SelectItem>
                   {slaLevels?.map(s => (
                     <SelectItem key={s.id} value={s.id}>
-                      {s.name} ({s.responseHours}h response)
+                      {s.name} ({s.responseHoursMax && s.responseHoursMax !== s.responseHours ? `${s.responseHours}-${s.responseHoursMax}h` : `${s.responseHours}h`} response)
                     </SelectItem>
                   ))}
                 </SelectContent>

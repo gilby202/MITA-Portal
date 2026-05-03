@@ -212,10 +212,12 @@ export default function TicketDetail() {
     queryKey: ["employees"],
     queryFn: () => customFetch<{ id: string; name: string; role: string }[]>("/api/employees"),
   });
-  const { data: slaLevels } = useQuery<{ id: string; name: string; responseHours: number; resolutionHours: number; color: string }[]>({
+  const { data: slaLevels } = useQuery<{ id: string; name: string; responseHours: number; responseHoursMax?: number | null; resolutionHours: number; resolutionHoursMax?: number | null; color: string }[]>({
     queryKey: ["/api/sla-levels"],
-    queryFn: () => customFetch<{ id: string; name: string; responseHours: number; resolutionHours: number; color: string }[]>("/api/sla-levels"),
+    queryFn: () => customFetch<{ id: string; name: string; responseHours: number; responseHoursMax?: number | null; resolutionHours: number; resolutionHoursMax?: number | null; color: string }[]>("/api/sla-levels"),
   });
+  const fmtHourRange = (min: number, max: number | null | undefined) =>
+    max == null || max === min ? `${min}h` : `${min}-${max}h`;
 
   const role = session?.user.role ?? "";
   const canManage = ["manager", "admin", "super_admin", "dispatcher"].includes(role);
@@ -657,7 +659,7 @@ export default function TicketDetail() {
                       <SelectItem value="none" className="text-xs">No SLA</SelectItem>
                       {slaLevels.map(s => (
                         <SelectItem key={s.id} value={s.id} className="text-xs">
-                          {s.name} ({s.responseHours}h / {s.resolutionHours}h)
+                          {s.name} ({fmtHourRange(s.responseHours, s.responseHoursMax)} / {fmtHourRange(s.resolutionHours, s.resolutionHoursMax)})
                         </SelectItem>
                       ))}
                     </SelectContent>

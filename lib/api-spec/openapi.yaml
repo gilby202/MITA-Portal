@@ -4129,7 +4129,9 @@ components:
         id: { type: string }
         name: { type: string }
         responseHours: { type: number }
+        responseHoursMax: { type: number, nullable: true, description: "Optional upper bound for the response window (e.g. 4–6h). Null means a single value." }
         resolutionHours: { type: number }
+        resolutionHoursMax: { type: number, nullable: true, description: "Optional upper bound for the resolution window (e.g. 12–24h). Null means a single value." }
         color: { type: string }
       required: [id, name, responseHours, resolutionHours, color]
     SlaLevelInput:
@@ -4137,7 +4139,9 @@ components:
       properties:
         name: { type: string }
         responseHours: { type: number }
+        responseHoursMax: { type: number, nullable: true }
         resolutionHours: { type: number }
+        resolutionHoursMax: { type: number, nullable: true }
         color: { type: string }
       required: [name, responseHours, resolutionHours, color]
     ReorderSlaLevelsInput:

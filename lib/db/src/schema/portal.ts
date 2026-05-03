@@ -132,7 +132,9 @@ export const slaLevelsTable = pgTable("sla_levels", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   responseHours: numeric("response_hours").notNull().default("4"),
+  responseHoursMax: numeric("response_hours_max"),
   resolutionHours: numeric("resolution_hours").notNull().default("24"),
+  resolutionHoursMax: numeric("resolution_hours_max"),
   color: text("color").notNull().default("blue"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

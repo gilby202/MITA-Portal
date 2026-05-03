@@ -1292,6 +1292,10 @@ async function doSeed() {
   // SLA levels: explicit ordering column. Defaults to 0; on first run we
   // backfill from response_hours so existing rows keep their visual order.
   await pool.query("alter table sla_levels add column if not exists sort_order integer not null default 0");
+  // Optional upper bounds so admins can express ranges like 4–6h response,
+  // 12–24h resolution. Null = single value (legacy behaviour).
+  await pool.query("alter table sla_levels add column if not exists response_hours_max numeric");
+  await pool.query("alter table sla_levels add column if not exists resolution_hours_max numeric");
   await pool.query(`
     with ranked as (
       select id, row_number() over (partition by company_id order by response_hours asc, name asc) as rn
@@ -5685,25 +5689,75 @@ router.get("/tickets/:id/work", async (req: AuthedRequest, res) => {
   res.json({ sessions, totalMinutes, activeSession });
 });
 
+// Map a sla_levels row to the API DTO. Centralised so the optional
+// max-bound columns are handled the same way everywhere.
+function slaLevelRow(r: any) {
+  return {
+    id: r.id,
+    name: r.name,
+    responseHours: Number(r.response_hours),
+    responseHoursMax: r.response_hours_max == null ? null : Number(r.response_hours_max),
+    resolutionHours: Number(r.resolution_hours),
+    resolutionHoursMax: r.resolution_hours_max == null ? null : Number(r.resolution_hours_max),
+    color: r.color,
+  };
+}
+
 router.get("/sla-levels", async (_req, res) => {
-  const result = await pool.query("select id, name, response_hours, resolution_hours, color from sla_levels order by sort_order asc, response_hours asc, name asc");
-  res.json(result.rows.map((r: any) => ({ id: r.id, name: r.name, responseHours: Number(r.response_hours), resolutionHours: Number(r.resolution_hours), color: r.color })));
+  const result = await pool.query("select id, name, response_hours, response_hours_max, resolution_hours, resolution_hours_max, color from sla_levels order by sort_order asc, response_hours asc, name asc");
+  res.json(result.rows.map(slaLevelRow));
 });
+
+// Reject inverted ranges (max < min) so we never render nonsense like "6-4h".
+function validateSlaRange(
+  responseHours: number,
+  responseHoursMax: number | null | undefined,
+  resolutionHours: number,
+  resolutionHoursMax: number | null | undefined,
+): string | null {
+  if (responseHours <= 0) return "Response hours must be greater than 0";
+  if (resolutionHours <= 0) return "Resolution hours must be greater than 0";
+  if (responseHoursMax != null && responseHoursMax < responseHours) {
+    return "Response max must be greater than or equal to response min";
+  }
+  if (resolutionHoursMax != null && resolutionHoursMax < resolutionHours) {
+    return "Resolution max must be greater than or equal to resolution min";
+  }
+  return null;
+}
 
 router.post("/sla-levels", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
   const body = api.CreateSlaLevelBody.parse(req.body);
+  const rangeErr = validateSlaRange(
+    body.responseHours,
+    body.responseHoursMax,
+    body.resolutionHours,
+    body.resolutionHoursMax,
+  );
+  if (rangeErr) {
+    res.status(400).json({ message: rangeErr });
+    return;
+  }
   const slaId = id("sla");
   // New rows go to the end of the list rather than jumping to the top of the
   // sort_order = 0 bucket.
   const maxRow = await pool.query<{ m: number | null }>("select coalesce(max(sort_order), 0) as m from sla_levels");
   const nextOrder = Number(maxRow.rows[0]?.m ?? 0) + 1;
   await pool.query(
-    "insert into sla_levels (id,name,response_hours,resolution_hours,color,sort_order) values ($1,$2,$3,$4,$5,$6)",
-    [slaId, body.name, body.responseHours, body.resolutionHours, body.color, nextOrder],
+    "insert into sla_levels (id,name,response_hours,response_hours_max,resolution_hours,resolution_hours_max,color,sort_order) values ($1,$2,$3,$4,$5,$6,$7,$8)",
+    [
+      slaId,
+      body.name,
+      body.responseHours,
+      body.responseHoursMax ?? null,
+      body.resolutionHours,
+      body.resolutionHoursMax ?? null,
+      body.color,
+      nextOrder,
+    ],
   );
   const r = await pool.query("select * from sla_levels where id = $1", [slaId]);
-  const row = r.rows[0];
-  res.status(201).json({ id: row.id, name: row.name, responseHours: Number(row.response_hours), resolutionHours: Number(row.resolution_hours), color: row.color });
+  res.status(201).json(slaLevelRow(r.rows[0]));
 });
 
 router.post("/sla-levels/reorder", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
@@ -5732,26 +5786,77 @@ router.post("/sla-levels/reorder", requirePermission("manage_tickets"), async (r
     [ids, orders],
   );
   const result = await pool.query(
-    "select id, name, response_hours, resolution_hours, color from sla_levels order by sort_order asc, response_hours asc, name asc",
+    "select id, name, response_hours, response_hours_max, resolution_hours, resolution_hours_max, color from sla_levels order by sort_order asc, response_hours asc, name asc",
   );
-  res.json(result.rows.map((r: any) => ({
-    id: r.id, name: r.name,
-    responseHours: Number(r.response_hours),
-    resolutionHours: Number(r.resolution_hours),
-    color: r.color,
-  })));
+  res.json(result.rows.map(slaLevelRow));
 });
 
 router.patch("/sla-levels/:id", requirePermission("manage_tickets"), async (req: AuthedRequest, res) => {
   const { id: slaId } = api.UpdateSlaLevelParams.parse(req.params);
   const body = api.UpdateSlaLevelBody.parse(req.body);
+  // For the *_max columns we must distinguish "field omitted" (keep) from
+  // "field set to null" (clear the upper bound). The other fields use
+  // coalesce since they are non-null in the schema.
+  const hasResponseMax = "responseHoursMax" in body;
+  const hasResolutionMax = "resolutionHoursMax" in body;
+  // Validate against the *effective* row after the patch: any field the
+  // caller omitted falls back to the existing DB value.
+  const cur = await pool.query<{
+    response_hours: string;
+    response_hours_max: string | null;
+    resolution_hours: string;
+    resolution_hours_max: string | null;
+  }>(
+    "select response_hours, response_hours_max, resolution_hours, resolution_hours_max from sla_levels where id = $1",
+    [slaId],
+  );
+  if (cur.rowCount === 0) {
+    res.status(404).json({ message: "SLA level not found" });
+    return;
+  }
+  const eff = {
+    responseHours: body.responseHours ?? Number(cur.rows[0].response_hours),
+    responseHoursMax: hasResponseMax
+      ? (body.responseHoursMax ?? null)
+      : (cur.rows[0].response_hours_max == null ? null : Number(cur.rows[0].response_hours_max)),
+    resolutionHours: body.resolutionHours ?? Number(cur.rows[0].resolution_hours),
+    resolutionHoursMax: hasResolutionMax
+      ? (body.resolutionHoursMax ?? null)
+      : (cur.rows[0].resolution_hours_max == null ? null : Number(cur.rows[0].resolution_hours_max)),
+  };
+  const rangeErr = validateSlaRange(
+    eff.responseHours,
+    eff.responseHoursMax,
+    eff.resolutionHours,
+    eff.resolutionHoursMax,
+  );
+  if (rangeErr) {
+    res.status(400).json({ message: rangeErr });
+    return;
+  }
   await pool.query(
-    "update sla_levels set name=coalesce($1,name), response_hours=coalesce($2,response_hours), resolution_hours=coalesce($3,resolution_hours), color=coalesce($4,color) where id=$5",
-    [body.name, body.responseHours, body.resolutionHours, body.color, slaId],
+    `update sla_levels set
+       name = coalesce($1, name),
+       response_hours = coalesce($2, response_hours),
+       resolution_hours = coalesce($3, resolution_hours),
+       color = coalesce($4, color),
+       response_hours_max = case when $5::boolean then $6 else response_hours_max end,
+       resolution_hours_max = case when $7::boolean then $8 else resolution_hours_max end
+     where id = $9`,
+    [
+      body.name,
+      body.responseHours,
+      body.resolutionHours,
+      body.color,
+      hasResponseMax,
+      hasResponseMax ? (body.responseHoursMax ?? null) : null,
+      hasResolutionMax,
+      hasResolutionMax ? (body.resolutionHoursMax ?? null) : null,
+      slaId,
+    ],
   );
   const r = await pool.query("select * from sla_levels where id = $1", [slaId]);
-  const row = r.rows[0];
-  res.json({ id: row.id, name: row.name, responseHours: Number(row.response_hours), resolutionHours: Number(row.resolution_hours), color: row.color });
+  res.json(slaLevelRow(r.rows[0]));
 });
 
 router.delete("/sla-levels/:id", requirePermission("manage_tickets"), async (_req, res) => {

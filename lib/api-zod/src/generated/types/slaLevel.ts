@@ -10,6 +10,10 @@ export interface SlaLevel {
   id: string;
   name: string;
   responseHours: number;
+  /** Optional upper bound for the response window (e.g. 4–6h). Null means a single value. */
+  responseHoursMax?: number | null;
   resolutionHours: number;
+  /** Optional upper bound for the resolution window (e.g. 12–24h). Null means a single value. */
+  resolutionHoursMax?: number | null;
   color: string;
 }

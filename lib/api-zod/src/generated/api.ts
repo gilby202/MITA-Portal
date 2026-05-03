@@ -1054,7 +1054,19 @@ export const ListSlaLevelsResponseItem = zod.object({
   id: zod.string(),
   name: zod.string(),
   responseHours: zod.number(),
+  responseHoursMax: zod
+    .number()
+    .nullish()
+    .describe(
+      "Optional upper bound for the response window (e.g. 4–6h). Null means a single value.",
+    ),
   resolutionHours: zod.number(),
+  resolutionHoursMax: zod
+    .number()
+    .nullish()
+    .describe(
+      "Optional upper bound for the resolution window (e.g. 12–24h). Null means a single value.",
+    ),
   color: zod.string(),
 });
 export const ListSlaLevelsResponse = zod.array(ListSlaLevelsResponseItem);
@@ -1065,7 +1077,9 @@ export const ListSlaLevelsResponse = zod.array(ListSlaLevelsResponseItem);
 export const CreateSlaLevelBody = zod.object({
   name: zod.string(),
   responseHours: zod.number(),
+  responseHoursMax: zod.number().nullish(),
   resolutionHours: zod.number(),
+  resolutionHoursMax: zod.number().nullish(),
   color: zod.string(),
 });
 
@@ -1079,7 +1093,9 @@ export const UpdateSlaLevelParams = zod.object({
 export const UpdateSlaLevelBody = zod.object({
   name: zod.string(),
   responseHours: zod.number(),
+  responseHoursMax: zod.number().nullish(),
   resolutionHours: zod.number(),
+  resolutionHoursMax: zod.number().nullish(),
   color: zod.string(),
 });
 
@@ -1087,7 +1103,19 @@ export const UpdateSlaLevelResponse = zod.object({
   id: zod.string(),
   name: zod.string(),
   responseHours: zod.number(),
+  responseHoursMax: zod
+    .number()
+    .nullish()
+    .describe(
+      "Optional upper bound for the response window (e.g. 4–6h). Null means a single value.",
+    ),
   resolutionHours: zod.number(),
+  resolutionHoursMax: zod
+    .number()
+    .nullish()
+    .describe(
+      "Optional upper bound for the resolution window (e.g. 12–24h). Null means a single value.",
+    ),
   color: zod.string(),
 });
 
@@ -1115,7 +1143,19 @@ export const ReorderSlaLevelsResponseItem = zod.object({
   id: zod.string(),
   name: zod.string(),
   responseHours: zod.number(),
+  responseHoursMax: zod
+    .number()
+    .nullish()
+    .describe(
+      "Optional upper bound for the response window (e.g. 4–6h). Null means a single value.",
+    ),
   resolutionHours: zod.number(),
+  resolutionHoursMax: zod
+    .number()
+    .nullish()
+    .describe(
+      "Optional upper bound for the resolution window (e.g. 12–24h). Null means a single value.",
+    ),
   color: zod.string(),
 });
 export const ReorderSlaLevelsResponse = zod.array(ReorderSlaLevelsResponseItem);
