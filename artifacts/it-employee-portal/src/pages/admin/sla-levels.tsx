@@ -223,6 +223,7 @@ export default function SlaLevelsAdmin() {
       )}
 
       <SlaLevelDialog
+        key={editing?.id ?? "new"}
         open={dialogOpen}
         initial={editing}
         onClose={closeDialog}
