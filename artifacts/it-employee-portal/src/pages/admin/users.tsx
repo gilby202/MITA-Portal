@@ -20,59 +20,10 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Pencil, Trash2, Search, UserCircle2, Info } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, UserCircle2 } from "lucide-react";
 
 const ROLES = Object.values(UserRole) as string[];
-
-// Role hierarchy mirror of artifacts/api-server/src/lib/permissions.ts (Task #203).
-// A user with `manage_users` may only create / edit / delete other users
-// whose role ranks strictly below their own; super_admin is exempt.
-const ROLE_RANK: Record<string, number> = {
-  super_admin: 100,
-  admin: 80,
-  manager: 60,
-  technician: 40,
-  dispatcher: 40,
-  sales: 40,
-  billing: 40,
-  read_only: 20,
-};
-
-function rolesAssignableBy(actorRole: string): string[] {
-  if (actorRole === "super_admin") return ROLES;
-  const a = ROLE_RANK[actorRole] ?? 0;
-  return ROLES.filter((r) => (ROLE_RANK[r] ?? 0) < a);
-}
-
-function canManageTarget(actorRole: string, targetRole: string): boolean {
-  if (actorRole === "super_admin") return true;
-  return (ROLE_RANK[actorRole] ?? 0) > (ROLE_RANK[targetRole] ?? 0);
-}
-
-const ROLE_RANK_TOOLTIP =
-  "You can only assign roles below your own. For example, a manager can create technicians, dispatchers, sales, billing, or read-only users — but not other managers, admins, or super admins.";
-
-const ROLE_PEER_TOOLTIP = "You cannot edit users at or above your own role.";
-
-function InfoTooltip({ text }: { text: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          tabIndex={0}
-          aria-label="Role assignment rules"
-          className="inline-flex items-center text-muted-foreground hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-        >
-          <Info className="h-3.5 w-3.5" />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs whitespace-normal text-left">{text}</TooltipContent>
-    </Tooltip>
-  );
-}
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -125,16 +76,7 @@ type FormData = {
 
 const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active" };
 
-export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: string; currentUserRole: string }) {
-  const assignableRoles = rolesAssignableBy(currentUserRole);
-  // If current actor's default-form role is no longer assignable (e.g. they
-  // are a billing user — though they wouldn't reach this page — or a manager
-  // who doesn't have "technician" in their list, which they always will),
-  // pick the highest-ranked assignable role as the default to keep the
-  // create form in a valid state.
-  const defaultRole = assignableRoles.includes("technician")
-    ? "technician"
-    : assignableRoles[0] ?? "read_only";
+export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const { data: users = [], isLoading } = useListUsers();
   const { data: settings } = useGetTimeClockSettings();
   const timeoutMinutes = settings?.sessionTimeoutMinutes ?? 30;
@@ -166,7 +108,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
   const onlineCount = users.filter((u) => u.isOnline).length;
 
   function openCreate() {
-    setForm({ ...EMPTY_FORM, role: defaultRole });
+    setForm(EMPTY_FORM);
     setCreateOpen(true);
   }
 
@@ -228,7 +170,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
   }
 
   return (
-    <TooltipProvider delayDuration={200}>
+    <>
       <Card>
         <CardHeader className="pb-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -236,7 +178,6 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
               <CardTitle className="flex items-center gap-2">
                 <UserCircle2 className="h-5 w-5 text-muted-foreground" />
                 User Management
-                <InfoTooltip text={ROLE_RANK_TOOLTIP} />
               </CardTitle>
               <CardDescription className="mt-1">
                 {users.length} employee{users.length !== 1 ? "s" : ""} · <span className="text-green-600 font-medium">{onlineCount} online</span>
@@ -278,15 +219,6 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
             <div className="p-6 text-sm text-muted-foreground">No users match your filter.</div>
           ) : (
             <div className="divide-y">
-              <div className="hidden sm:flex items-center gap-3 px-6 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground bg-muted/30">
-                <div className="w-10 flex-shrink-0" aria-hidden />
-                <div className="flex-1 min-w-0">User</div>
-                <div className="flex items-center gap-1.5 w-32 justify-center flex-shrink-0">
-                  Role
-                  <InfoTooltip text={ROLE_RANK_TOOLTIP} />
-                </div>
-                <div className="w-16 flex-shrink-0 text-right">Actions</div>
-              </div>
               {filtered.map((u) => (
                 <div key={u.id} className="flex items-center gap-3 px-6 py-3 hover:bg-muted/40 transition-colors">
                   <div className="relative flex-shrink-0">
@@ -324,20 +256,6 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
                       <span className="inline-flex items-center h-7 px-2 text-xs text-muted-foreground border border-dashed rounded-md w-32 justify-center select-none" title="You cannot change your own role">
                         {ROLE_LABELS[u.role] ?? u.role}
                       </span>
-                    ) : !canManageTarget(currentUserRole, u.role) ? (
-                      // Task #203: target ranks at or above the actor — show
-                      // the role read-only with an explanatory tooltip and
-                      // omit the edit/delete buttons entirely.
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <span className="inline-flex items-center h-7 px-2 text-xs text-muted-foreground border border-dashed rounded-md w-32 justify-center select-none cursor-help">
-                            {ROLE_LABELS[u.role] ?? u.role}
-                          </span>
-                        </TooltipTrigger>
-                        <TooltipContent className="max-w-xs whitespace-normal text-left">
-                          {ROLE_PEER_TOOLTIP}
-                        </TooltipContent>
-                      </Tooltip>
                     ) : (
                       <Select
                         value={u.role}
@@ -356,30 +274,26 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {assignableRoles.map((r) => (
+                          {ROLES.map((r) => (
                             <SelectItem key={r} value={r} className="text-xs">{ROLE_LABELS[r] ?? r}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                     )}
 
-                    {(u.id === currentUserId || canManageTarget(currentUserRole, u.role)) && (
-                      <>
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7 text-destructive hover:text-destructive"
-                          onClick={() => setDeleteTarget(u)}
-                          disabled={u.id === currentUserId}
-                          title={u.id === currentUserId ? "Cannot delete yourself" : "Delete user"}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </>
-                    )}
+                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-destructive hover:text-destructive"
+                      onClick={() => setDeleteTarget(u)}
+                      disabled={u.id === currentUserId}
+                      title={u.id === currentUserId ? "Cannot delete yourself" : "Delete user"}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
                   </div>
                 </div>
               ))}
@@ -397,7 +311,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <UserFormFields form={form} setField={setField} showStatus={false} splitName assignableRoles={assignableRoles} />
+            <UserFormFields form={form} setField={setField} showStatus={false} splitName />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
@@ -426,7 +340,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
                 </div>
               </>
             ) : (
-              <UserFormFields form={form} setField={setField} showStatus={true} assignableRoles={assignableRoles} />
+              <UserFormFields form={form} setField={setField} showStatus={true} />
             )}
           </div>
           <DialogFooter>
@@ -452,11 +366,11 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </TooltipProvider>
+    </>
   );
 }
 
-function UserFormFields({ form, setField, showStatus, splitName, assignableRoles }: { form: FormData; setField: (k: keyof FormData, v: string) => void; showStatus: boolean; splitName?: boolean; assignableRoles: string[] }) {
+function UserFormFields({ form, setField, showStatus, splitName }: { form: FormData; setField: (k: keyof FormData, v: string) => void; showStatus: boolean; splitName?: boolean }) {
   return (
     <>
       {splitName ? (
@@ -486,14 +400,11 @@ function UserFormFields({ form, setField, showStatus, splitName, assignableRoles
           <Input value={form.department} onChange={(e) => setField("department", e.target.value)} placeholder="IT Support" />
         </div>
         <div className="space-y-1.5">
-          <Label className="flex items-center gap-1.5">
-            Role
-            <InfoTooltip text={ROLE_RANK_TOOLTIP} />
-          </Label>
+          <Label>Role</Label>
           <Select value={form.role} onValueChange={(v) => setField("role", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {assignableRoles.map((r) => (
+              {ROLES.map((r) => (
                 <SelectItem key={r} value={r}>{ROLE_LABELS[r] ?? r}</SelectItem>
               ))}
             </SelectContent>

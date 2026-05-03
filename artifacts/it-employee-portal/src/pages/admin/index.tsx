@@ -58,12 +58,6 @@ export default function Admin() {
   const isSuperAdmin = role === "super_admin";
   const isAdmin = role === "admin";
   const isManager = role === "manager";
-  // Gate the User Directory on the actual permission, not on a hardcoded
-  // role check. This lets a manager (or any role) granted `manage_users`
-  // through the per-tenant permissions matrix open the Users page —
-  // server-side rank checks still restrict who they can manage.
-  const sessionPerms = (session?.permissions ?? []) as string[];
-  const canManageUsers = isSuperAdmin || sessionPerms.includes("manage_users");
 
   const meta = ROLE_META[role];
   if (!meta) return null;
@@ -137,7 +131,7 @@ export default function Admin() {
                 title="User Directory"
                 description="Create, edit, promote, or deactivate employees. Role changes take effect immediately."
               />
-              <UsersCard currentUserId={session?.user.id ?? ""} currentUserRole={role} />
+              <UsersCard currentUserId={session?.user.id ?? ""} />
             </div>
             <div>
               <SectionHeader
@@ -336,15 +330,6 @@ export default function Admin() {
           </TabsList>
 
           <TabsContent value="people" className="space-y-6 mt-4">
-            {canManageUsers && (
-              <div>
-                <SectionHeader
-                  title="User Directory"
-                  description="Create, edit, promote, or deactivate employees. You can only assign roles below your own."
-                />
-                <UsersCard currentUserId={session?.user.id ?? ""} currentUserRole={role} />
-              </div>
-            )}
             <div>
               <SectionHeader
                 title="Work Schedules"

@@ -72,8 +72,6 @@ import {
   requirePermission,
   requirePermissionDb,
   requireAnyPermission,
-  canAssignRole,
-  canManageUserRole,
 } from "../lib/permissions";
 
 export type { CreateNotificationInput } from "../lib/notificationHelpers";
@@ -5192,21 +5190,13 @@ router.get("/time-clock/timesheet", async (req: AuthedRequest, res) => {
   const todayIso = new Date().toISOString().slice(0, 10);
   const todayHours = days.find((d) => d.date === todayIso)?.hours ?? 0;
   const weekHours = days.reduce((s, d) => s + d.hours, 0);
-  // NOTE: do NOT run this through api.GetMyTimesheetResponse.parse(). The
-  // generated zod schema applies z.coerce.date() to every `format: date`
-  // field (orval `coerce.response: ['date']`), which converts our
-  // already-correct YYYY-MM-DD strings into JS Date objects — and then
-  // res.json() serializes those as full ISO timestamps
-  // ("2026-04-27T00:00:00.000Z"), violating the OpenAPI contract that
-  // says these are bare calendar-day strings. We send the literal object
-  // so the wire format matches `format: date`.
-  res.json({
+  res.json(api.GetMyTimesheetResponse.parse({
     weekStart: weekStart.toISOString().slice(0, 10),
     weekEnd: new Date(weekEnd.getTime() - 1).toISOString().slice(0, 10),
     weekHours,
     todayHours,
     days,
-  });
+  }));
 });
 
 router.patch("/time-clock/entries/:id", async (req: AuthedRequest, res) => {
@@ -12964,19 +12954,10 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.get("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  // Hide GSA platform-support users from tenants that aren't their home
-  // company — they are not team members there. But a GSA viewing THEIR
-  // OWN home company should still appear in the directory (e.g. Kyle in
-  // co-demo). We use coalesce so non-GSA rows (where the flag is null/false)
-  // are always included.
-  const currentCompanyId = req.portalUser!.companyId;
+router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
+  // Exclude GSA platform-support users — they are not team members of this company.
   const result = await pool.query(
-    `select * from portal_users
-       where coalesce(global_super_admin, false) = false
-          or company_id = $1
-       order by department, name`,
-    [currentCompanyId],
+    "select * from portal_users where (global_super_admin is null or global_super_admin = false) order by department, name",
   );
   const settings = await getCachedSettings();
   const timeoutMinutes = settings.sessionTimeoutMinutes ?? 30;
@@ -12984,14 +12965,8 @@ router.get("/admin/users", requirePermission("manage_users"), async (req: Authed
 });
 
 router.post("/admin/users", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const actor = req.portalUser!;
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can create users" }); return; }
   const body = api.CreateUserBody.parse(req.body);
-  // Task #203: actor (with manage_users) may only create users whose role
-  // ranks strictly below their own. Super admins are exempt from the check.
-  if (!canAssignRole(actor.role, body.role)) {
-    res.status(403).json({ message: "You can only assign roles below your own." });
-    return;
-  }
   const userId = id("u");
   try {
     await pool.query("insert into portal_users (id,name,email,role,department,status,pto_balance_hours) values ($1,$2,$3,$4,$5,'active',80)", [userId, body.name, body.email, body.role, body.department]);
@@ -13008,35 +12983,9 @@ router.post("/admin/users", requirePermission("manage_users"), async (req: Authe
 });
 
 router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const actor = req.portalUser!;
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can edit users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
   const body = api.UpdateUserBody.parse(req.body);
-  // Task #203: rank-based guards. The actor may only edit a user whose
-  // current role ranks strictly below their own, and may only assign a
-  // new role that also ranks strictly below their own. Self-edit is
-  // always allowed for non-role/non-status fields, but never for role.
-  const isSelf = params.id === actor.id;
-  const targetRow = await pool.query<{ role: Role }>(
-    "select role from portal_users where id = $1",
-    [params.id],
-  );
-  if (!targetRow.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
-  const targetRole = targetRow.rows[0].role;
-  if (isSelf) {
-    if (body.role && body.role !== actor.role) {
-      res.status(403).json({ message: "You cannot change your own role." });
-      return;
-    }
-  } else {
-    if (!canManageUserRole(actor.role, targetRole)) {
-      res.status(403).json({ message: "You can only edit users below your own role." });
-      return;
-    }
-    if (body.role && body.role !== targetRole && !canAssignRole(actor.role, body.role)) {
-      res.status(403).json({ message: "You can only assign roles below your own." });
-      return;
-    }
-  }
   // Refuse to disable a global super admin via the tenant-scoped admin route.
   // Disabling here triggers Clerk account deletion, which would lock the GSA
   // out of every tenant. GSAs must be managed through the global admin path.
@@ -13101,11 +13050,11 @@ router.patch("/admin/users/:id", requirePermission("manage_users"), async (req: 
 });
 
 router.delete("/admin/users/:id", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const actor = req.portalUser!;
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can delete users" }); return; }
   const params = api.UpdateUserParams.parse(req.params);
-  if (params.id === actor.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
-  const existing = await pool.query<{ id: string; name: string; role: Role; clerk_id: string | null; global_super_admin: boolean | null }>(
-    "select id, name, role, clerk_id, global_super_admin from portal_users where id = $1",
+  if (params.id === req.portalUser!.id) { res.status(400).json({ message: "Cannot delete your own account" }); return; }
+  const existing = await pool.query<{ id: string; name: string; clerk_id: string | null; global_super_admin: boolean | null }>(
+    "select id, name, clerk_id, global_super_admin from portal_users where id = $1",
     [params.id],
   );
   if (!existing.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
@@ -13114,11 +13063,6 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   // tenant. GSAs must be managed through the global admin path.
   if (existing.rows[0].global_super_admin) {
     res.status(403).json({ message: "Global super admins cannot be deleted from the tenant admin page." });
-    return;
-  }
-  // Task #203: rank guard — the actor may only delete users below their own role.
-  if (!canManageUserRole(actor.role, existing.rows[0].role)) {
-    res.status(403).json({ message: "You can only delete users below your own role." });
     return;
   }
   const { name: deletedName, clerk_id: clerkId } = existing.rows[0];

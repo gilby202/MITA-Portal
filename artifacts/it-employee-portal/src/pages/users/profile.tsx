@@ -976,20 +976,17 @@ function isSameLocalDay(a: string | Date, b: string | Date): boolean {
   );
 }
 
-// The timesheet API returns bare YYYY-MM-DD strings ("2026-04-27") for
-// week/day boundaries, matching the OpenAPI `format: date` declaration.
-// (The server used to leak full UTC-midnight ISO strings before Task #195
-// — that contract drift is now fixed at the source.) We still strip a "T"
-// suffix defensively here so any future regression doesn't crash the
-// React tree, but the primary path is the bare-string one.
+// The timesheet API may return either a bare YYYY-MM-DD ("2026-04-27") OR a
+// full UTC-midnight ISO ("2026-04-27T00:00:00.000Z") for week/day boundaries
+// — the OpenAPI schema declares `format: date` but in practice the server
+// has serialized full ISO strings. Either way we render as a LOCAL date so a
+// PST user viewing their Monday timesheet doesn't see Sunday from a naive
+// `new Date(iso)` (which interprets the Z and shifts back 8 hours).
 //
-// We always render as a LOCAL date so a PST user viewing their Monday
-// timesheet doesn't see Sunday from a naive `new Date(iso)` (which
-// interprets the Z and shifts back 8 hours). We split on "-" so the
-// result is anchored to local midnight of the calendar day. If the input
-// is malformed (missing parts, non-numeric) we return an Invalid Date —
-// callers must check for it via the Invalid-Date guard in
-// date-format.ts:toDate.
+// We strip the time component if present, then split on "-" so the result is
+// always anchored to local midnight of the calendar day. If the input is
+// malformed (missing parts, non-numeric) we return an Invalid Date — callers
+// must check for it via the Invalid-Date guard in date-format.ts:toDate.
 function parseDateStr(s: string): Date {
   const datePart = (s ?? "").split("T")[0];
   const [y, m, d] = datePart.split("-").map(Number);
