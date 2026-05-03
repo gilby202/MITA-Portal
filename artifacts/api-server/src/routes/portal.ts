@@ -40,6 +40,7 @@ import {
 } from "../lib/webPush";
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
 import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
+import { stripNaEntries, cleanupNaPermissions } from "../lib/permissionsMatrix";
 import {
   renderUserReport,
   type ReportType,
@@ -1220,6 +1221,14 @@ export async function bootstrap(): Promise<void> {
   await pool.query(`grant all privileges on all tables in schema public to portal_app`);
   await pool.query(`grant all privileges on all sequences in schema public to portal_app`);
   await pool.query(`grant execute on all functions in schema public to portal_app`);
+  // Task #200: deactivate any existing role_permissions / user_permission_overrides
+  // rows that target feature/action pairs marked N/A in the shared matrix.
+  // Idempotent and safe to run on every boot — see permissionsMatrix.ts.
+  try {
+    await cleanupNaPermissions();
+  } catch (err) {
+    logger.error({ err }, "permissions.cleanup_na_failed");
+  }
   bootstrapDone = true;
 }
 
@@ -6129,8 +6138,15 @@ router.put("/permissions/roles/:role", requirePermission("manage_users"), async 
   const role = req.params.role as string;
   // Use the same effective tenant the GUC was set to (see GET handler).
   const companyId = req.gsaTargetCompanyId ?? req.portalUser!.companyId;
-  const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
-  if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
+  const rawEntries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
+  if (!Array.isArray(rawEntries)) { res.status(400).json({ message: "Expected array" }); return; }
+  // Task #200: silently drop incoming rows that target N/A cells. The UI
+  // already hides them, so this catches replay/forged requests rather
+  // than legitimate admin actions.
+  const { kept: entries, dropped } = stripNaEntries(rawEntries);
+  if (dropped.length > 0) {
+    req.log.warn({ role, dropped: dropped.length }, "permissions.role.na_entries_dropped");
+  }
   // Upsert per-tenant. The original code only did UPDATE on a global table,
   // which (a) silently no-op'd when the row was missing for this tenant and
   // (b) clobbered other tenants' rows when the row existed globally. Insert
@@ -6166,8 +6182,13 @@ router.get("/permissions/users/:userId", requirePermission("manage_users"), asyn
 
 router.put("/permissions/users/:userId", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const userId = req.params.userId as string;
-  const entries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
-  if (!Array.isArray(entries)) { res.status(400).json({ message: "Expected array" }); return; }
+  const rawEntries: { featureKey: string; action: string; allowed: boolean }[] = req.body;
+  if (!Array.isArray(rawEntries)) { res.status(400).json({ message: "Expected array" }); return; }
+  // Task #200: drop N/A overrides server-side as a defense-in-depth.
+  const { kept: entries, dropped } = stripNaEntries(rawEntries);
+  if (dropped.length > 0) {
+    req.log.warn({ userId, dropped: dropped.length }, "permissions.user.na_entries_dropped");
+  }
   await pool.query("delete from user_permission_overrides where user_id = $1", [userId]);
   for (const entry of entries) {
     await pool.query(

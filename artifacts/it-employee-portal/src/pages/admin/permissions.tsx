@@ -1,4 +1,4 @@
-import { useState, useMemo, Fragment } from "react";
+import { useState, useMemo, useEffect, Fragment } from "react";
 import {
   useListFeatures,
   useGetRolePermissions,
@@ -18,8 +18,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Save, Shield, User } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Save, Shield, User, ChevronDown, Info } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import {
+  ACTIONS,
+  ACTION_DESCRIPTIONS,
+  type Action,
+  isNaCell,
+  naReason,
+} from "@/lib/permissions-matrix";
 
 const ROLES = [
   "admin",
@@ -33,9 +41,6 @@ const ROLES = [
 
 type Role = typeof ROLES[number];
 
-const ACTIONS = ["view", "add", "edit", "delete", "assign", "export", "approve", "manage"] as const;
-type Action = typeof ACTIONS[number];
-
 const ACTION_COLORS: Record<string, string> = {
   view: "text-blue-600",
   add: "text-green-600",
@@ -46,6 +51,75 @@ const ACTION_COLORS: Record<string, string> = {
   approve: "text-orange-600",
   manage: "text-indigo-600",
 };
+
+const LEGEND_OPEN_KEY = "permissions.actionKey.open";
+
+function ActionKey() {
+  // Open by default the first time, then remember per browser.
+  const [open, setOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return true;
+    const stored = window.localStorage.getItem(LEGEND_OPEN_KEY);
+    return stored === null ? true : stored === "1";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(LEGEND_OPEN_KEY, open ? "1" : "0");
+    }
+  }, [open]);
+
+  return (
+    <div className="rounded-xl border bg-white dark:bg-gray-950">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-4 py-2.5 text-left"
+        aria-expanded={open}
+      >
+        <span className="flex items-center gap-2 text-sm font-semibold">
+          <Info className="h-4 w-4 text-blue-600" />
+          Action key
+          <span className="text-xs font-normal text-muted-foreground">
+            What each column means
+          </span>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 px-4 pb-4 text-sm">
+          {ACTIONS.map((action) => (
+            <div key={action} className="flex gap-2">
+              <dt className={`font-semibold capitalize shrink-0 w-20 ${ACTION_COLORS[action] ?? ""}`}>
+                {action}
+              </dt>
+              <dd className="text-muted-foreground">{ACTION_DESCRIPTIONS[action]}</dd>
+            </div>
+          ))}
+          <p className="sm:col-span-2 text-xs text-muted-foreground pt-1 border-t mt-1">
+            Cells marked <span className="inline-block px-1 rounded bg-gray-100 dark:bg-gray-800 text-gray-400">×</span> don't apply to that feature and can't be toggled.
+          </p>
+        </dl>
+      )}
+    </div>
+  );
+}
+
+function NaCell({ featureKey, action }: { featureKey: string; action: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          aria-disabled
+          className="inline-flex items-center justify-center w-6 h-6 rounded text-gray-300 dark:text-gray-600 select-none cursor-not-allowed"
+        >
+          ×
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{naReason(featureKey, action)}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 function RolePermissionsMatrix({ role }: { role: Role }) {
   const qc = useQueryClient();
@@ -73,6 +147,7 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
   }
 
   function toggle(featureKey: string, action: string) {
+    if (isNaCell(featureKey, action)) return;
     const current = isAllowed(featureKey, action);
     setDirty((d) => ({
       ...d,
@@ -86,6 +161,8 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
     const entries: { featureKey: string; action: string; allowed: boolean }[] = [];
     for (const f of features) {
       for (const action of ACTIONS) {
+        // N/A cells aren't enforced anywhere in the app — never write them.
+        if (isNaCell(f.key, action)) continue;
         entries.push({ featureKey: f.key, action, allowed: isAllowed(f.key, action) });
       }
     }
@@ -154,6 +231,13 @@ function RolePermissionsMatrix({ role }: { role: Role }) {
                       <p className="text-xs text-muted-foreground">{f.description}</p>
                     </td>
                     {ACTIONS.map((action) => {
+                      if (isNaCell(f.key, action)) {
+                        return (
+                          <td key={action} className="text-center px-2 py-2.5">
+                            <NaCell featureKey={f.key} action={action} />
+                          </td>
+                        );
+                      }
                       const allowed = isAllowed(f.key, action);
                       const isDirtyCell = dirty[f.key]?.[action] !== undefined;
                       return (
@@ -220,6 +304,7 @@ function UserOverrides() {
   }
 
   function toggle(featureKey: string, action: string, currentVal: boolean | null) {
+    if (isNaCell(featureKey, action)) return;
     const next: boolean | null = currentVal === null ? true : currentVal === true ? false : null;
     setDirty((d) => ({
       ...d,
@@ -233,6 +318,7 @@ function UserOverrides() {
     const entries: { featureKey: string; action: string; allowed: boolean }[] = [];
     for (const f of features) {
       for (const action of ACTIONS) {
+        if (isNaCell(f.key, action)) continue;
         const val = getOverride(f.key, action);
         if (val !== null) {
           entries.push({ featureKey: f.key, action, allowed: val });
@@ -324,6 +410,13 @@ function UserOverrides() {
                         <p className="text-xs text-muted-foreground">{f.description}</p>
                       </td>
                       {ACTIONS.map((action) => {
+                        if (isNaCell(f.key, action)) {
+                          return (
+                            <td key={action} className="text-center px-2 py-2.5">
+                              <NaCell featureKey={f.key} action={action} />
+                            </td>
+                          );
+                        }
                         const val = getOverride(f.key, action);
                         const isDirtyCell = dirty[f.key]?.[action] !== undefined;
                         return (
@@ -365,49 +458,53 @@ export default function PermissionsAdmin() {
   const [selectedRole, setSelectedRole] = useState<Role>("admin");
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-base font-semibold">Permissions Matrix</h2>
-        <p className="text-sm text-muted-foreground">
-          Define what each role can do across all portal features, then apply per-user overrides as needed.
-        </p>
+    <TooltipProvider delayDuration={150}>
+      <div className="space-y-6">
+        <div>
+          <h2 className="text-base font-semibold">Permissions Matrix</h2>
+          <p className="text-sm text-muted-foreground">
+            Define what each role can do across all portal features, then apply per-user overrides as needed.
+          </p>
+        </div>
+
+        <Tabs defaultValue="roles">
+          <TabsList className="bg-white dark:bg-gray-950 border mb-4">
+            <TabsTrigger value="roles">
+              <Shield className="mr-1.5 h-4 w-4" />
+              Role Permissions
+            </TabsTrigger>
+            <TabsTrigger value="users">
+              <User className="mr-1.5 h-4 w-4" />
+              User Overrides
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="roles" className="space-y-4">
+            <ActionKey />
+            <div className="flex items-center gap-3 flex-wrap">
+              {ROLES.map((r) => (
+                <button
+                  key={r}
+                  onClick={() => setSelectedRole(r)}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors capitalize ${
+                    selectedRole === r
+                      ? "bg-primary text-primary-foreground border-primary"
+                      : "bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 hover:border-primary/50"
+                  }`}
+                >
+                  {r.replace(/_/g, " ")}
+                </button>
+              ))}
+            </div>
+            <RolePermissionsMatrix key={selectedRole} role={selectedRole} />
+          </TabsContent>
+
+          <TabsContent value="users" className="space-y-4">
+            <ActionKey />
+            <UserOverrides />
+          </TabsContent>
+        </Tabs>
       </div>
-
-      <Tabs defaultValue="roles">
-        <TabsList className="bg-white dark:bg-gray-950 border mb-4">
-          <TabsTrigger value="roles">
-            <Shield className="mr-1.5 h-4 w-4" />
-            Role Permissions
-          </TabsTrigger>
-          <TabsTrigger value="users">
-            <User className="mr-1.5 h-4 w-4" />
-            User Overrides
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="roles" className="space-y-4">
-          <div className="flex items-center gap-3 flex-wrap">
-            {ROLES.map((r) => (
-              <button
-                key={r}
-                onClick={() => setSelectedRole(r)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium border transition-colors capitalize ${
-                  selectedRole === r
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-white dark:bg-gray-950 border-gray-200 dark:border-gray-800 hover:border-primary/50"
-                }`}
-              >
-                {r.replace(/_/g, " ")}
-              </button>
-            ))}
-          </div>
-          <RolePermissionsMatrix key={selectedRole} role={selectedRole} />
-        </TabsContent>
-
-        <TabsContent value="users">
-          <UserOverrides />
-        </TabsContent>
-      </Tabs>
-    </div>
+    </TooltipProvider>
   );
 }
