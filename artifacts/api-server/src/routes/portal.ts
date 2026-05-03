@@ -13461,9 +13461,8 @@ router.post("/presence/ping", async (req: AuthedRequest, res) => {
 });
 
 router.get("/admin/users", requirePermission("manage_users"), async (_req, res) => {
-  // Exclude GSA platform-support users — they are not team members of this company.
   const result = await pool.query(
-    "select * from portal_users where (global_super_admin is null or global_super_admin = false) order by department, name",
+    "select * from portal_users order by department, name",
   );
   const settings = await getCachedSettings();
   const timeoutMinutes = settings.sessionTimeoutMinutes ?? 30;
