@@ -49,6 +49,13 @@ export function ActivityMonitoringSettingsCard() {
     toast({ title: "Activity monitoring settings saved" });
   };
 
+  const isDirty =
+    !!data &&
+    (data.enabled !== s.enabled ||
+      data.intervalMinutes !== s.intervalMinutes ||
+      data.retentionDays !== s.retentionDays);
+  const showSaveButton = s.enabled || isDirty;
+
   return (
     <Card>
       <CardHeader>
@@ -73,6 +80,8 @@ export function ActivityMonitoringSettingsCard() {
             data-testid="switch-activity-monitoring-enabled"
           />
         </div>
+        {s.enabled && (
+          <>
         <div>
           <Label>Capture interval</Label>
           <p className="text-xs text-muted-foreground mb-1.5">
@@ -118,13 +127,17 @@ export function ActivityMonitoringSettingsCard() {
             data-testid="slider-activity-monitoring-retention"
           />
         </div>
-        <Button
-          onClick={save}
-          disabled={update.isPending}
-          data-testid="button-save-activity-monitoring"
-        >
-          Save settings
-        </Button>
+          </>
+        )}
+        {showSaveButton && (
+          <Button
+            onClick={save}
+            disabled={update.isPending}
+            data-testid="button-save-activity-monitoring"
+          >
+            Save settings
+          </Button>
+        )}
       </CardContent>
     </Card>
   );
