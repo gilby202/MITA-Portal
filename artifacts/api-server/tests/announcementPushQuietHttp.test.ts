@@ -39,8 +39,11 @@ const CODE = `QH${RUN_ID.slice(-5).toUpperCase()}`;
 const AUTHOR = `u-${RUN_ID}-author`;
 const ACTIVE_USER = `u-${RUN_ID}-active`;
 const QUIET_USER = `u-${RUN_ID}-quiet`;
+const MENTION_USER = `u-${RUN_ID}-mention`;
 const SUB_ACTIVE = `sub-${RUN_ID}-a`;
 const SUB_QUIET = `sub-${RUN_ID}-q`;
+const SUB_AUTHOR = `sub-${RUN_ID}-au`;
+const SUB_MENTION = `sub-${RUN_ID}-m`;
 
 let server: Server;
 let baseUrl = "";
@@ -102,6 +105,7 @@ before(async () => {
     await seedUser(AUTHOR, "super_admin");
     await seedUser(ACTIVE_USER, "technician");
     await seedUser(QUIET_USER, "technician", quietWindowAroundNow());
+    await seedUser(MENTION_USER, "technician");
 
     // Real-shaped push subscriptions targeting an allowlisted host
     // (fcm.googleapis.com). The endpoint is intentionally unreachable —
@@ -123,6 +127,8 @@ before(async () => {
     };
     await insertSub(SUB_ACTIVE, ACTIVE_USER);
     await insertSub(SUB_QUIET, QUIET_USER);
+    await insertSub(SUB_AUTHOR, AUTHOR);
+    await insertSub(SUB_MENTION, MENTION_USER);
   });
   await seedCompanyDefaults(COMPANY);
 });
@@ -130,7 +136,7 @@ before(async () => {
 after(async () => {
   if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
   await withAdminContext(async () => {
-    await pool.query(`delete from push_subscriptions where user_id in ($1,$2,$3)`, [AUTHOR, ACTIVE_USER, QUIET_USER]).catch(() => undefined);
+    await pool.query(`delete from push_subscriptions where user_id in ($1,$2,$3,$4)`, [AUTHOR, ACTIVE_USER, QUIET_USER, MENTION_USER]).catch(() => undefined);
     for (const t of ["announcement_reads", "announcements", "notifications", "activity_logs", "notification_preferences", "portal_users"]) {
       await pool.query(`delete from ${t} where company_id = $1`, [COMPANY]).catch(() => undefined);
     }
@@ -156,18 +162,20 @@ async function waitFor(predicate: () => Promise<boolean>, timeoutMs: number): Pr
   return false;
 }
 
-test("opt-in announcement push: quiet-hours user is suppressed end-to-end while active user is attempted", async () => {
-  const beforeActive = await readSub(SUB_ACTIVE);
-  const beforeQuiet = await readSub(SUB_QUIET);
-  assert.strictEqual(beforeActive.failure_count, 0, "active sub should start with failure_count=0");
-  assert.strictEqual(beforeQuiet.failure_count, 0, "quiet sub should start with failure_count=0");
+test("opt-in announcement push: explicit fan-out attempts active recipient and skips author / mentioned / quiet-hours users", async () => {
+  for (const id of [SUB_ACTIVE, SUB_QUIET, SUB_AUTHOR, SUB_MENTION]) {
+    assert.strictEqual((await readSub(id)).failure_count, 0, `${id} should start with failure_count=0`);
+  }
 
   const res = await api("/announcements", {
     method: "POST",
     userId: AUTHOR,
     body: {
       title: `Quiet ${RUN_ID}`,
-      body: "Push routing test.",
+      // @mention the mention user — must be excluded from the explicit
+      // push fan-out per spec (already covered by an in-app assertion in
+      // announcementPushHttp; this asserts the explicit push path too).
+      body: `Push routing test. cc @[Mentioned](${MENTION_USER})`,
       pinned: false,
       targetRoles: ["technician"],
       sendPush: true,
@@ -180,6 +188,18 @@ test("opt-in announcement push: quiet-hours user is suppressed end-to-end while 
   // failure_count update on the active subscription.
   const attempted = await waitFor(async () => (await readSub(SUB_ACTIVE)).failure_count > 0, 5000);
   assert.ok(attempted, "active user's push should have been attempted (sendOne would bump failure_count on network error)");
+
+  // Author is implicitly always excluded (super_admin role isn't in
+  // pushRoles=['technician'] anyway), but pin the assertion for clarity.
+  const afterAuthor = await readSub(SUB_AUTHOR);
+  assert.strictEqual(afterAuthor.failure_count, 0, "author's push must NOT have been attempted");
+
+  // Mentioned user IS a technician (in pushRoles) but must still be skipped
+  // because they're @mentioned — proves filterAnnouncementPushRecipients
+  // runs in the real HTTP path, not just the unit test.
+  const afterMention = await readSub(SUB_MENTION);
+  assert.strictEqual(afterMention.failure_count, 0, "@mentioned user's push must NOT have been attempted");
+  assert.strictEqual(afterMention.last_error_at, null, "@mentioned user's last_error_at must remain null");
 
   // Quiet user's subscription must remain pristine — the route never called
   // sendWebPush for them.
