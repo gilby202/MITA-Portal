@@ -353,7 +353,11 @@ function SignUpPage() {
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
-  const { data: session, isLoading: sessionLoading } = useGetSession();
+  // Only probe for a portal_session when Clerk is loaded and not signed in,
+  // to avoid unnecessary 401s for Clerk-authenticated users.
+  const { data: session, isLoading: sessionLoading } = useGetSession({
+    query: { enabled: isLoaded && !isSignedIn },
+  });
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -403,7 +407,13 @@ function ActivityMonitoringMount() {
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
-  const { data: session, isLoading: sessionLoading } = useGetSession();
+  // Only check the portal session when Clerk has loaded and says "not signed in".
+  // Enabling this query for Clerk-authenticated users causes a race: the first
+  // GET /api/session fires before the Clerk JWT is attached, returns 401, and the
+  // module-level _unauthorizedHandler (set by Layout) signs the user back out.
+  const { data: session, isLoading: sessionLoading } = useGetSession({
+    query: { enabled: isLoaded && !isSignedIn },
+  });
 
   if (!isLoaded) return null;
   if (isSignedIn) {
