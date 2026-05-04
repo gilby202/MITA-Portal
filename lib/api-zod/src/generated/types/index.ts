@@ -260,6 +260,8 @@ export * from "./task";
 export * from "./taskInput";
 export * from "./taskStatus";
 export * from "./taskUpdateInput";
+export * from "./tempLoginInput";
+export * from "./tempPasswordResponse";
 export * from "./ticket";
 export * from "./ticketDetail";
 export * from "./ticketInput";

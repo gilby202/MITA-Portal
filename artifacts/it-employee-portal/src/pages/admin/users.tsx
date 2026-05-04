@@ -5,6 +5,7 @@ import {
   useUpdateUser,
   useDeleteUser,
   useGetTimeClockSettings,
+  useResetUserTempPassword,
   getListUsersQueryKey,
   type PortalUser,
   UserRole,
@@ -21,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Pencil, Trash2, Search, UserCircle2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, UserCircle2, KeyRound, Copy, Check, Eye, EyeOff } from "lucide-react";
 
 const ROLES = Object.values(UserRole) as string[];
 
@@ -76,13 +77,89 @@ type FormData = {
 
 const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active" };
 
-export function UsersCard({ currentUserId }: { currentUserId: string }) {
+function TempPasswordDialog({
+  user,
+  tempPassword,
+  onClose,
+  onReset,
+  isResetting,
+}: {
+  user: PortalUser;
+  tempPassword: string | null;
+  onClose: () => void;
+  onReset: () => void;
+  isResetting: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [visible, setVisible] = useState(false);
+
+  function copy() {
+    if (!tempPassword) return;
+    navigator.clipboard.writeText(tempPassword).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-muted-foreground" />
+            Temporary Password — {user.name}
+          </DialogTitle>
+          <DialogDescription>
+            Generate a one-time temporary password for this user. Share it with them so they can log in to the portal. The password is cleared after first use.
+          </DialogDescription>
+        </DialogHeader>
+
+        {tempPassword ? (
+          <div className="space-y-3">
+            <div className="rounded-lg border bg-muted/40 p-3">
+              <p className="text-xs text-muted-foreground mb-1.5 font-medium uppercase tracking-wide">Temporary password</p>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 font-mono text-sm tracking-wider select-all">
+                  {visible ? tempPassword : "•".repeat(tempPassword.length)}
+                </code>
+                <Button size="icon" variant="ghost" className="h-7 w-7 flex-shrink-0" onClick={() => setVisible((v) => !v)} title={visible ? "Hide" : "Show"}>
+                  {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </Button>
+                <Button size="icon" variant="ghost" className="h-7 w-7 flex-shrink-0" onClick={copy} title="Copy to clipboard">
+                  {copied ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+                </Button>
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Login URL: <span className="font-medium">{window.location.origin}</span> · Email: <span className="font-medium">{user.email}</span>
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+            No temporary password is set for this user. Generate one below.
+          </div>
+        )}
+
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button onClick={onReset} disabled={isResetting}>
+            <KeyRound className="mr-2 h-3.5 w-3.5" />
+            {tempPassword ? "Reset Password" : "Generate Password"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: string; currentUserRole?: string }) {
   const { data: users = [], isLoading } = useListUsers();
   const { data: settings } = useGetTimeClockSettings();
   const timeoutMinutes = settings?.sessionTimeoutMinutes ?? 30;
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
+  const resetPassword = useResetUserTempPassword();
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -92,8 +169,12 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<PortalUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PortalUser | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<PortalUser | null>(null);
+  const [generatedPassword, setGeneratedPassword] = useState<string | null>(null);
 
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
+
+  const canManagePasswords = currentUserRole === "super_admin" || currentUserRole === "admin";
 
   const filtered = users.filter((u) => {
     const matchSearch =
@@ -115,6 +196,11 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   function openEdit(u: PortalUser) {
     setForm({ firstName: "", lastName: "", name: u.name, email: u.email, role: u.role, department: u.department, status: u.status });
     setEditTarget(u);
+  }
+
+  function openPasswordDialog(u: PortalUser) {
+    setPasswordTarget(u);
+    setGeneratedPassword(null);
   }
 
   function setField(k: keyof FormData, v: string) {
@@ -166,6 +252,19 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
     } catch (err: any) {
       const msg = err?.data?.message ?? err?.message ?? "Failed to delete user";
       toast({ title: "Could not delete user", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function handleResetPassword() {
+    if (!passwordTarget) return;
+    try {
+      const result = await resetPassword.mutateAsync({ id: passwordTarget.id });
+      setGeneratedPassword(result.tempPassword ?? null);
+      qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
+      toast({ title: "Temporary password generated", description: `A new temp password was set for ${passwordTarget.name}.` });
+    } catch (err: any) {
+      const msg = err?.data?.message ?? err?.message ?? "Failed to reset password";
+      toast({ title: "Could not reset password", description: msg, variant: "destructive" });
     }
   }
 
@@ -247,6 +346,11 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                       {u.status === "disabled" && (
                         <Badge variant="destructive" className="text-xs">Disabled</Badge>
                       )}
+                      {u.hasTempPassword && (
+                        <Badge variant="outline" className="text-xs gap-1 border-amber-300 text-amber-700 bg-amber-50">
+                          <KeyRound className="h-2.5 w-2.5" /> Temp password set
+                        </Badge>
+                      )}
                     </div>
                     <div className="text-xs text-muted-foreground truncate">{u.email} · {u.department}</div>
                   </div>
@@ -279,6 +383,18 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                           ))}
                         </SelectContent>
                       </Select>
+                    )}
+
+                    {canManagePasswords && u.id !== currentUserId && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7"
+                        onClick={() => openPasswordDialog(u)}
+                        title="Manage temporary password"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                      </Button>
                     )}
 
                     <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
@@ -366,6 +482,16 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {passwordTarget && (
+        <TempPasswordDialog
+          user={passwordTarget}
+          tempPassword={generatedPassword ?? (passwordTarget.hasTempPassword ? "••••••••••••" : null)}
+          onClose={() => { setPasswordTarget(null); setGeneratedPassword(null); }}
+          onReset={handleResetPassword}
+          isResetting={resetPassword.isPending}
+        />
+      )}
     </>
   );
 }

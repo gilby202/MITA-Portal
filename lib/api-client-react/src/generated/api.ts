@@ -174,6 +174,8 @@ import type {
   Task,
   TaskInput,
   TaskUpdateInput,
+  TempLoginInput,
+  TempPasswordResponse,
   Ticket,
   TicketDetail,
   TicketInput,
@@ -13621,6 +13623,342 @@ export const useDeleteUser = <
   TContext
 > => {
   return useMutation(getDeleteUserMutationOptions(options));
+};
+
+/**
+ * @summary Generate a new temporary password for a user (super_admin or admin only)
+ */
+export const getResetUserTempPasswordUrl = (id: string) => {
+  return `/api/admin/users/${id}/reset-password`;
+};
+
+export const resetUserTempPassword = async (
+  id: string,
+  options?: RequestInit,
+): Promise<TempPasswordResponse> => {
+  return customFetch<TempPasswordResponse>(getResetUserTempPasswordUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getResetUserTempPasswordMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetUserTempPassword>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetUserTempPassword>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["resetUserTempPassword"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetUserTempPassword>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return resetUserTempPassword(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ResetUserTempPasswordMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetUserTempPassword>>
+>;
+
+export type ResetUserTempPasswordMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Generate a new temporary password for a user (super_admin or admin only)
+ */
+export const useResetUserTempPassword = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetUserTempPassword>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof resetUserTempPassword>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getResetUserTempPasswordMutationOptions(options));
+};
+
+/**
+ * @summary Get the current temporary password for a user (super_admin or admin only)
+ */
+export const getGetUserTempPasswordUrl = (id: string) => {
+  return `/api/admin/users/${id}/temp-password`;
+};
+
+export const getUserTempPassword = async (
+  id: string,
+  options?: RequestInit,
+): Promise<TempPasswordResponse> => {
+  return customFetch<TempPasswordResponse>(getGetUserTempPasswordUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetUserTempPasswordQueryKey = (id: string) => {
+  return [`/api/admin/users/${id}/temp-password`] as const;
+};
+
+export const getGetUserTempPasswordQueryOptions = <
+  TData = Awaited<ReturnType<typeof getUserTempPassword>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getUserTempPassword>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetUserTempPasswordQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getUserTempPassword>>
+  > = ({ signal }) => getUserTempPassword(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getUserTempPassword>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetUserTempPasswordQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getUserTempPassword>>
+>;
+export type GetUserTempPasswordQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get the current temporary password for a user (super_admin or admin only)
+ */
+
+export function useGetUserTempPassword<
+  TData = Awaited<ReturnType<typeof getUserTempPassword>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: Partial<UseQueryOptions<
+      Awaited<ReturnType<typeof getUserTempPassword>>,
+      TError,
+      TData
+    >>;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetUserTempPasswordQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Log in with a temporary password (no Clerk account required)
+ */
+export const getTempLoginUrl = () => {
+  return `/api/auth/temp-login`;
+};
+
+export const tempLogin = async (
+  tempLoginInput: TempLoginInput,
+  options?: RequestInit,
+): Promise<SessionResponse> => {
+  return customFetch<SessionResponse>(getTempLoginUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(tempLoginInput),
+  });
+};
+
+export const getTempLoginMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof tempLogin>>,
+    TError,
+    { data: BodyType<TempLoginInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof tempLogin>>,
+  TError,
+  { data: BodyType<TempLoginInput> },
+  TContext
+> => {
+  const mutationKey = ["tempLogin"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof tempLogin>>,
+    { data: BodyType<TempLoginInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return tempLogin(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TempLoginMutationResult = NonNullable<
+  Awaited<ReturnType<typeof tempLogin>>
+>;
+export type TempLoginMutationBody = BodyType<TempLoginInput>;
+export type TempLoginMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Log in with a temporary password (no Clerk account required)
+ */
+export const useTempLogin = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof tempLogin>>,
+    TError,
+    { data: BodyType<TempLoginInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof tempLogin>>,
+  TError,
+  { data: BodyType<TempLoginInput> },
+  TContext
+> => {
+  return useMutation(getTempLoginMutationOptions(options));
+};
+
+/**
+ * @summary Clear a temporary-password session cookie
+ */
+export const getTempLogoutUrl = () => {
+  return `/api/auth/temp-logout`;
+};
+
+export const tempLogout = async (options?: RequestInit): Promise<void> => {
+  return customFetch<void>(getTempLogoutUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getTempLogoutMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof tempLogout>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof tempLogout>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["tempLogout"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof tempLogout>>,
+    void
+  > = () => {
+    return tempLogout(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TempLogoutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof tempLogout>>
+>;
+
+export type TempLogoutMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Clear a temporary-password session cookie
+ */
+export const useTempLogout = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof tempLogout>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof tempLogout>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getTempLogoutMutationOptions(options));
 };
 
 /**

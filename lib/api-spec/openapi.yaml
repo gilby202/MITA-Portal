@@ -2724,6 +2724,60 @@ paths:
       responses:
         "204":
           description: Deleted
+  /admin/users/{id}/reset-password:
+    post:
+      operationId: resetUserTempPassword
+      tags: [portal]
+      summary: Generate a new temporary password for a user (super_admin or admin only)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Generated temporary password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TempPasswordResponse"
+  /admin/users/{id}/temp-password:
+    get:
+      operationId: getUserTempPassword
+      tags: [portal]
+      summary: Get the current temporary password for a user (super_admin or admin only)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Current temporary password (null if none set)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TempPasswordResponse"
+  /auth/temp-login:
+    post:
+      operationId: tempLogin
+      tags: [portal]
+      summary: Log in with a temporary password (no Clerk account required)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TempLoginInput"
+      responses:
+        "200":
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+  /auth/temp-logout:
+    post:
+      operationId: tempLogout
+      tags: [portal]
+      summary: Clear a temporary-password session cookie
+      responses:
+        "200":
+          description: Logged out
   /date-time-format:
     get:
       operationId: getDateTimeFormat
@@ -3996,6 +4050,9 @@ components:
           type: string
           nullable: true
           description: Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.
+        hasTempPassword:
+          type: boolean
+          description: True if this user currently has a temporary password set by an admin.
       required: [id, name, email, role, department, status, ptoBalanceHours, isOnline]
     SessionResponse:
       type: object
@@ -6137,6 +6194,18 @@ components:
         department: { type: string }
         status: { type: string, enum: [active, disabled] }
         phone: { type: string }
+    TempPasswordResponse:
+      type: object
+      properties:
+        tempPassword: { type: string, nullable: true }
+      required: [tempPassword]
+    TempLoginInput:
+      type: object
+      properties:
+        email: { type: string }
+        password: { type: string }
+        companyCode: { type: string }
+      required: [email, password]
     SearchResultType:
       type: string
       enum:

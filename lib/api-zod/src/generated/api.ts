@@ -52,6 +52,12 @@ export const GetSessionResponse = zod.object({
       .describe(
         "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
       ),
+    hasTempPassword: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True if this user currently has a temporary password set by an admin.",
+      ),
   }),
   permissions: zod.array(zod.string()),
   demoAccounts: zod.array(
@@ -88,6 +94,12 @@ export const GetSessionResponse = zod.object({
         .nullish()
         .describe(
           "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
+        ),
+      hasTempPassword: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True if this user currently has a temporary password set by an admin.",
         ),
     }),
   ),
@@ -5111,6 +5123,12 @@ export const ListUsersResponseItem = zod.object({
     .describe(
       "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
     ),
+  hasTempPassword: zod
+    .boolean()
+    .optional()
+    .describe(
+      "True if this user currently has a temporary password set by an admin.",
+    ),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
 
@@ -5195,6 +5213,12 @@ export const UpdateUserResponse = zod.object({
     .describe(
       "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
     ),
+  hasTempPassword: zod
+    .boolean()
+    .optional()
+    .describe(
+      "True if this user currently has a temporary password set by an admin.",
+    ),
 });
 
 /**
@@ -5202,6 +5226,135 @@ export const UpdateUserResponse = zod.object({
  */
 export const DeleteUserParams = zod.object({
   id: zod.coerce.string(),
+});
+
+/**
+ * @summary Generate a new temporary password for a user (super_admin or admin only)
+ */
+export const ResetUserTempPasswordParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ResetUserTempPasswordResponse = zod.object({
+  tempPassword: zod.string().nullable(),
+});
+
+/**
+ * @summary Get the current temporary password for a user (super_admin or admin only)
+ */
+export const GetUserTempPasswordParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetUserTempPasswordResponse = zod.object({
+  tempPassword: zod.string().nullable(),
+});
+
+/**
+ * @summary Log in with a temporary password (no Clerk account required)
+ */
+export const TempLoginBody = zod.object({
+  email: zod.string(),
+  password: zod.string(),
+  companyCode: zod.string().optional(),
+});
+
+export const TempLoginResponse = zod.object({
+  user: zod.object({
+    id: zod.string(),
+    name: zod.string(),
+    email: zod.string(),
+    role: zod.enum([
+      "super_admin",
+      "admin",
+      "manager",
+      "technician",
+      "dispatcher",
+      "sales",
+      "billing",
+      "read_only",
+    ]),
+    department: zod.string(),
+    managerId: zod.string().nullish(),
+    status: zod.enum(["active", "disabled"]),
+    lastLoginAt: zod.string().nullish(),
+    lastSeenAt: zod.string().nullish(),
+    isOnline: zod.boolean(),
+    ptoBalanceHours: zod.number(),
+    avatarUrl: zod.string().nullish(),
+    globalSuperAdmin: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True if this user has Global Super Admin access (above all per-company roles).",
+      ),
+    monitoringAcknowledgedAt: zod
+      .string()
+      .nullish()
+      .describe(
+        "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
+      ),
+    hasTempPassword: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True if this user currently has a temporary password set by an admin.",
+      ),
+  }),
+  permissions: zod.array(zod.string()),
+  demoAccounts: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      email: zod.string(),
+      role: zod.enum([
+        "super_admin",
+        "admin",
+        "manager",
+        "technician",
+        "dispatcher",
+        "sales",
+        "billing",
+        "read_only",
+      ]),
+      department: zod.string(),
+      managerId: zod.string().nullish(),
+      status: zod.enum(["active", "disabled"]),
+      lastLoginAt: zod.string().nullish(),
+      lastSeenAt: zod.string().nullish(),
+      isOnline: zod.boolean(),
+      ptoBalanceHours: zod.number(),
+      avatarUrl: zod.string().nullish(),
+      globalSuperAdmin: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True if this user has Global Super Admin access (above all per-company roles).",
+        ),
+      monitoringAcknowledgedAt: zod
+        .string()
+        .nullish()
+        .describe(
+          "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
+        ),
+      hasTempPassword: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True if this user currently has a temporary password set by an admin.",
+        ),
+    }),
+  ),
+  impersonatedBy: zod.string().nullish(),
+  gsaViewingCompany: zod
+    .object({
+      id: zod.string(),
+      name: zod.string(),
+    })
+    .nullish()
+    .describe(
+      "Set when a Global Super Admin is viewing a different company via its code.",
+    ),
 });
 
 /**

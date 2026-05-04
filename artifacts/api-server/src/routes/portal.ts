@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
+import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import archiver from "archiver";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getAuth, createClerkClient } from "@clerk/express";
@@ -123,6 +124,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     companyId: row.company_id ?? "co-demo",
     globalSuperAdmin: Boolean(row.global_super_admin),
     monitoringAcknowledgedAt: iso(row.monitoring_acknowledged_at),
+    hasTempPassword: Boolean(row.temp_password),
   };
 }
 
@@ -2358,6 +2360,9 @@ async function doSeed() {
   // Task #149 migrations: Global Super Admin + 6-char codes + remove demo
   // ─────────────────────────────────────────────────────────────────────
 
+  // 0. Add temp_password column for admin-generated one-time passwords.
+  await pool.query("alter table portal_users add column if not exists temp_password text");
+
   // 1. Add global_super_admin flag to portal_users.
   await pool.query("alter table portal_users add column if not exists global_super_admin boolean not null default false");
 
@@ -2543,6 +2548,22 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
         [testBypassUserId],
       );
       if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
+    }
+
+    // Portal-session cookie (temp-password login path). Checked before Clerk
+    // so new users without a Clerk account can still access the portal.
+    if (!user) {
+      const cookie = (req as any).cookies?.[PORTAL_SESSION_COOKIE];
+      if (typeof cookie === "string" && cookie) {
+        const sessionUserId = verifyPortalSession(cookie);
+        if (sessionUserId) {
+          const result = await pool.query(
+            "select * from portal_users where id = $1 and status = 'active'",
+            [sessionUserId],
+          );
+          if (result.rows[0]) { user = userRow(result.rows[0]); }
+        }
+      }
     }
 
     if (!user && auth?.userId) {
@@ -3227,6 +3248,118 @@ router.post("/companies/claim", async (req, res) => {
 
   logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
   res.status(201).json({ id: companyId, name: companyName, code });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Temp-password session cookie helpers
+// ─────────────────────────────────────────────────────────────────────────────
+const PORTAL_SESSION_COOKIE = "portal_session";
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+function signPortalSession(userId: string): string {
+  const secret = process.env.SESSION_SECRET ?? "dev-secret";
+  const payload = Buffer.from(JSON.stringify({ userId, exp: Date.now() + SESSION_TTL_MS })).toString("base64url");
+  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifyPortalSession(token: string): string | null {
+  try {
+    const secret = process.env.SESSION_SECRET ?? "dev-secret";
+    const dot = token.lastIndexOf(".");
+    if (dot < 1) return null;
+    const payload = token.slice(0, dot);
+    const sig = token.slice(dot + 1);
+    const expected = createHmac("sha256", secret).update(payload).digest("base64url");
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
+    const { userId, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (typeof userId !== "string" || typeof exp !== "number" || Date.now() > exp) return null;
+    return userId;
+  } catch {
+    return null;
+  }
+}
+
+function generateTempPassword(): string {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  return Array.from(randomBytes(12)).map((b) => chars[b % chars.length]).join("");
+}
+
+// ─── Temp-password login/logout — public routes, placed before currentUser ───
+
+router.post("/auth/temp-login", async (req, res) => {
+  await seed();
+  const parsed = z.object({
+    email: z.string(),
+    password: z.string(),
+    companyCode: z.string().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: "Invalid request" }); return; }
+  const { email, password, companyCode } = parsed.data;
+
+  let companyId: string | null = null;
+  if (companyCode) {
+    const codeRes = await pool.query<{ id: string }>(
+      "select id from companies where code = $1",
+      [companyCode.trim().toUpperCase()],
+    );
+    if (!codeRes.rows[0]) { res.status(401).json({ message: "Unknown company code" }); return; }
+    companyId = codeRes.rows[0].id;
+  }
+
+  const userRes = await withAdminContext(() =>
+    companyId
+      ? pool.query("select * from portal_users where lower(email) = lower($1) and company_id = $2 and status = 'active'", [email.trim(), companyId])
+      : pool.query("select * from portal_users where lower(email) = lower($1) and status = 'active'", [email.trim()]),
+  );
+
+  const row = userRes.rows[0];
+  const stored = row?.temp_password ?? "";
+  // Always perform comparison to prevent timing-based user enumeration.
+  const passLen = Math.max(password.length, stored.length);
+  const padPass = password.padEnd(passLen, "\0");
+  const padStored = stored.padEnd(passLen, "\0");
+  const match = stored.length > 0 && timingSafeEqual(Buffer.from(padPass), Buffer.from(padStored));
+
+  if (!row || !match) {
+    res.status(401).json({ message: "Invalid email or temporary password" });
+    return;
+  }
+
+  // Clear temp_password so it can only be used once.
+  await withAdminContext(() =>
+    pool.query("update portal_users set temp_password = null where id = $1", [row.id]),
+  );
+
+  const token = signPortalSession(row.id);
+  res.cookie(PORTAL_SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: SESSION_TTL_MS,
+    path: "/",
+  });
+
+  const user = userRow({ ...row, temp_password: null });
+  const permRes = await pool.query<{ permission: string }>(
+    "select permission from role_permissions where role = $1",
+    [user.role],
+  );
+  await audit(user.id, "login", "user", user.id, `${user.name} signed in via temporary password`);
+  res.json(api.GetSessionResponse.parse({
+    user,
+    permissions: permRes.rows.map((r) => r.permission),
+    demoAccounts: [],
+    impersonatedBy: null,
+    gsaViewingCompany: null,
+  }));
+});
+
+router.post("/auth/temp-logout", (_req, res) => {
+  res.clearCookie(PORTAL_SESSION_COOKIE, { path: "/" });
+  res.json({ ok: true });
 });
 
 router.use(currentUser);
@@ -13584,6 +13717,42 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
     }
   }
   res.status(204).end();
+});
+
+router.post("/admin/users/:id/reset-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const callerRole = req.portalUser!.role;
+  if (callerRole !== "super_admin" && callerRole !== "admin") {
+    res.status(403).json({ message: "Only super_admin or admin can reset passwords" });
+    return;
+  }
+  const params = api.UpdateUserParams.parse(req.params);
+  if (params.id === req.portalUser!.id) {
+    res.status(400).json({ message: "Cannot reset your own temp password" });
+    return;
+  }
+  const tempPassword = generateTempPassword();
+  const result = await pool.query<{ id: string }>(
+    "update portal_users set temp_password = $1 where id = $2 returning id",
+    [tempPassword, params.id],
+  );
+  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  await audit(req.portalUser!.id, "user_password_reset", "user", params.id, `${req.portalUser!.name} reset temp password for user ${params.id}`);
+  res.json({ tempPassword });
+});
+
+router.get("/admin/users/:id/temp-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  const callerRole = req.portalUser!.role;
+  if (callerRole !== "super_admin" && callerRole !== "admin") {
+    res.status(403).json({ message: "Only super_admin or admin can view temp passwords" });
+    return;
+  }
+  const params = api.UpdateUserParams.parse(req.params);
+  const result = await pool.query<{ temp_password: string | null }>(
+    "select temp_password from portal_users where id = $1",
+    [params.id],
+  );
+  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  res.json({ tempPassword: result.rows[0].temp_password ?? null });
 });
 
 // Allowed values for the logo size preset. Kept in lock-step with the
