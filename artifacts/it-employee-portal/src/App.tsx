@@ -326,16 +326,19 @@ function SignUpPage() {
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
+  const { data: session, isLoading: sessionLoading } = useGetSession();
   const [, setLocation] = useLocation();
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
       setLocation("/portal", { replace: true });
+    } else if (isLoaded && !isSignedIn && !sessionLoading && session?.user) {
+      setLocation("/portal", { replace: true });
     }
-  }, [isLoaded, isSignedIn, setLocation]);
+  }, [isLoaded, isSignedIn, sessionLoading, session, setLocation]);
 
-  if (!isLoaded) return null;
-  if (isSignedIn) return null;
+  if (!isLoaded || (!isSignedIn && sessionLoading)) return null;
+  if (isSignedIn || session?.user) return null;
 
   return <Landing />;
 }
@@ -373,9 +376,20 @@ function ActivityMonitoringMount() {
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
+  const { data: session, isLoading: sessionLoading } = useGetSession();
 
   if (!isLoaded) return null;
-  if (!isSignedIn) return <Redirect to="/sign-in" />;
+  if (isSignedIn) {
+    return (
+      <Layout>
+        <Component />
+        <ActivityMonitoringMount />
+      </Layout>
+    );
+  }
+  // Clerk not signed in — check for portal_session cookie auth (temp-password login)
+  if (sessionLoading) return null;
+  if (!session?.user) return <Redirect to="/sign-in" />;
 
   return (
     <Layout>

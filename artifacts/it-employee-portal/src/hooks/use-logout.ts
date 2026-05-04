@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useClerk } from "@clerk/react";
+import { useClerk, useUser } from "@clerk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   clockOut,
@@ -11,6 +11,7 @@ import {
 
 export function useLogout() {
   const { signOut } = useClerk();
+  const { isSignedIn } = useUser();
   const qc = useQueryClient();
 
   return useCallback(
@@ -45,7 +46,7 @@ export function useLogout() {
           (q.queryKey[0] as string).startsWith("/api/tickets"),
       });
 
-      // Clear the demo user selection so the next visit returns to the picker.
+      // Clear stored selections so the next visit returns to the picker.
       let wasDemoUser = false;
       try {
         wasDemoUser = !!window.localStorage.getItem("portalDemoUserId");
@@ -57,16 +58,17 @@ export function useLogout() {
       } catch { /* ignore */ }
       qc.clear();
 
-      if (wasDemoUser) {
-        // Demo users have no Clerk session, so signOut's callback may never fire.
-        // Run the post-signout navigation immediately, then ask Clerk to sign out
-        // any leftover session in the background.
+      // Users without a Clerk session (demo users and portal_session / temp-password
+      // logins) have no Clerk token to revoke, so signOut's callback may never
+      // fire. Run the post-signout navigation immediately and ask Clerk to tidy up
+      // any stale state in the background.
+      if (wasDemoUser || !isSignedIn) {
         afterSignOut?.();
         try { signOut(); } catch { /* no-op */ }
       } else {
         signOut(afterSignOut);
       }
     },
-    [signOut, qc]
+    [signOut, isSignedIn, qc]
   );
 }

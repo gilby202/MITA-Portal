@@ -3345,14 +3345,12 @@ router.post("/auth/temp-login", async (req, res) => {
   });
 
   const user = userRow({ ...row, temp_password: null });
-  const permRes = await pool.query<{ permission: string }>(
-    "select permission from role_permissions where role = $1",
-    [user.role],
+  await withTenantContext(row.company_id, () =>
+    audit(user.id, "login", "user", user.id, `${user.name} signed in via temporary password`),
   );
-  await audit(user.id, "login", "user", user.id, `${user.name} signed in via temporary password`);
   res.json(api.GetSessionResponse.parse({
     user,
-    permissions: permRes.rows.map((r) => r.permission),
+    permissions: rolePermissions[user.role as keyof typeof rolePermissions] ?? [],
     demoAccounts: [],
     impersonatedBy: null,
     gsaViewingCompany: null,
