@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
+import { TempPasswordSignIn } from "@/components/temp-password-sign-in";
 import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
 import { useActivityCapture } from "@/hooks/use-activity-capture";
 import Portal from "@/pages/portal";
@@ -179,6 +180,7 @@ function ClerkTokenSetup() {
 function SignInPage() {
   const [, setLocation] = useLocation();
   const [companyName, setCompanyName] = useState<string | null>(null);
+  const [companyCode, setCompanyCode] = useState<string | null>(null);
   const [companyChecked, setCompanyChecked] = useState(false);
 
   // The pre-login flow always lands here with `?code=XXX`. Validate the
@@ -204,6 +206,7 @@ function SignInPage() {
         if (cancelled) return;
         try { window.localStorage.setItem("portalCompanyCode", code); } catch { /* ignore */ }
         setCompanyName(r.name);
+        setCompanyCode(code);
         setCompanyChecked(true);
       })
       .catch(() => {
@@ -246,6 +249,30 @@ function SignInPage() {
         fallbackRedirectUrl={`${basePath}/portal`}
         forceRedirectUrl={undefined}
       />
+
+      {companyCode && (
+        <div className="relative w-full max-w-md">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="flex-1 h-px bg-white/25" />
+            <span className="text-xs text-slate-400 whitespace-nowrap">
+              or sign in with a temporary password
+            </span>
+            <div className="flex-1 h-px bg-white/25" />
+          </div>
+          <div className="rounded-lg bg-white shadow-lg border border-gray-200 p-6">
+            <p className="text-sm text-gray-500 mb-4">
+              If your account was created by an admin and you received a temporary password, enter it here.
+            </p>
+            <TempPasswordSignIn
+              companyCode={companyCode}
+              onSuccess={() => {
+                queryClient.clear();
+                setLocation("/portal");
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
