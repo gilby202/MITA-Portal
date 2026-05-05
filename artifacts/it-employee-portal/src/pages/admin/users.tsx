@@ -66,7 +66,7 @@ function AccountTypeBadge({ user }: { user: PortalUser }) {
       </span>
     );
   }
-  if (user.hasTempPassword) {
+  if (user.hasPassword) {
     return (
       <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium border border-amber-200 bg-amber-50 text-amber-700" title="Has a portal-only password, no SSO">
         <KeyRound className="h-2.5 w-2.5" /> Password

@@ -126,6 +126,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     globalSuperAdmin: Boolean(row.global_super_admin),
     monitoringAcknowledgedAt: iso(row.monitoring_acknowledged_at),
     hasTempPassword: Boolean(row.temp_password),
+    hasPassword: Boolean(row.temp_password) || Boolean(row.password_hash),
     mustChangePassword: Boolean(row.must_change_password),
   };
 }

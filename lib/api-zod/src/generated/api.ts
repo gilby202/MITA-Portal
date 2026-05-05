@@ -64,6 +64,12 @@ export const GetSessionResponse = zod.object({
       .describe(
         "True if this user currently has a temporary password set by an admin.",
       ),
+    hasPassword: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
+      ),
     mustChangePassword: zod
       .boolean()
       .optional()
@@ -118,6 +124,12 @@ export const GetSessionResponse = zod.object({
         .optional()
         .describe(
           "True if this user currently has a temporary password set by an admin.",
+        ),
+      hasPassword: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
         ),
       mustChangePassword: zod
         .boolean()
@@ -5159,6 +5171,12 @@ export const ListUsersResponseItem = zod.object({
     .describe(
       "True if this user currently has a temporary password set by an admin.",
     ),
+  hasPassword: zod
+    .boolean()
+    .optional()
+    .describe(
+      "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
+    ),
   mustChangePassword: zod
     .boolean()
     .optional()
@@ -5260,6 +5278,12 @@ export const UpdateUserResponse = zod.object({
     .optional()
     .describe(
       "True if this user currently has a temporary password set by an admin.",
+    ),
+  hasPassword: zod
+    .boolean()
+    .optional()
+    .describe(
+      "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
     ),
   mustChangePassword: zod
     .boolean()
@@ -5365,6 +5389,12 @@ export const TempLoginResponse = zod.object({
       .describe(
         "True if this user currently has a temporary password set by an admin.",
       ),
+    hasPassword: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
+      ),
     mustChangePassword: zod
       .boolean()
       .optional()
@@ -5419,6 +5449,12 @@ export const TempLoginResponse = zod.object({
         .optional()
         .describe(
           "True if this user currently has a temporary password set by an admin.",
+        ),
+      hasPassword: zod
+        .boolean()
+        .optional()
+        .describe(
+          "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
         ),
       mustChangePassword: zod
         .boolean()
