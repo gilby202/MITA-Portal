@@ -2465,50 +2465,66 @@ async function doSeed() {
   }
 
   // ── Production clean-slate ───────────────────────────────────────────────
-  // In production, ensure only the 'co-demo' / "My IT Assistance" company
-  // exists, and provision Kyle Gilbert's Clerk account so he can log in.
-  // This block is idempotent: after the first boot all non-demo companies are
-  // already gone and the Clerk account already linked, so subsequent runs are
-  // no-ops. Runs only in NODE_ENV=production so dev data is never touched.
-  //
-  // FAIL-FAST: tenant cleanup failures are collected and thrown at the end so
-  // `seeded = true` is never set while extra tenants/users remain. This
-  // matches the same pattern used by the seedCompanyDefaults backfill above.
+  // In production:
+  //   a) ONE-TIME: remove all companies/users except the 'co-demo' home tenant.
+  //      Gated by a DB marker in app_settings so it runs exactly once and never
+  //      again — future company creation is unaffected after first boot.
+  //   b) EVERY BOOT (idempotent): provision Kyle Gilbert's Clerk account and
+  //      link his clerk_id to the u-super portal_users row.
+  // This block is a no-op in NODE_ENV !== "production".
   if (process.env.NODE_ENV === "production") {
-    // 1. Wipe every company that isn't the home tenant.
-    const extraCompanies = await _origPoolQuery<{ id: string }>(
-      "select id from companies where id != 'co-demo'",
+    // ── (a) One-time tenant wipe ──────────────────────────────────────────
+    // app_settings is a global (non-tenant) key-value table seeded above.
+    // The marker key is versioned so a future deliberate re-run can use v2.
+    const CLEAN_SLATE_MARKER = "production_clean_slate_v1";
+    const markerRow = await _origPoolQuery<{ value: string }>(
+      "select value from app_settings where key = $1",
+      [CLEAN_SLATE_MARKER],
     );
-    const cleanSlateFailures: string[] = [];
-    for (const { id: companyId } of extraCompanies.rows) {
-      try {
-        // wipeTenantData deletes all tenant rows in FK-safe order.
-        await wipeTenantData(companyId);
-        // role_permissions is not in TENANT_WIPE_ORDER (global table historically).
-        await pool.query("delete from role_permissions where company_id = $1", [companyId]);
-        await pool.query("delete from companies where id = $1", [companyId]);
-        logger.info({ companyId }, "production-clean-slate: removed tenant");
-      } catch (err) {
-        logger.error({ err, companyId }, "production-clean-slate: failed to remove tenant");
-        cleanSlateFailures.push(companyId);
-      }
-    }
-    // Safety net: also delete any portal_users that still belong to a
-    // non-co-demo company (e.g. if a previous wipeTenantData partially
-    // succeeded but left orphan rows). Runs under admin context to bypass RLS.
-    await withAdminContext(() =>
-      pool.query("delete from portal_users where company_id != 'co-demo'"),
-    );
-    // Fail-fast: do not set seeded=true if any tenant cleanup failed.
-    if (cleanSlateFailures.length > 0) {
-      throw new Error(
-        `production-clean-slate: failed to remove ${cleanSlateFailures.length} tenant(s): ${cleanSlateFailures.join(", ")} — next boot will retry`,
+    if (!markerRow.rows[0]) {
+      logger.info("production-clean-slate: running one-time tenant wipe");
+      const extraCompanies = await _origPoolQuery<{ id: string }>(
+        "select id from companies where id != 'co-demo'",
       );
+      const cleanSlateFailures: string[] = [];
+      for (const { id: companyId } of extraCompanies.rows) {
+        try {
+          // wipeTenantData deletes all tenant rows in FK-safe order.
+          await wipeTenantData(companyId);
+          // role_permissions is not in TENANT_WIPE_ORDER (global table historically).
+          await pool.query("delete from role_permissions where company_id = $1", [companyId]);
+          await pool.query("delete from companies where id = $1", [companyId]);
+          logger.info({ companyId }, "production-clean-slate: removed tenant");
+        } catch (err) {
+          logger.error({ err, companyId }, "production-clean-slate: failed to remove tenant");
+          cleanSlateFailures.push(companyId);
+        }
+      }
+      // Safety net: delete any portal_users left in non-co-demo companies
+      // (e.g. orphans from a partial wipeTenantData). Admin context bypasses RLS.
+      await withAdminContext(() =>
+        pool.query("delete from portal_users where company_id != 'co-demo'"),
+      );
+      // Fail-fast: do NOT set the marker (or seeded=true) if cleanup failed.
+      // Next boot will retry. Matches seedCompanyDefaults error-collection pattern.
+      if (cleanSlateFailures.length > 0) {
+        throw new Error(
+          `production-clean-slate: failed to remove ${cleanSlateFailures.length} tenant(s): ${cleanSlateFailures.join(", ")} — next boot will retry`,
+        );
+      }
+      // Stamp the marker so this wipe never runs again on subsequent boots.
+      await pool.query(
+        "insert into app_settings (key, value, updated_at) values ($1, $2, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
+        [CLEAN_SLATE_MARKER, new Date().toISOString()],
+      );
+      logger.info("production-clean-slate: one-time tenant wipe complete; marker set");
+    } else {
+      logger.info("production-clean-slate: one-time tenant wipe already done, skipping");
     }
 
-    // 2. Provision Kyle's Clerk account and link it to the u-super DB row.
-    // Best-effort: a Clerk outage during boot must not prevent the server
-    // from starting, but the failure is logged prominently so it surfaces.
+    // ── (b) Idempotent Clerk account provisioning (runs every boot) ────────
+    // Best-effort: Clerk outage during boot must not prevent the server from
+    // starting. Errors are logged prominently and retried on next boot.
     const adminPassword = process.env.PRODUCTION_ADMIN_PASSWORD;
     if (adminPassword && process.env.CLERK_SECRET_KEY) {
       try {
@@ -2535,7 +2551,7 @@ async function doSeed() {
           logger.info({ clerkUserId }, "production-clean-slate: created Clerk account for Kyle");
         }
 
-        // Link the Clerk ID to Kyle's portal_users row.
+        // Link the Clerk ID to Kyle's portal_users row (no-op if already set).
         await withAdminContext(() =>
           pool.query(
             "update portal_users set clerk_id = $1 where id = 'u-super' and (clerk_id is null or clerk_id != $1)",
@@ -2544,8 +2560,7 @@ async function doSeed() {
         );
         logger.info({ clerkUserId }, "production-clean-slate: clerk_id linked to u-super");
       } catch (err) {
-        // Log prominently but don't prevent startup — Kyle can be linked
-        // manually via Clerk dashboard if this fails. Next boot retries.
+        // Log prominently but don't abort startup. Next boot retries.
         logger.error({ err }, "production-clean-slate: WARN — failed to provision Kyle Clerk account; login may not work until resolved");
       }
     } else {
