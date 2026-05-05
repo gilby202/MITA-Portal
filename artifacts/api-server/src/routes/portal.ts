@@ -2583,31 +2583,78 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
       );
       if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
 
-      // 2. Email auto-link (first sign-in). Narrow by company when a code was
-      //    provided to avoid accidentally binding to another tenant's row.
+      // 2. Email auto-link (first sign-in) + stale clerk_id recovery.
+      //    Narrow by company when a code was provided to avoid accidentally
+      //    binding to another tenant's row.
       if (!user) {
+        let primaryEmail: string | undefined;
         try {
           const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
-          const primaryEmail = clerkUser.emailAddresses.find(
+          primaryEmail = clerkUser.emailAddresses.find(
             (e) => e.id === clerkUser.primaryEmailAddressId,
           )?.emailAddress;
-          if (primaryEmail) {
-            const linkSql = requestedCompanyId
-              ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
-              : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
-            const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
-            const emailResult = await pool.query(linkSql, linkParams);
-            if (emailResult.rows.length === 1) {
-              await pool.query("update portal_users set clerk_id = $1 where id = $2", [
-                auth.userId,
-                emailResult.rows[0].id,
-              ]);
-              user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
-              freshClerkAuth = true;
+        } catch (err) {
+          logger.warn({ err }, "Clerk user fetch failed during auth");
+        }
+
+        if (primaryEmail) {
+          // 2a. Standard first-login: row exists with clerk_id IS NULL.
+          const linkSql = requestedCompanyId
+            ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
+            : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
+          const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
+          const emailResult = await pool.query(linkSql, linkParams);
+          if (emailResult.rows.length === 1) {
+            await pool.query("update portal_users set clerk_id = $1 where id = $2", [
+              auth.userId,
+              emailResult.rows[0].id,
+            ]);
+            user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
+            freshClerkAuth = true;
+          }
+
+          // 2b. Stale clerk_id recovery: row has a DIFFERENT clerk_id — the old
+          //     Clerk account may have been deleted (e.g. admin wiped & recreated
+          //     the user, or the user accepted a Clerk invitation under a new ID).
+          //     Only re-link when Clerk explicitly confirms the stored ID is gone
+          //     (404 / resource_not_found), not for transient network errors.
+          if (!user) {
+            try {
+              const staleSql = requestedCompanyId
+                ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is not null and clerk_id != $3 and status = 'active'"
+                : "select * from portal_users where email = $1 and clerk_id is not null and clerk_id != $2 and status = 'active'";
+              const staleParams = requestedCompanyId
+                ? [primaryEmail, requestedCompanyId, auth.userId]
+                : [primaryEmail, auth.userId];
+              const staleResult = await pool.query(staleSql, staleParams);
+              if (staleResult.rows.length === 1) {
+                const staleClerkId: string = staleResult.rows[0].clerk_id;
+                let oldUserGone = false;
+                try {
+                  await getClerkApiClient().users.getUser(staleClerkId);
+                } catch (staleErr: any) {
+                  const code: string = staleErr?.errors?.[0]?.code ?? "";
+                  if (staleErr?.status === 404 || code === "resource_not_found") {
+                    oldUserGone = true;
+                  }
+                }
+                if (oldUserGone) {
+                  await pool.query("update portal_users set clerk_id = $1 where id = $2", [
+                    auth.userId,
+                    staleResult.rows[0].id,
+                  ]);
+                  user = userRow({ ...staleResult.rows[0], clerk_id: auth.userId });
+                  freshClerkAuth = true;
+                  logger.info(
+                    { oldClerkId: staleClerkId, newClerkId: auth.userId, userId: staleResult.rows[0].id },
+                    "Re-linked portal user after stale Clerk account detected",
+                  );
+                }
+              }
+            } catch (err) {
+              logger.warn({ err }, "Stale clerk_id recovery check failed");
             }
           }
-        } catch (err) {
-          logger.warn({ err }, "Clerk email auto-link failed");
         }
       }
     }
