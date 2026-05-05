@@ -2126,20 +2126,34 @@ async function doSeed() {
   // Preflight: companies.code is UNIQUE, so if some *other* tenant somehow
   // ended up holding 'MYTA3K' (e.g. legacy generator collision) the upsert
   // below would crash boot with a unique-violation. Free the code first by
-  // re-randomizing the squatter using the same alphabet the codegen uses
-  // (ABCDEFGHJKMNPQRSTUVWXYZ23456789, 6 chars). This is a no-op when nothing
-  // else holds 'MYTA3K'.
-  await pool.query(`
-    update companies
-       set code = (
-         select string_agg(
-           substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 1 + floor(random()*31)::int, 1),
-           ''
-         )
-         from generate_series(1, 6)
-       )
-     where code = 'MYTA3K' and id <> 'co-demo'
-  `);
+  // re-randomizing each squatter using the same alphabet the codegen uses
+  // (ABCDEFGHJKMNPQRSTUVWXYZ23456789, 6 chars). Retry per row on the
+  // exceedingly unlikely unique-violation so a random collision against
+  // another existing code can never crash boot.
+  const squatters = await pool.query<{ id: string }>(
+    "select id from companies where code = 'MYTA3K' and id <> 'co-demo'",
+  );
+  for (const { id } of squatters.rows) {
+    const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    let assigned = false;
+    for (let attempt = 0; attempt < 16 && !assigned; attempt++) {
+      let candidate = "";
+      for (let i = 0; i < 6; i++) candidate += ALPHA[Math.floor(Math.random() * ALPHA.length)];
+      try {
+        await pool.query("update companies set code = $1 where id = $2", [candidate, id]);
+        assigned = true;
+      } catch (err: unknown) {
+        const code = (err as { code?: string } | null)?.code;
+        if (code !== "23505") throw err; // re-throw anything that isn't a unique-violation
+      }
+    }
+    if (!assigned) {
+      throw new Error(
+        `Seed: failed to free MYTA3K from squatter company ${id} after 16 attempts (unique collisions). ` +
+          `Investigate companies.code uniqueness state.`,
+      );
+    }
+  }
   await pool.query(`
     insert into companies (id, name, code, owner_user_id) values
       ('co-demo','My IT Assistance','MYTA3K',null)
