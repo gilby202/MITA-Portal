@@ -2419,6 +2419,18 @@ async function doSeed() {
           company_id = excluded.company_id
       `);
     }
+
+    // Kyle's clerk_id is environment-specific: the dev preview uses a Clerk
+    // development instance and production uses a Clerk production instance,
+    // each with its own globally-unique user IDs. A clerk_id from the wrong
+    // environment makes the global lookup in currentUser() miss, and the
+    // email auto-link path skips the row because clerk_id is already set →
+    // sign-in 401s and the frontend bounces back to /sign-in (the redirect
+    // loop the user reported in dev). Always NULL Kyle's clerk_id during
+    // seed so the very next authenticated request from him re-links to the
+    // *current* Clerk user.id, regardless of which Clerk env signed him in.
+    // This adds at most one extra small UPDATE per Kyle sign-in per boot.
+    await pool.query("update portal_users set clerk_id = null where id = 'u-super'");
   });
 
   // Mark the My IT Assistance company's owner.
