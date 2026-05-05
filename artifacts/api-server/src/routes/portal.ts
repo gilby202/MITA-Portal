@@ -2674,6 +2674,19 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
 
       // 2. Email auto-link (first sign-in). Narrow by company when a code was
       //    provided to avoid accidentally binding to another tenant's row.
+      //
+      //    IMPORTANT: this path races when the SPA fires several protected
+      //    queries in parallel right after sign-in (tickets, presence, time
+      //    clock, notifications, …). Without atomicity, request A wins the
+      //    SELECT-then-UPDATE and request B's `clerk_id IS NULL` filter then
+      //    matches zero rows and the request bails with 401. Browser sees
+      //    "logged-in 401", calls signOut, and bounces back to /sign-in.
+      //
+      //    Fix: collapse SELECT + UPDATE into a single atomic
+      //    `UPDATE … WHERE clerk_id IS NULL RETURNING *`. The first request
+      //    claims the row; later requests get 0 rows back. We then fall
+      //    through to a final clerk_id lookup which now succeeds because the
+      //    winner has committed.
       if (!user) {
         try {
           const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
@@ -2682,22 +2695,32 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
           )?.emailAddress;
           if (primaryEmail) {
             const linkSql = requestedCompanyId
-              ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
-              : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
-            const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
-            const emailResult = await pool.query(linkSql, linkParams);
-            if (emailResult.rows.length === 1) {
-              await pool.query("update portal_users set clerk_id = $1 where id = $2", [
-                auth.userId,
-                emailResult.rows[0].id,
-              ]);
-              user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
+              ? "update portal_users set clerk_id = $1 where email = $2 and company_id = $3 and clerk_id is null and status = 'active' returning *"
+              : "update portal_users set clerk_id = $1 where email = $2 and clerk_id is null and status = 'active' returning *";
+            const linkParams = requestedCompanyId
+              ? [auth.userId, primaryEmail, requestedCompanyId]
+              : [auth.userId, primaryEmail];
+            const linkResult = await pool.query(linkSql, linkParams);
+            if (linkResult.rows.length === 1) {
+              user = userRow(linkResult.rows[0]);
               freshClerkAuth = true;
             }
           }
         } catch (err) {
           logger.warn({ err }, "Clerk email auto-link failed");
         }
+      }
+
+      // 3. Race recovery: a concurrent request may have just claimed the
+      //    row in step 2, in which case our atomic UPDATE returned 0 rows.
+      //    Re-check by clerk_id — the winner has committed by now and this
+      //    lookup will succeed for every other in-flight request.
+      if (!user) {
+        const recheck = await pool.query(
+          "select * from portal_users where clerk_id = $1 and status = 'active'",
+          [auth.userId],
+        );
+        if (recheck.rows[0]) { user = userRow(recheck.rows[0]); freshClerkAuth = true; }
       }
     }
 
