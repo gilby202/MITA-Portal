@@ -2464,6 +2464,77 @@ async function doSeed() {
     }
   }
 
+  // ── Production clean-slate ───────────────────────────────────────────────
+  // In production, ensure only the 'co-demo' / "My IT Assistance" company
+  // exists, and provision Kyle Gilbert's Clerk account so he can log in.
+  // This block is idempotent: after the first boot all non-demo companies are
+  // already gone and the Clerk account already linked, so subsequent runs are
+  // no-ops. Runs only in NODE_ENV=production so dev data is never touched.
+  if (process.env.NODE_ENV === "production") {
+    // 1. Wipe every company that isn't the home tenant.
+    const extraCompanies = await _origPoolQuery<{ id: string }>(
+      "select id from companies where id != 'co-demo'",
+    );
+    for (const { id: companyId } of extraCompanies.rows) {
+      try {
+        // wipeTenantData deletes all tenant rows in FK-safe order.
+        await wipeTenantData(companyId);
+        // role_permissions is not in TENANT_WIPE_ORDER (global table historically).
+        await pool.query("delete from role_permissions where company_id = $1", [companyId]);
+        await pool.query("delete from companies where id = $1", [companyId]);
+        logger.info({ companyId }, "production-clean-slate: removed tenant");
+      } catch (err) {
+        logger.error({ err, companyId }, "production-clean-slate: failed to remove tenant");
+      }
+    }
+
+    // 2. Provision Kyle's Clerk account and link it to the u-super DB row.
+    const adminPassword = process.env.PRODUCTION_ADMIN_PASSWORD;
+    if (adminPassword && process.env.CLERK_SECRET_KEY) {
+      try {
+        const clerk = getClerkApiClient();
+        const kylesEmail = "kyle.gilbert@myitassistance.com";
+
+        // Check if a Clerk account for this email already exists.
+        const existing = await clerk.users.getUserList({ emailAddress: [kylesEmail] });
+        let clerkUserId: string;
+
+        if (existing.data.length > 0) {
+          clerkUserId = existing.data[0].id;
+          logger.info({ clerkUserId }, "production-clean-slate: Clerk account already exists for Kyle");
+        } else {
+          // Create Kyle's Clerk account with his permanent password.
+          const created = await clerk.users.createUser({
+            emailAddress: [kylesEmail],
+            password: adminPassword,
+            firstName: "Kyle",
+            lastName: "Gilbert",
+            skipPasswordChecks: false,
+          });
+          clerkUserId = created.id;
+          logger.info({ clerkUserId }, "production-clean-slate: created Clerk account for Kyle");
+        }
+
+        // Link the Clerk ID to Kyle's portal_users row (idempotent via ON CONFLICT).
+        await withAdminContext(() =>
+          pool.query(
+            "update portal_users set clerk_id = $1 where id = 'u-super' and (clerk_id is null or clerk_id != $1)",
+            [clerkUserId],
+          ),
+        );
+        logger.info({ clerkUserId }, "production-clean-slate: clerk_id linked to u-super");
+      } catch (err) {
+        // Log but don't fail the whole seed — the app still works; Kyle just
+        // needs his Clerk account linked manually if this fails.
+        logger.error({ err }, "production-clean-slate: failed to provision Kyle Clerk account");
+      }
+    } else {
+      logger.warn(
+        "production-clean-slate: PRODUCTION_ADMIN_PASSWORD or CLERK_SECRET_KEY not set — skipping Kyle Clerk provisioning",
+      );
+    }
+  }
+
   seeded = true;
 }
 
