@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
-import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
 import archiver from "archiver";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getAuth, createClerkClient } from "@clerk/express";
@@ -124,7 +123,6 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     companyId: row.company_id ?? "co-demo",
     globalSuperAdmin: Boolean(row.global_super_admin),
     monitoringAcknowledgedAt: iso(row.monitoring_acknowledged_at),
-    hasTempPassword: Boolean(row.temp_password),
   };
 }
 
@@ -2118,48 +2116,10 @@ async function doSeed() {
       created_at timestamptz not null default now()
     )
   `);
-  // The MYTA3K tenant is permanent infrastructure — Kyle's home company and
-  // the demo/seed tenant. Force the code and name on every boot so a legacy
-  // 'co-demo' row from before the MYTA3K rename can't keep its old code and
-  // make Kyle's customer-facing login code stop working.
-  //
-  // Preflight: companies.code is UNIQUE, so if some *other* tenant somehow
-  // ended up holding 'MYTA3K' (e.g. legacy generator collision) the upsert
-  // below would crash boot with a unique-violation. Free the code first by
-  // re-randomizing each squatter using the same alphabet the codegen uses
-  // (ABCDEFGHJKMNPQRSTUVWXYZ23456789, 6 chars). Retry per row on the
-  // exceedingly unlikely unique-violation so a random collision against
-  // another existing code can never crash boot.
-  const squatters = await pool.query<{ id: string }>(
-    "select id from companies where code = 'MYTA3K' and id <> 'co-demo'",
-  );
-  for (const { id } of squatters.rows) {
-    const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    let assigned = false;
-    for (let attempt = 0; attempt < 16 && !assigned; attempt++) {
-      let candidate = "";
-      for (let i = 0; i < 6; i++) candidate += ALPHA[Math.floor(Math.random() * ALPHA.length)];
-      try {
-        await pool.query("update companies set code = $1 where id = $2", [candidate, id]);
-        assigned = true;
-      } catch (err: unknown) {
-        const code = (err as { code?: string } | null)?.code;
-        if (code !== "23505") throw err; // re-throw anything that isn't a unique-violation
-      }
-    }
-    if (!assigned) {
-      throw new Error(
-        `Seed: failed to free MYTA3K from squatter company ${id} after 16 attempts (unique collisions). ` +
-          `Investigate companies.code uniqueness state.`,
-      );
-    }
-  }
   await pool.query(`
     insert into companies (id, name, code, owner_user_id) values
       ('co-demo','My IT Assistance','MYTA3K',null)
-    on conflict (id) do update set
-      name = excluded.name,
-      code = excluded.code
+    on conflict (id) do nothing
   `);
 
   // ---- Per-tenant role_permissions migration (security fix) -----------
@@ -2381,56 +2341,14 @@ async function doSeed() {
   // Seed Kyle's super admin into the My IT Assistance tenant.
   // Uses withAdminContext because seed() runs without a tenant GUC; admin_mode
   // lets us see Kyle's row for the ON CONFLICT DO UPDATE path.
-  //
-  // The conflict-update forces every identity-defining field — role, status,
-  // company_id, global_super_admin — so a legacy or partially-migrated row
-  // can't leave Kyle disabled, demoted, or detached from MYTA3K. The
-  // global_super_admin column is added later in this seed (the GSA migration
-  // block), so guard the write with a column-existence check to keep this
-  // upsert safe on a brand-new database where that ALTER hasn't run yet.
   await withAdminContext(async () => {
-    const hasGsaCol = await pool.query<{ exists: boolean }>(
-      `select exists (
-         select 1 from information_schema.columns
-         where table_name = 'portal_users' and column_name = 'global_super_admin'
-       ) as exists`,
-    );
-    if (hasGsaCol.rows[0]?.exists) {
-      await pool.query(`
-        insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id, global_super_admin) values
-        ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo',true)
-        on conflict (id) do update set
-          name                = excluded.name,
-          email               = excluded.email,
-          role                = excluded.role,
-          status              = excluded.status,
-          company_id          = excluded.company_id,
-          global_super_admin  = excluded.global_super_admin
-      `);
-    } else {
-      await pool.query(`
-        insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
-        ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
-        on conflict (id) do update set
-          name       = excluded.name,
-          email      = excluded.email,
-          role       = excluded.role,
-          status     = excluded.status,
-          company_id = excluded.company_id
-      `);
-    }
-
-    // Kyle's clerk_id is environment-specific: the dev preview uses a Clerk
-    // development instance and production uses a Clerk production instance,
-    // each with its own globally-unique user IDs. A clerk_id from the wrong
-    // environment makes the global lookup in currentUser() miss, and the
-    // email auto-link path skips the row because clerk_id is already set →
-    // sign-in 401s and the frontend bounces back to /sign-in (the redirect
-    // loop the user reported in dev). Always NULL Kyle's clerk_id during
-    // seed so the very next authenticated request from him re-links to the
-    // *current* Clerk user.id, regardless of which Clerk env signed him in.
-    // This adds at most one extra small UPDATE per Kyle sign-in per boot.
-    await pool.query("update portal_users set clerk_id = null where id = 'u-super'");
+    await pool.query(`
+      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
+      ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
+      on conflict (id) do update set
+        name  = excluded.name,
+        email = excluded.email
+    `);
   });
 
   // Mark the My IT Assistance company's owner.
@@ -2439,9 +2357,6 @@ async function doSeed() {
   // ─────────────────────────────────────────────────────────────────────
   // Task #149 migrations: Global Super Admin + 6-char codes + remove demo
   // ─────────────────────────────────────────────────────────────────────
-
-  // 0. Add temp_password column for admin-generated one-time passwords.
-  await pool.query("alter table portal_users add column if not exists temp_password text");
 
   // 1. Add global_super_admin flag to portal_users.
   await pool.query("alter table portal_users add column if not exists global_super_admin boolean not null default false");
@@ -2585,23 +2500,6 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   const auth = getAuth(req);
   const testBypassUserId = readTestBypassUserId(req);
 
-  // Dev-only diagnostic to correlate frontend [AUTH-DIAG] logs with what
-  // the backend actually sees. Helps debug "isSignedIn=true but getToken
-  // returns null" windows where customFetch sends no Authorization header.
-  if (process.env.NODE_ENV !== "production") {
-    const authHeader = req.header("authorization") ?? "";
-    req.log.info(
-      {
-        url: req.url?.split("?")[0],
-        hasAuthHeader: authHeader.startsWith("Bearer "),
-        bearerLen: authHeader.startsWith("Bearer ") ? authHeader.length - 7 : 0,
-        clerkUserId: auth?.userId ?? null,
-        companyCode: req.header("x-company-code") ?? null,
-      },
-      "[AUTH-DIAG] currentUser entry",
-    );
-  }
-
   // All DB queries in currentUser run before tenantClient middleware sets a
   // company GUC. We use withAdminContext so the admin_mode RLS bypass lets us
   // read across all companies (needed for global clerk_id lookup and Kyle GSA).
@@ -2647,22 +2545,6 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
       if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
     }
 
-    // Portal-session cookie (temp-password login path). Checked before Clerk
-    // so new users without a Clerk account can still access the portal.
-    if (!user) {
-      const cookie = (req as any).cookies?.[PORTAL_SESSION_COOKIE];
-      if (typeof cookie === "string" && cookie) {
-        const sessionUserId = verifyPortalSession(cookie);
-        if (sessionUserId) {
-          const result = await pool.query(
-            "select * from portal_users where id = $1 and status = 'active'",
-            [sessionUserId],
-          );
-          if (result.rows[0]) { user = userRow(result.rows[0]); }
-        }
-      }
-    }
-
     if (!user && auth?.userId) {
       // 1. Look up by clerk_id GLOBALLY (no company narrowing). Clerk userIds
       //    are globally unique so a hit is unambiguous regardless of tenant.
@@ -2674,19 +2556,6 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
 
       // 2. Email auto-link (first sign-in). Narrow by company when a code was
       //    provided to avoid accidentally binding to another tenant's row.
-      //
-      //    IMPORTANT: this path races when the SPA fires several protected
-      //    queries in parallel right after sign-in (tickets, presence, time
-      //    clock, notifications, …). Without atomicity, request A wins the
-      //    SELECT-then-UPDATE and request B's `clerk_id IS NULL` filter then
-      //    matches zero rows and the request bails with 401. Browser sees
-      //    "logged-in 401", calls signOut, and bounces back to /sign-in.
-      //
-      //    Fix: collapse SELECT + UPDATE into a single atomic
-      //    `UPDATE … WHERE clerk_id IS NULL RETURNING *`. The first request
-      //    claims the row; later requests get 0 rows back. We then fall
-      //    through to a final clerk_id lookup which now succeeds because the
-      //    winner has committed.
       if (!user) {
         try {
           const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
@@ -2695,32 +2564,22 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
           )?.emailAddress;
           if (primaryEmail) {
             const linkSql = requestedCompanyId
-              ? "update portal_users set clerk_id = $1 where email = $2 and company_id = $3 and clerk_id is null and status = 'active' returning *"
-              : "update portal_users set clerk_id = $1 where email = $2 and clerk_id is null and status = 'active' returning *";
-            const linkParams = requestedCompanyId
-              ? [auth.userId, primaryEmail, requestedCompanyId]
-              : [auth.userId, primaryEmail];
-            const linkResult = await pool.query(linkSql, linkParams);
-            if (linkResult.rows.length === 1) {
-              user = userRow(linkResult.rows[0]);
+              ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
+              : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
+            const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
+            const emailResult = await pool.query(linkSql, linkParams);
+            if (emailResult.rows.length === 1) {
+              await pool.query("update portal_users set clerk_id = $1 where id = $2", [
+                auth.userId,
+                emailResult.rows[0].id,
+              ]);
+              user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
               freshClerkAuth = true;
             }
           }
         } catch (err) {
           logger.warn({ err }, "Clerk email auto-link failed");
         }
-      }
-
-      // 3. Race recovery: a concurrent request may have just claimed the
-      //    row in step 2, in which case our atomic UPDATE returned 0 rows.
-      //    Re-check by clerk_id — the winner has committed by now and this
-      //    lookup will succeed for every other in-flight request.
-      if (!user) {
-        const recheck = await pool.query(
-          "select * from portal_users where clerk_id = $1 and status = 'active'",
-          [auth.userId],
-        );
-        if (recheck.rows[0]) { user = userRow(recheck.rows[0]); freshClerkAuth = true; }
       }
     }
 
@@ -3368,118 +3227,6 @@ router.post("/companies/claim", async (req, res) => {
 
   logger.info({ companyId, ownerEmail: email }, "Claimed empty tenant company");
   res.status(201).json({ id: companyId, name: companyName, code });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Temp-password session cookie helpers
-// ─────────────────────────────────────────────────────────────────────────────
-const PORTAL_SESSION_COOKIE = "portal_session";
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-
-function signPortalSession(userId: string): string {
-  const secret = process.env.SESSION_SECRET ?? "dev-secret";
-  const payload = Buffer.from(JSON.stringify({ userId, exp: Date.now() + SESSION_TTL_MS })).toString("base64url");
-  const sig = createHmac("sha256", secret).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
-}
-
-function verifyPortalSession(token: string): string | null {
-  try {
-    const secret = process.env.SESSION_SECRET ?? "dev-secret";
-    const dot = token.lastIndexOf(".");
-    if (dot < 1) return null;
-    const payload = token.slice(0, dot);
-    const sig = token.slice(dot + 1);
-    const expected = createHmac("sha256", secret).update(payload).digest("base64url");
-    const sigBuf = Buffer.from(sig);
-    const expBuf = Buffer.from(expected);
-    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) return null;
-    const { userId, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
-    if (typeof userId !== "string" || typeof exp !== "number" || Date.now() > exp) return null;
-    return userId;
-  } catch {
-    return null;
-  }
-}
-
-function generateTempPassword(): string {
-  const chars = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  return Array.from(randomBytes(12)).map((b) => chars[b % chars.length]).join("");
-}
-
-// ─── Temp-password login/logout — public routes, placed before currentUser ───
-
-router.post("/auth/temp-login", async (req, res) => {
-  await seed();
-  const parsed = z.object({
-    email: z.string(),
-    password: z.string(),
-    companyCode: z.string().optional(),
-  }).safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: "Invalid request" }); return; }
-  const { email, password, companyCode } = parsed.data;
-
-  let companyId: string | null = null;
-  if (companyCode) {
-    const codeRes = await pool.query<{ id: string }>(
-      "select id from companies where code = $1",
-      [companyCode.trim().toUpperCase()],
-    );
-    if (!codeRes.rows[0]) { res.status(401).json({ message: "Unknown company code" }); return; }
-    companyId = codeRes.rows[0].id;
-  }
-
-  const userRes = await withAdminContext(() =>
-    companyId
-      ? pool.query("select * from portal_users where lower(email) = lower($1) and company_id = $2 and status = 'active'", [email.trim(), companyId])
-      : pool.query("select * from portal_users where lower(email) = lower($1) and status = 'active'", [email.trim()]),
-  );
-
-  const row = userRes.rows[0];
-  const stored = row?.temp_password ?? "";
-  // Always perform comparison to prevent timing-based user enumeration.
-  const passLen = Math.max(password.length, stored.length);
-  const padPass = password.padEnd(passLen, "\0");
-  const padStored = stored.padEnd(passLen, "\0");
-  const match = stored.length > 0 && timingSafeEqual(Buffer.from(padPass), Buffer.from(padStored));
-
-  if (!row || !match) {
-    res.status(401).json({ message: "Invalid email or temporary password" });
-    return;
-  }
-
-  // Clear temp_password so it can only be used once.
-  await withAdminContext(() =>
-    pool.query("update portal_users set temp_password = null where id = $1", [row.id]),
-  );
-
-  const token = signPortalSession(row.id);
-  res.cookie(PORTAL_SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: SESSION_TTL_MS,
-    path: "/",
-  });
-
-  const user = userRow({ ...row, temp_password: null });
-  const permRes = await pool.query<{ permission: string }>(
-    "select permission from role_permissions where role = $1",
-    [user.role],
-  );
-  await audit(user.id, "login", "user", user.id, `${user.name} signed in via temporary password`);
-  res.json(api.GetSessionResponse.parse({
-    user,
-    permissions: permRes.rows.map((r) => r.permission),
-    demoAccounts: [],
-    impersonatedBy: null,
-    gsaViewingCompany: null,
-  }));
-});
-
-router.post("/auth/temp-logout", (_req, res) => {
-  res.clearCookie(PORTAL_SESSION_COOKIE, { path: "/" });
-  res.json({ ok: true });
 });
 
 router.use(currentUser);
@@ -13837,42 +13584,6 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
     }
   }
   res.status(204).end();
-});
-
-router.post("/admin/users/:id/reset-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const callerRole = req.portalUser!.role;
-  if (callerRole !== "super_admin" && callerRole !== "admin") {
-    res.status(403).json({ message: "Only super_admin or admin can reset passwords" });
-    return;
-  }
-  const params = api.UpdateUserParams.parse(req.params);
-  if (params.id === req.portalUser!.id) {
-    res.status(400).json({ message: "Cannot reset your own temp password" });
-    return;
-  }
-  const tempPassword = generateTempPassword();
-  const result = await pool.query<{ id: string }>(
-    "update portal_users set temp_password = $1 where id = $2 returning id",
-    [tempPassword, params.id],
-  );
-  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
-  await audit(req.portalUser!.id, "user_password_reset", "user", params.id, `${req.portalUser!.name} reset temp password for user ${params.id}`);
-  res.json({ tempPassword });
-});
-
-router.get("/admin/users/:id/temp-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  const callerRole = req.portalUser!.role;
-  if (callerRole !== "super_admin" && callerRole !== "admin") {
-    res.status(403).json({ message: "Only super_admin or admin can view temp passwords" });
-    return;
-  }
-  const params = api.UpdateUserParams.parse(req.params);
-  const result = await pool.query<{ temp_password: string | null }>(
-    "select temp_password from portal_users where id = $1",
-    [params.id],
-  );
-  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
-  res.json({ tempPassword: result.rows[0].temp_password ?? null });
 });
 
 // Allowed values for the logo size preset. Kept in lock-step with the

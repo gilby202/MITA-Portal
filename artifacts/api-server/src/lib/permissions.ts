@@ -28,7 +28,6 @@ export type PortalUser = {
   companyId: string;
   globalSuperAdmin?: boolean;
   monitoringAcknowledgedAt?: string | null;
-  hasTempPassword?: boolean;
 };
 
 export type AuthedRequest = Request & {

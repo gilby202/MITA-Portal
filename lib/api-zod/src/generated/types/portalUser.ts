@@ -25,6 +25,4 @@ export interface PortalUser {
   globalSuperAdmin?: boolean;
   /** Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged. */
   monitoringAcknowledgedAt?: string | null;
-  /** True if this user currently has a temporary password set by an admin. */
-  hasTempPassword?: boolean;
 }
