@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ShieldCheck, Lock } from "lucide-react";
 import { ClerkProvider, SignIn, SignUp, useUser, useAuth } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -243,26 +244,40 @@ function SignInPage() {
           Signing in to <span className="font-semibold text-white">{companyName}</span>
         </div>
       )}
-      <SignIn
-        routing="path"
-        path={`${basePath}/sign-in`}
-        signUpUrl={`${basePath}/sign-up`}
-        fallbackRedirectUrl={`${basePath}/portal`}
-        forceRedirectUrl={undefined}
-      />
+      {/* Primary SSO section */}
+      <div className="relative w-full max-w-md flex flex-col items-center">
+        <SignIn
+          routing="path"
+          path={`${basePath}/sign-in`}
+          signUpUrl={`${basePath}/sign-up`}
+          fallbackRedirectUrl={`${basePath}/portal`}
+          forceRedirectUrl={undefined}
+        />
+        {companyCode && (
+          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+            <span>Recommended · Sign in with your company account or Google</span>
+          </div>
+        )}
+      </div>
 
+      {/* Secondary portal-only section */}
       {companyCode && (
         <div className="relative w-full max-w-md">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="flex-1 h-px bg-white/25" />
-            <span className="text-xs text-slate-400 whitespace-nowrap">
-              or sign in with email &amp; password
-            </span>
-            <div className="flex-1 h-px bg-white/25" />
+          <div className="flex items-center gap-3 mb-5">
+            <div className="flex-1 h-px bg-white/10" />
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-white/5">
+              <Lock className="h-3 w-3 text-slate-500" />
+              <span className="text-xs text-slate-500 whitespace-nowrap">Portal-only access</span>
+            </div>
+            <div className="flex-1 h-px bg-white/10" />
           </div>
-          <div className="rounded-lg bg-white shadow-lg border border-gray-200 p-6">
-            <p className="text-sm text-gray-500 mb-4">
-              Sign in with your email and password. First-time users should use the temporary password their admin provided.
+          <div className="rounded-xl bg-slate-900/70 backdrop-blur-sm border border-slate-700/70 p-5">
+            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
+              No SSO account?
+            </p>
+            <p className="text-sm text-slate-400 mb-4">
+              Sign in with your email and password — for accounts without company SSO.
             </p>
             <TempPasswordSignIn
               companyCode={companyCode}

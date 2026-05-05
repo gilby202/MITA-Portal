@@ -34,7 +34,7 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="space-y-1.5">
-        <Label htmlFor="tmp-email" className="text-sm font-medium text-gray-700">
+        <Label htmlFor="tmp-email" className="text-sm font-medium text-slate-300">
           Email address
         </Label>
         <Input
@@ -45,12 +45,12 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
-          className="border-gray-300 bg-gray-100 text-gray-900 placeholder:text-gray-400 focus:border-blue-500"
+          className="bg-white/10 border-white/15 text-white placeholder:text-slate-500 focus:border-blue-400 focus-visible:ring-0 focus-visible:ring-offset-0"
         />
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="tmp-password" className="text-sm font-medium text-gray-700">
+        <Label htmlFor="tmp-password" className="text-sm font-medium text-slate-300">
           Password
         </Label>
         <div className="relative">
@@ -62,13 +62,13 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
-            className="border-gray-300 bg-gray-100 text-gray-900 placeholder:text-gray-400 focus:border-blue-500 pr-10"
+            className="bg-white/10 border-white/15 text-white placeholder:text-slate-500 focus:border-blue-400 focus-visible:ring-0 focus-visible:ring-offset-0 pr-10"
           />
           <button
             type="button"
             tabIndex={-1}
             onClick={() => setShowPassword((v) => !v)}
-            className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-gray-600"
+            className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-200"
             aria-label={showPassword ? "Hide password" : "Show password"}
           >
             {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -79,7 +79,7 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
       {error && (
         <p
           data-testid="error-temp-login"
-          className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2"
+          className="text-sm text-red-400 bg-red-950/50 border border-red-800/50 rounded px-3 py-2"
         >
           {error}
         </p>
@@ -87,7 +87,7 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
 
       <Button
         type="submit"
-        className="w-full bg-primary hover:bg-primary/90 text-white"
+        className="w-full bg-slate-700 hover:bg-slate-600 text-white border border-slate-600"
         disabled={isLoading}
       >
         <LogIn className="h-4 w-4 mr-2" />
