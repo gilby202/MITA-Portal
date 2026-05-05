@@ -2118,10 +2118,34 @@ async function doSeed() {
       created_at timestamptz not null default now()
     )
   `);
+  // The MYTA3K tenant is permanent infrastructure — Kyle's home company and
+  // the demo/seed tenant. Force the code and name on every boot so a legacy
+  // 'co-demo' row from before the MYTA3K rename can't keep its old code and
+  // make Kyle's customer-facing login code stop working.
+  //
+  // Preflight: companies.code is UNIQUE, so if some *other* tenant somehow
+  // ended up holding 'MYTA3K' (e.g. legacy generator collision) the upsert
+  // below would crash boot with a unique-violation. Free the code first by
+  // re-randomizing the squatter using the same alphabet the codegen uses
+  // (ABCDEFGHJKMNPQRSTUVWXYZ23456789, 6 chars). This is a no-op when nothing
+  // else holds 'MYTA3K'.
+  await pool.query(`
+    update companies
+       set code = (
+         select string_agg(
+           substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 1 + floor(random()*31)::int, 1),
+           ''
+         )
+         from generate_series(1, 6)
+       )
+     where code = 'MYTA3K' and id <> 'co-demo'
+  `);
   await pool.query(`
     insert into companies (id, name, code, owner_user_id) values
       ('co-demo','My IT Assistance','MYTA3K',null)
-    on conflict (id) do nothing
+    on conflict (id) do update set
+      name = excluded.name,
+      code = excluded.code
   `);
 
   // ---- Per-tenant role_permissions migration (security fix) -----------
@@ -2343,14 +2367,44 @@ async function doSeed() {
   // Seed Kyle's super admin into the My IT Assistance tenant.
   // Uses withAdminContext because seed() runs without a tenant GUC; admin_mode
   // lets us see Kyle's row for the ON CONFLICT DO UPDATE path.
+  //
+  // The conflict-update forces every identity-defining field — role, status,
+  // company_id, global_super_admin — so a legacy or partially-migrated row
+  // can't leave Kyle disabled, demoted, or detached from MYTA3K. The
+  // global_super_admin column is added later in this seed (the GSA migration
+  // block), so guard the write with a column-existence check to keep this
+  // upsert safe on a brand-new database where that ALTER hasn't run yet.
   await withAdminContext(async () => {
-    await pool.query(`
-      insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
-      ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
-      on conflict (id) do update set
-        name  = excluded.name,
-        email = excluded.email
-    `);
+    const hasGsaCol = await pool.query<{ exists: boolean }>(
+      `select exists (
+         select 1 from information_schema.columns
+         where table_name = 'portal_users' and column_name = 'global_super_admin'
+       ) as exists`,
+    );
+    if (hasGsaCol.rows[0]?.exists) {
+      await pool.query(`
+        insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id, global_super_admin) values
+        ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo',true)
+        on conflict (id) do update set
+          name                = excluded.name,
+          email               = excluded.email,
+          role                = excluded.role,
+          status              = excluded.status,
+          company_id          = excluded.company_id,
+          global_super_admin  = excluded.global_super_admin
+      `);
+    } else {
+      await pool.query(`
+        insert into portal_users (id, name, email, role, department, manager_id, status, pto_balance_hours, last_login_at, company_id) values
+        ('u-super','Kyle Gilbert','kyle.gilbert@myitassistance.com','super_admin','Executive',null,'active',120,now(),'co-demo')
+        on conflict (id) do update set
+          name       = excluded.name,
+          email      = excluded.email,
+          role       = excluded.role,
+          status     = excluded.status,
+          company_id = excluded.company_id
+      `);
+    }
   });
 
   // Mark the My IT Assistance company's owner.
