@@ -13787,7 +13787,7 @@ router.post("/admin/users/:id/invite", requirePermission("manage_users"), async 
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
   const target = result.rows[0];
   if (target.clerk_id) {
-    res.status(409).json({ message: `${target.name} already has an SSO account linked. No invitation needed.` });
+    res.status(403).json({ message: `${target.name} already has an SSO account linked. No invitation needed.` });
     return;
   }
   const companyId = target.company_id ?? req.portalUser!.companyId;
@@ -13801,8 +13801,16 @@ router.post("/admin/users/:id/invite", requirePermission("manage_users"), async 
     await getClerkApiClient().invitations.createInvitation({ emailAddress: target.email, redirectUrl });
   } catch (err: any) {
     req.log.warn({ err, userId }, "Clerk invitation failed");
-    const msg = err?.errors?.[0]?.longMessage ?? err?.message ?? "Failed to send invitation";
-    res.status(500).json({ message: msg });
+    const clerkCode: string = err?.errors?.[0]?.code ?? "";
+    const msg: string = err?.errors?.[0]?.longMessage ?? err?.message ?? "Failed to send invitation";
+    // Map well-known Clerk error codes to appropriate HTTP status codes
+    if (clerkCode === "duplicate_record" || clerkCode === "form_identifier_exists") {
+      res.status(409).json({ message: "An invitation is already pending for this email address." });
+    } else if (clerkCode === "not_allowed_access" || clerkCode === "authorization_invalid") {
+      res.status(403).json({ message: msg });
+    } else {
+      res.status(500).json({ message: msg });
+    }
     return;
   }
   await audit(req.portalUser!.id, "user_invite", "user", userId, `${req.portalUser!.name} sent an SSO invitation to ${target.name}`);
