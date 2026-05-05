@@ -2752,6 +2752,22 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TempPasswordResponse"
+  /admin/users/{id}/invite:
+    post:
+      operationId: inviteUser
+      tags: [portal]
+      summary: Send a Clerk invitation email to a portal user (super_admin only)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      responses:
+        "200":
+          description: Invitation sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteResult"
+        "404": { description: User not found }
+        "409": { description: User already has an SSO account linked }
   /auth/temp-login:
     post:
       operationId: tempLogin
@@ -4051,6 +4067,9 @@ components:
       type: object
       properties:
         id: { type: string }
+        clerkId:
+          type: ["string", "null"]
+          description: Clerk user ID if this user has an SSO account linked, null if portal-only.
         name: { type: string }
         email: { type: string }
         role:
@@ -6217,6 +6236,11 @@ components:
         department: { type: string }
         status: { type: string, enum: [active, disabled] }
         phone: { type: string }
+    InviteResult:
+      type: object
+      properties:
+        ok: { type: boolean }
+      required: [ok]
     TempPasswordResponse:
       type: object
       properties:

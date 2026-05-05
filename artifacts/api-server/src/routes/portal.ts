@@ -13776,6 +13776,38 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   res.status(204).end();
 });
 
+router.post("/admin/users/:id/invite", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can send invitations" }); return; }
+  const userId = req.params.id as string;
+  const result = await pool.query<{ email: string; clerk_id: string | null; company_id: string | null; name: string }>(
+    "select email, clerk_id, company_id, name from portal_users where id = $1",
+    [userId],
+  );
+  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+  const target = result.rows[0];
+  if (target.clerk_id) {
+    res.status(409).json({ message: `${target.name} already has an SSO account linked. No invitation needed.` });
+    return;
+  }
+  const companyId = target.company_id ?? req.portalUser!.companyId;
+  const companyResult = await pool.query<{ code: string }>("select code from companies where id = $1", [companyId]);
+  if (!companyResult.rows[0]) { res.status(500).json({ message: "Company not found" }); return; }
+  const origins = (process.env.REPLIT_DOMAINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const domain = origins[0] ?? req.get("host") ?? "localhost";
+  const protocol = origins[0] ? "https" : "http";
+  const redirectUrl = `${protocol}://${domain}/sign-up?code=${companyResult.rows[0].code}`;
+  try {
+    await getClerkApiClient().invitations.createInvitation({ emailAddress: target.email, redirectUrl });
+  } catch (err: any) {
+    req.log.warn({ err, userId }, "Clerk invitation failed");
+    const msg = err?.errors?.[0]?.longMessage ?? err?.message ?? "Failed to send invitation";
+    res.status(500).json({ message: msg });
+    return;
+  }
+  await audit(req.portalUser!.id, "user_invite", "user", userId, `${req.portalUser!.name} sent an SSO invitation to ${target.name}`);
+  res.json({ ok: true });
+});
+
 router.post("/admin/users/:id/reset-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const callerRole = req.portalUser!.role;
   if (callerRole !== "super_admin" && callerRole !== "admin") {

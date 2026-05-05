@@ -10,6 +10,11 @@ import type { UserRole } from "./userRole";
 
 export interface PortalUser {
   id: string;
+  /**
+   * Clerk user ID if this user has an SSO account linked, null if portal-only.
+   * @nullable
+   */
+  clerkId?: string | null;
   name: string;
   email: string;
   role: UserRole;

@@ -20,6 +20,12 @@ export const HealthCheckResponse = zod.object({
 export const GetSessionResponse = zod.object({
   user: zod.object({
     id: zod.string(),
+    clerkId: zod
+      .string()
+      .nullish()
+      .describe(
+        "Clerk user ID if this user has an SSO account linked, null if portal-only.",
+      ),
     name: zod.string(),
     email: zod.string(),
     role: zod.enum([
@@ -69,6 +75,12 @@ export const GetSessionResponse = zod.object({
   demoAccounts: zod.array(
     zod.object({
       id: zod.string(),
+      clerkId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Clerk user ID if this user has an SSO account linked, null if portal-only.",
+        ),
       name: zod.string(),
       email: zod.string(),
       role: zod.enum([
@@ -5103,6 +5115,12 @@ export const RunNotificationSweepNowResponse = zod
  */
 export const ListUsersResponseItem = zod.object({
   id: zod.string(),
+  clerkId: zod
+    .string()
+    .nullish()
+    .describe(
+      "Clerk user ID if this user has an SSO account linked, null if portal-only.",
+    ),
   name: zod.string(),
   email: zod.string(),
   role: zod.enum([
@@ -5199,6 +5217,12 @@ export const UpdateUserBody = zod.object({
 
 export const UpdateUserResponse = zod.object({
   id: zod.string(),
+  clerkId: zod
+    .string()
+    .nullish()
+    .describe(
+      "Clerk user ID if this user has an SSO account linked, null if portal-only.",
+    ),
   name: zod.string(),
   email: zod.string(),
   role: zod.enum([
@@ -5275,6 +5299,17 @@ export const GetUserTempPasswordResponse = zod.object({
 });
 
 /**
+ * @summary Send a Clerk invitation email to a portal user (super_admin only)
+ */
+export const InviteUserParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const InviteUserResponse = zod.object({
+  ok: zod.boolean(),
+});
+
+/**
  * @summary Log in with a temporary password (no Clerk account required)
  */
 export const TempLoginBody = zod.object({
@@ -5286,6 +5321,12 @@ export const TempLoginBody = zod.object({
 export const TempLoginResponse = zod.object({
   user: zod.object({
     id: zod.string(),
+    clerkId: zod
+      .string()
+      .nullish()
+      .describe(
+        "Clerk user ID if this user has an SSO account linked, null if portal-only.",
+      ),
     name: zod.string(),
     email: zod.string(),
     role: zod.enum([
@@ -5335,6 +5376,12 @@ export const TempLoginResponse = zod.object({
   demoAccounts: zod.array(
     zod.object({
       id: zod.string(),
+      clerkId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Clerk user ID if this user has an SSO account linked, null if portal-only.",
+        ),
       name: zod.string(),
       email: zod.string(),
       role: zod.enum([

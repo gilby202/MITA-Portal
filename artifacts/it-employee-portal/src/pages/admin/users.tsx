@@ -6,6 +6,7 @@ import {
   useDeleteUser,
   useGetTimeClockSettings,
   useResetUserTempPassword,
+  useInviteUser,
   getListUsersQueryKey,
   type PortalUser,
   UserRole,
@@ -18,11 +19,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Pencil, Trash2, Search, UserCircle2, KeyRound, Copy, Check, Eye, EyeOff } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, UserCircle2, KeyRound, Copy, Check, Eye, EyeOff, Mail, ShieldCheck, UserX } from "lucide-react";
 
 const ROLES = Object.values(UserRole) as string[];
 
@@ -56,6 +58,28 @@ function RoleBadge({ role }: { role: string }) {
   );
 }
 
+function AccountTypeBadge({ user }: { user: PortalUser }) {
+  if (user.clerkId) {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium border border-emerald-200 bg-emerald-50 text-emerald-700" title="SSO account linked">
+        <ShieldCheck className="h-2.5 w-2.5" /> SSO
+      </span>
+    );
+  }
+  if (user.hasTempPassword) {
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium border border-amber-200 bg-amber-50 text-amber-700" title="Has a portal-only password, no SSO">
+        <KeyRound className="h-2.5 w-2.5" /> Password
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium border border-gray-200 bg-gray-50 text-gray-500" title="No password or SSO — user cannot log in yet">
+      <UserX className="h-2.5 w-2.5" /> Not joined
+    </span>
+  );
+}
+
 function OnlineDot({ isOnline, timeoutMinutes = 30 }: { isOnline: boolean; timeoutMinutes?: number }) {
   return (
     <span
@@ -73,9 +97,10 @@ type FormData = {
   role: string;
   department: string;
   status: string;
+  sendInvite: boolean;
 };
 
-const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active" };
+const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active", sendInvite: true };
 
 function TempPasswordDialog({
   user,
@@ -160,6 +185,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
   const resetPassword = useResetUserTempPassword();
+  const inviteUser = useInviteUser();
   const qc = useQueryClient();
   const { toast } = useToast();
 
@@ -194,7 +220,7 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
   }
 
   function openEdit(u: PortalUser) {
-    setForm({ firstName: "", lastName: "", name: u.name, email: u.email, role: u.role, department: u.department, status: u.status });
+    setForm({ firstName: "", lastName: "", name: u.name, email: u.email, role: u.role, department: u.department, status: u.status, sendInvite: false });
     setEditTarget(u);
   }
 
@@ -213,14 +239,36 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
       return;
     }
     const fullName = `${form.firstName.trim()} ${form.lastName.trim()}`;
+    let createdId: string | undefined;
     try {
-      await createUser.mutateAsync({ data: { name: fullName, email: form.email, role: form.role as never, department: form.department } });
+      const created = await createUser.mutateAsync({ data: { name: fullName, email: form.email, role: form.role as never, department: form.department } });
+      createdId = created.id;
       qc.invalidateQueries({ queryKey: getListUsersQueryKey() });
       setCreateOpen(false);
       toast({ title: "User created", description: `${fullName} has been added to the portal.` });
     } catch (err: any) {
       const msg = err?.data?.message ?? err?.message ?? "Failed to create user";
       toast({ title: "Could not create user", description: msg, variant: "destructive" });
+      return;
+    }
+    if (form.sendInvite && createdId) {
+      try {
+        await inviteUser.mutateAsync({ id: createdId });
+        toast({ title: "Invite sent", description: `An SSO invitation email was sent to ${form.email}.` });
+      } catch (err: any) {
+        const msg = err?.data?.message ?? err?.message ?? "Invitation failed";
+        toast({ title: "User created, but invite failed", description: msg, variant: "destructive" });
+      }
+    }
+  }
+
+  async function sendInvite(u: PortalUser) {
+    try {
+      await inviteUser.mutateAsync({ id: u.id });
+      toast({ title: "Invite sent", description: `An SSO invitation email was sent to ${u.email}.` });
+    } catch (err: any) {
+      const msg = err?.data?.message ?? err?.message ?? "Invitation failed";
+      toast({ title: "Could not send invite", description: msg, variant: "destructive" });
     }
   }
 
@@ -340,16 +388,12 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
                         <span className="font-medium text-sm truncate">{u.name}</span>
                       </UserLink>
                       <RoleBadge role={u.role} />
+                      <AccountTypeBadge user={u} />
                       {u.id === currentUserId && (
                         <span className="text-xs text-muted-foreground font-medium">(You)</span>
                       )}
                       {u.status === "disabled" && (
                         <Badge variant="destructive" className="text-xs">Disabled</Badge>
-                      )}
-                      {u.hasTempPassword && (
-                        <Badge variant="outline" className="text-xs gap-1 border-amber-300 text-amber-700 bg-amber-50">
-                          <KeyRound className="h-2.5 w-2.5" /> Temp password set
-                        </Badge>
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground truncate">{u.email} · {u.department}</div>
@@ -396,6 +440,18 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
                         <KeyRound className="h-3.5 w-3.5" />
                       </Button>
                     )}
+                    {currentUserRole === "super_admin" && u.id !== currentUserId && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className={`h-7 w-7 ${u.clerkId ? "text-muted-foreground/30 cursor-not-allowed" : "text-blue-500 hover:text-blue-600"}`}
+                        onClick={() => !u.clerkId && sendInvite(u)}
+                        disabled={!!u.clerkId || inviteUser.isPending}
+                        title={u.clerkId ? "Already using SSO — no invite needed" : "Send SSO invitation email"}
+                      >
+                        <Mail className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
 
                     <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
                       <Pencil className="h-3.5 w-3.5" />
@@ -428,10 +484,28 @@ export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: s
           </DialogHeader>
           <div className="space-y-4 py-2">
             <UserFormFields form={form} setField={setField} showStatus={false} splitName />
+            <div className="flex items-start gap-3 rounded-lg border bg-muted/30 px-3 py-2.5">
+              <Checkbox
+                id="send-invite"
+                checked={form.sendInvite}
+                onCheckedChange={(checked) => setForm((f) => ({ ...f, sendInvite: !!checked }))}
+                className="mt-0.5"
+              />
+              <div className="space-y-0.5">
+                <label htmlFor="send-invite" className="text-sm font-medium leading-none cursor-pointer">
+                  Send invite email
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  Clerk will email this user a secure sign-up link. Once they sign up, their account links automatically.
+                </p>
+              </div>
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={submitCreate} disabled={createUser.isPending}>Create User</Button>
+            <Button onClick={submitCreate} disabled={createUser.isPending || inviteUser.isPending}>
+              {form.sendInvite ? "Create & Send Invite" : "Create User"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

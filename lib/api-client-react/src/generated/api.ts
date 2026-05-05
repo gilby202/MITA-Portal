@@ -102,6 +102,7 @@ import type {
   GlobalSearchParams,
   GlobalSearchResults,
   HealthStatus,
+  InviteResult,
   LeaderboardExclusion,
   LeaderboardExclusionInput,
   LeaderboardSettings,
@@ -13797,6 +13798,90 @@ export function useGetUserTempPassword<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * @summary Send a Clerk invitation email to a portal user (super_admin only)
+ */
+export const getInviteUserUrl = (id: string) => {
+  return `/api/admin/users/${id}/invite`;
+};
+
+export const inviteUser = async (
+  id: string,
+  options?: RequestInit,
+): Promise<InviteResult> => {
+  return customFetch<InviteResult>(getInviteUserUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getInviteUserMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof inviteUser>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof inviteUser>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["inviteUser"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof inviteUser>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return inviteUser(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type InviteUserMutationResult = NonNullable<
+  Awaited<ReturnType<typeof inviteUser>>
+>;
+
+export type InviteUserMutationError = ErrorType<void>;
+
+/**
+ * @summary Send a Clerk invitation email to a portal user (super_admin only)
+ */
+export const useInviteUser = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof inviteUser>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof inviteUser>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getInviteUserMutationOptions(options));
+};
 
 /**
  * @summary Log in with a temporary password (no Clerk account required)

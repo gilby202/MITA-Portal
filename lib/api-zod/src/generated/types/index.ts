@@ -124,6 +124,7 @@ export * from "./globalCompany";
 export * from "./globalSearchParams";
 export * from "./globalSearchResults";
 export * from "./healthStatus";
+export * from "./inviteResult";
 export * from "./leaderboardCategory";
 export * from "./leaderboardCategoryDirection";
 export * from "./leaderboardCategoryMeta";

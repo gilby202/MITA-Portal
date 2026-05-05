@@ -28,7 +28,7 @@ export function SetPasswordPage() {
     }
     setIsLoading(true);
     try {
-      await setPortalPassword({ newPassword });
+      await setPortalPassword({ password: newPassword, confirmPassword: newPassword });
       await queryClient.invalidateQueries({ queryKey: getGetSessionQueryKey() });
     } catch {
       setError("Something went wrong. Please try again.");
