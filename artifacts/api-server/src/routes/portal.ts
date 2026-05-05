@@ -2505,16 +2505,29 @@ async function doSeed() {
           cleanSlateFailures.push(companyId);
         }
       }
-      // Safety net: delete any portal_users left in non-co-demo companies
-      // (e.g. orphans from a partial wipeTenantData). Admin context bypasses RLS.
-      await withAdminContext(() =>
-        pool.query("delete from portal_users where company_id != 'co-demo'"),
-      );
-      // Fail-fast: do NOT set the marker (or seeded=true) if cleanup failed.
-      // Next boot will retry. Matches seedCompanyDefaults error-collection pattern.
+      // Fail-fast: do NOT set the marker (or seeded=true) if any tenant removal failed.
       if (cleanSlateFailures.length > 0) {
         throw new Error(
           `production-clean-slate: failed to remove ${cleanSlateFailures.length} tenant(s): ${cleanSlateFailures.join(", ")} — next boot will retry`,
+        );
+      }
+      // Safety net: delete any portal_users left in non-co-demo companies
+      // (orphans from a partial wipeTenantData), and any co-demo users that are
+      // not Kyle's u-super row. Admin context bypasses RLS for both deletes.
+      await withAdminContext(async () => {
+        await pool.query("delete from portal_users where company_id != 'co-demo'");
+        await pool.query("delete from portal_users where company_id = 'co-demo' and id != 'u-super'");
+      });
+      // Post-cleanup invariant: exactly one company and exactly one user must remain.
+      const companyCount = await _origPoolQuery<{ n: string }>("select count(*)::text as n from companies");
+      const userCount = await withAdminContext(() =>
+        pool.query<{ n: string }>("select count(*)::text as n from portal_users"),
+      );
+      const nCompanies = parseInt(companyCount.rows[0]?.n ?? "0", 10);
+      const nUsers = parseInt(userCount.rows[0]?.n ?? "0", 10);
+      if (nCompanies !== 1 || nUsers !== 1) {
+        throw new Error(
+          `production-clean-slate: invariant failed after wipe — expected 1 company and 1 user, got ${nCompanies} companies and ${nUsers} users — next boot will retry`,
         );
       }
       // Stamp the marker under co-demo so this wipe never runs again.
@@ -2529,52 +2542,59 @@ async function doSeed() {
       logger.info("production-clean-slate: one-time tenant wipe already done, skipping");
     }
 
-    // ── (b) Idempotent Clerk account provisioning (runs every boot) ────────
-    // Best-effort: Clerk outage during boot must not prevent the server from
-    // starting. Errors are logged prominently and retried on next boot.
+    // ── (b) Clerk account provisioning — fail-fast if secrets are absent ─────
+    // Runs every boot (idempotent). Throws to prevent seeded=true if Kyle cannot
+    // be linked, because a production boot with a broken login state is worse
+    // than a boot that retries next deploy. If Clerk is transiently unavailable
+    // after the account is already linked, the error surfaces as a startup failure
+    // so operations knows to investigate before traffic is served.
     const adminPassword = process.env.PRODUCTION_ADMIN_PASSWORD;
-    if (adminPassword && process.env.CLERK_SECRET_KEY) {
-      try {
-        const clerk = getClerkApiClient();
-        const kylesEmail = "kyle.gilbert@myitassistance.com";
-
-        // Check if a Clerk account for this email already exists.
-        const existing = await clerk.users.getUserList({ emailAddress: [kylesEmail] });
-        let clerkUserId: string;
-
-        if (existing.data.length > 0) {
-          clerkUserId = existing.data[0].id;
-          logger.info({ clerkUserId }, "production-clean-slate: Clerk account already exists for Kyle");
-        } else {
-          // Create Kyle's Clerk account with his permanent password.
-          const created = await clerk.users.createUser({
-            emailAddress: [kylesEmail],
-            password: adminPassword,
-            firstName: "Kyle",
-            lastName: "Gilbert",
-            skipPasswordChecks: false,
-          });
-          clerkUserId = created.id;
-          logger.info({ clerkUserId }, "production-clean-slate: created Clerk account for Kyle");
-        }
-
-        // Link the Clerk ID to Kyle's portal_users row (no-op if already set).
-        await withAdminContext(() =>
-          pool.query(
-            "update portal_users set clerk_id = $1 where id = 'u-super' and (clerk_id is null or clerk_id != $1)",
-            [clerkUserId],
-          ),
-        );
-        logger.info({ clerkUserId }, "production-clean-slate: clerk_id linked to u-super");
-      } catch (err) {
-        // Log prominently but don't abort startup. Next boot retries.
-        logger.error({ err }, "production-clean-slate: WARN — failed to provision Kyle Clerk account; login may not work until resolved");
-      }
-    } else {
-      logger.warn(
-        "production-clean-slate: PRODUCTION_ADMIN_PASSWORD or CLERK_SECRET_KEY not set — skipping Kyle Clerk provisioning",
+    if (!adminPassword || !process.env.CLERK_SECRET_KEY) {
+      throw new Error(
+        "production-clean-slate: PRODUCTION_ADMIN_PASSWORD or CLERK_SECRET_KEY is not set — cannot provision Kyle Clerk account; set the secrets and redeploy",
       );
     }
+    const clerk = getClerkApiClient();
+    const kylesEmail = "kyle.gilbert@myitassistance.com";
+
+    // Check whether a Clerk account already exists for this email.
+    const existing = await clerk.users.getUserList({ emailAddress: [kylesEmail] });
+    let clerkUserId: string;
+    if (existing.data.length > 0) {
+      clerkUserId = existing.data[0].id;
+      logger.info({ clerkUserId }, "production-clean-slate: Clerk account already exists for Kyle");
+    } else {
+      const created = await clerk.users.createUser({
+        emailAddress: [kylesEmail],
+        password: adminPassword,
+        firstName: "Kyle",
+        lastName: "Gilbert",
+        skipPasswordChecks: false,
+      });
+      clerkUserId = created.id;
+      logger.info({ clerkUserId }, "production-clean-slate: created Clerk account for Kyle");
+    }
+
+    // Link the Clerk ID to Kyle's portal_users row (no-op if already correct).
+    await withAdminContext(() =>
+      pool.query(
+        "update portal_users set clerk_id = $1 where id = 'u-super' and (clerk_id is null or clerk_id != $1)",
+        [clerkUserId],
+      ),
+    );
+
+    // Final invariant: confirm the link was actually persisted.
+    const linkedRow = await withAdminContext(() =>
+      pool.query<{ clerk_id: string | null }>(
+        "select clerk_id from portal_users where id = 'u-super'",
+      ),
+    );
+    if (linkedRow.rows[0]?.clerk_id !== clerkUserId) {
+      throw new Error(
+        "production-clean-slate: u-super.clerk_id was not persisted correctly — next boot will retry",
+      );
+    }
+    logger.info({ clerkUserId }, "production-clean-slate: clerk_id linked and verified on u-super");
   }
 
   seeded = true;
