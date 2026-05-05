@@ -2474,12 +2474,17 @@ async function doSeed() {
   // This block is a no-op in NODE_ENV !== "production".
   if (process.env.NODE_ENV === "production") {
     // ── (a) One-time tenant wipe ──────────────────────────────────────────
-    // app_settings is a global (non-tenant) key-value table seeded above.
-    // The marker key is versioned so a future deliberate re-run can use v2.
+    // app_settings is PER-TENANT (PK: company_id, key). We store the marker
+    // under company_id='co-demo' so it lives in the home tenant and is not
+    // deleted by the wipe. All reads/writes use withTenantContext('co-demo')
+    // so RLS and the company_id auto-stamp trigger fire correctly.
+    // The marker key is versioned so a deliberate future re-run can use v2.
     const CLEAN_SLATE_MARKER = "production_clean_slate_v1";
-    const markerRow = await _origPoolQuery<{ value: string }>(
-      "select value from app_settings where key = $1",
-      [CLEAN_SLATE_MARKER],
+    const markerRow = await withTenantContext("co-demo", () =>
+      pool.query<{ value: string }>(
+        "select value from app_settings where key = $1 and company_id = 'co-demo'",
+        [CLEAN_SLATE_MARKER],
+      ),
     );
     if (!markerRow.rows[0]) {
       logger.info("production-clean-slate: running one-time tenant wipe");
@@ -2512,10 +2517,12 @@ async function doSeed() {
           `production-clean-slate: failed to remove ${cleanSlateFailures.length} tenant(s): ${cleanSlateFailures.join(", ")} — next boot will retry`,
         );
       }
-      // Stamp the marker so this wipe never runs again on subsequent boots.
-      await pool.query(
-        "insert into app_settings (key, value, updated_at) values ($1, $2, now()) on conflict (key) do update set value = excluded.value, updated_at = now()",
-        [CLEAN_SLATE_MARKER, new Date().toISOString()],
+      // Stamp the marker under co-demo so this wipe never runs again.
+      await withTenantContext("co-demo", () =>
+        pool.query(
+          "insert into app_settings (key, value, updated_at) values ($1, $2, now()) on conflict (company_id, key) do update set value = excluded.value, updated_at = now()",
+          [CLEAN_SLATE_MARKER, new Date().toISOString()],
+        ),
       );
       logger.info("production-clean-slate: one-time tenant wipe complete; marker set");
     } else {
