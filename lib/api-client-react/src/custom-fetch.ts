@@ -383,21 +383,10 @@ export async function customFetch<T = unknown>(
   // Attach bearer token when an auth getter is configured and no
   // Authorization header has been explicitly provided.
   if (_authTokenGetter && !headers.has("authorization")) {
-    try {
-      const token = await _authTokenGetter();
-      if (token) {
-        headers.set("authorization", `Bearer ${token}`);
-      } else {
-        // eslint-disable-next-line no-console
-        console.warn("[AUTH-DIAG] token getter returned null/empty for", method, resolveUrl(input));
-      }
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error("[AUTH-DIAG] token getter threw for", method, resolveUrl(input), err);
+    const token = await _authTokenGetter();
+    if (token) {
+      headers.set("authorization", `Bearer ${token}`);
     }
-  } else if (!_authTokenGetter && !headers.has("authorization")) {
-    // eslint-disable-next-line no-console
-    console.warn("[AUTH-DIAG] no token getter configured for", method, resolveUrl(input));
   }
 
   const requestInfo = { method, url: resolveUrl(input) };

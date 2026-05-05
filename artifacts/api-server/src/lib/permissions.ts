@@ -29,8 +29,6 @@ export type PortalUser = {
   globalSuperAdmin?: boolean;
   monitoringAcknowledgedAt?: string | null;
   hasTempPassword?: boolean;
-  hasPassword?: boolean;
-  mustChangePassword?: boolean;
 };
 
 export type AuthedRequest = Request & {

@@ -20,12 +20,6 @@ export const HealthCheckResponse = zod.object({
 export const GetSessionResponse = zod.object({
   user: zod.object({
     id: zod.string(),
-    clerkId: zod
-      .string()
-      .nullish()
-      .describe(
-        "Clerk user ID if this user has an SSO account linked, null if portal-only.",
-      ),
     name: zod.string(),
     email: zod.string(),
     role: zod.enum([
@@ -64,29 +58,11 @@ export const GetSessionResponse = zod.object({
       .describe(
         "True if this user currently has a temporary password set by an admin.",
       ),
-    hasPassword: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
-      ),
-    mustChangePassword: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
-      ),
   }),
   permissions: zod.array(zod.string()),
   demoAccounts: zod.array(
     zod.object({
       id: zod.string(),
-      clerkId: zod
-        .string()
-        .nullish()
-        .describe(
-          "Clerk user ID if this user has an SSO account linked, null if portal-only.",
-        ),
       name: zod.string(),
       email: zod.string(),
       role: zod.enum([
@@ -124,18 +100,6 @@ export const GetSessionResponse = zod.object({
         .optional()
         .describe(
           "True if this user currently has a temporary password set by an admin.",
-        ),
-      hasPassword: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
-        ),
-      mustChangePassword: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
         ),
     }),
   ),
@@ -5127,12 +5091,6 @@ export const RunNotificationSweepNowResponse = zod
  */
 export const ListUsersResponseItem = zod.object({
   id: zod.string(),
-  clerkId: zod
-    .string()
-    .nullish()
-    .describe(
-      "Clerk user ID if this user has an SSO account linked, null if portal-only.",
-    ),
   name: zod.string(),
   email: zod.string(),
   role: zod.enum([
@@ -5170,18 +5128,6 @@ export const ListUsersResponseItem = zod.object({
     .optional()
     .describe(
       "True if this user currently has a temporary password set by an admin.",
-    ),
-  hasPassword: zod
-    .boolean()
-    .optional()
-    .describe(
-      "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
-    ),
-  mustChangePassword: zod
-    .boolean()
-    .optional()
-    .describe(
-      "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
     ),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
@@ -5235,12 +5181,6 @@ export const UpdateUserBody = zod.object({
 
 export const UpdateUserResponse = zod.object({
   id: zod.string(),
-  clerkId: zod
-    .string()
-    .nullish()
-    .describe(
-      "Clerk user ID if this user has an SSO account linked, null if portal-only.",
-    ),
   name: zod.string(),
   email: zod.string(),
   role: zod.enum([
@@ -5279,18 +5219,6 @@ export const UpdateUserResponse = zod.object({
     .describe(
       "True if this user currently has a temporary password set by an admin.",
     ),
-  hasPassword: zod
-    .boolean()
-    .optional()
-    .describe(
-      "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
-    ),
-  mustChangePassword: zod
-    .boolean()
-    .optional()
-    .describe(
-      "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
-    ),
 });
 
 /**
@@ -5323,17 +5251,6 @@ export const GetUserTempPasswordResponse = zod.object({
 });
 
 /**
- * @summary Send a Clerk invitation email to a portal user (super_admin only)
- */
-export const InviteUserParams = zod.object({
-  id: zod.coerce.string(),
-});
-
-export const InviteUserResponse = zod.object({
-  ok: zod.boolean(),
-});
-
-/**
  * @summary Log in with a temporary password (no Clerk account required)
  */
 export const TempLoginBody = zod.object({
@@ -5345,12 +5262,6 @@ export const TempLoginBody = zod.object({
 export const TempLoginResponse = zod.object({
   user: zod.object({
     id: zod.string(),
-    clerkId: zod
-      .string()
-      .nullish()
-      .describe(
-        "Clerk user ID if this user has an SSO account linked, null if portal-only.",
-      ),
     name: zod.string(),
     email: zod.string(),
     role: zod.enum([
@@ -5389,29 +5300,11 @@ export const TempLoginResponse = zod.object({
       .describe(
         "True if this user currently has a temporary password set by an admin.",
       ),
-    hasPassword: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
-      ),
-    mustChangePassword: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
-      ),
   }),
   permissions: zod.array(zod.string()),
   demoAccounts: zod.array(
     zod.object({
       id: zod.string(),
-      clerkId: zod
-        .string()
-        .nullish()
-        .describe(
-          "Clerk user ID if this user has an SSO account linked, null if portal-only.",
-        ),
       name: zod.string(),
       email: zod.string(),
       role: zod.enum([
@@ -5450,18 +5343,6 @@ export const TempLoginResponse = zod.object({
         .describe(
           "True if this user currently has a temporary password set by an admin.",
         ),
-      hasPassword: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO.",
-        ),
-      mustChangePassword: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
-        ),
     }),
   ),
   impersonatedBy: zod.string().nullish(),
@@ -5474,20 +5355,6 @@ export const TempLoginResponse = zod.object({
     .describe(
       "Set when a Global Super Admin is viewing a different company via its code.",
     ),
-});
-
-/**
- * @summary Set a permanent password for a portal-session user (called after first temp-password login)
- */
-export const setPortalPasswordBodyPasswordMin = 8;
-
-export const SetPortalPasswordBody = zod.object({
-  password: zod.string().min(setPortalPasswordBodyPasswordMin),
-  confirmPassword: zod.string(),
-});
-
-export const SetPortalPasswordResponse = zod.object({
-  ok: zod.boolean(),
 });
 
 /**

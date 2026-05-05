@@ -35,7 +35,6 @@ import {
   Award,
   Eye,
   Settings,
-  KeyRound,
   type LucideIcon,
 } from "lucide-react";
 import { useState, useEffect } from "react";
@@ -50,7 +49,6 @@ import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityMonitoringIndicator } from "@/components/activity-monitoring-indicator";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
-import { SetPermanentPasswordDialog } from "@/components/set-permanent-password-dialog";
 import {
   useGetBranding,
   useGetMyCompany,
@@ -140,8 +138,7 @@ function SidebarGroup({
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [setPasswordOpen, setSetPasswordOpen] = useState(false);
-  const { user, isSignedIn } = useUser();
+  const { user } = useUser();
   const { signOut } = useClerk();
   const logout = useLogout();
   const { data: session } = useGetSession();
@@ -175,18 +172,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      // If Clerk says we're signed in but the backend returned 401, this is
-      // most likely a startup race (the bearer token wasn't ready yet) or a
-      // real backend lookup miss — NOT a session expiration. Aggressively
-      // signing out here causes a redirect loop where the user can never
-      // reach the portal. Let the user stay on the page so the failing query
-      // can retry once getToken() is available, and so we can surface the
-      // real error instead of bouncing back to the landing page.
-      if (isSignedIn) return;
       signOut(() => setLocation("/"));
     });
     return () => setUnauthorizedHandler(null);
-  }, [signOut, setLocation, isSignedIn]);
+  }, [signOut, setLocation]);
 
   // Auto-close the mobile drawer when the viewport reaches the desktop
   // breakpoint, so the sidebarOpen state doesn't linger after a resize and
@@ -743,49 +732,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         )}
-
-        {/* Temporary-access banner — shown when the user is signed in via temp
-            password (portal_session cookie) rather than a full Clerk account. */}
-        {!user && session?.user && (
-          <div
-            className="flex items-center justify-between gap-3 px-4 py-2 bg-blue-50 border-b border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 shrink-0"
-            data-testid="banner-temp-access"
-          >
-            <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300 text-sm font-medium min-w-0">
-              <KeyRound className="h-4 w-4 shrink-0" />
-              <span className="truncate">
-                You&apos;re signed in with a <strong>temporary password</strong>. Set up permanent access to keep using the portal.
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={() => setSetPasswordOpen(true)}
-                className="text-xs font-semibold px-3 py-1 rounded-md bg-blue-200 hover:bg-blue-300 dark:bg-blue-800 dark:hover:bg-blue-700 text-blue-900 dark:text-blue-100 transition-colors whitespace-nowrap"
-                data-testid="button-temp-access-set-password"
-              >
-                Set password
-              </button>
-              <button
-                onClick={() => {
-                  const code = (() => {
-                    try { return window.localStorage.getItem("portalCompanyCode") ?? ""; } catch { return ""; }
-                  })();
-                  const url = code ? `/sign-in?code=${encodeURIComponent(code)}` : "/sign-in";
-                  setLocation(url);
-                }}
-                className="text-xs font-semibold px-3 py-1 rounded-md bg-blue-100 hover:bg-blue-200 dark:bg-blue-900 dark:hover:bg-blue-800 text-blue-900 dark:text-blue-100 transition-colors whitespace-nowrap"
-                data-testid="button-temp-access-link-account"
-              >
-                Link SSO account
-              </button>
-            </div>
-          </div>
-        )}
-
-        <SetPermanentPasswordDialog
-          open={setPasswordOpen}
-          onOpenChange={setSetPasswordOpen}
-        />
 
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-gray-50 dark:bg-gray-900 p-3 sm:p-6 lg:p-8">
           <div className="mx-auto w-full min-w-0 max-w-[1400px]">

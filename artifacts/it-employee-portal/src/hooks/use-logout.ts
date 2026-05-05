@@ -1,18 +1,16 @@
 import { useCallback } from "react";
-import { useClerk, useUser } from "@clerk/react";
+import { useClerk } from "@clerk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   clockOut,
   stopTicketWork,
   listTickets,
   logoutSession,
-  tempLogout,
   getGetTimeClockStatusQueryKey,
 } from "@workspace/api-client-react";
 
 export function useLogout() {
   const { signOut } = useClerk();
-  const { isSignedIn } = useUser();
   const qc = useQueryClient();
 
   return useCallback(
@@ -40,16 +38,6 @@ export function useLogout() {
         /* best effort — audit row is non-critical */
       }
 
-      // Clear the portal_session cookie for temp-password logins. This is a
-      // no-op for Clerk-authenticated users since they have no portal cookie.
-      if (!isSignedIn) {
-        try {
-          await tempLogout();
-        } catch {
-          /* best effort */
-        }
-      }
-
       qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
       qc.invalidateQueries({
         predicate: (q) =>
@@ -57,7 +45,7 @@ export function useLogout() {
           (q.queryKey[0] as string).startsWith("/api/tickets"),
       });
 
-      // Clear stored selections so the next visit returns to the picker.
+      // Clear the demo user selection so the next visit returns to the picker.
       let wasDemoUser = false;
       try {
         wasDemoUser = !!window.localStorage.getItem("portalDemoUserId");
@@ -69,17 +57,16 @@ export function useLogout() {
       } catch { /* ignore */ }
       qc.clear();
 
-      // Users without a Clerk session (demo users and portal_session / temp-password
-      // logins) have no Clerk token to revoke, so signOut's callback may never
-      // fire. Run the post-signout navigation immediately and ask Clerk to tidy up
-      // any stale state in the background.
-      if (wasDemoUser || !isSignedIn) {
+      if (wasDemoUser) {
+        // Demo users have no Clerk session, so signOut's callback may never fire.
+        // Run the post-signout navigation immediately, then ask Clerk to sign out
+        // any leftover session in the background.
         afterSignOut?.();
         try { signOut(); } catch { /* no-op */ }
       } else {
         signOut(afterSignOut);
       }
     },
-    [signOut, isSignedIn, qc]
+    [signOut, qc]
   );
 }

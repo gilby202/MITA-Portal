@@ -10,11 +10,6 @@ import type { UserRole } from "./userRole";
 
 export interface PortalUser {
   id: string;
-  /**
-   * Clerk user ID if this user has an SSO account linked, null if portal-only.
-   * @nullable
-   */
-  clerkId?: string | null;
   name: string;
   email: string;
   role: UserRole;
@@ -32,8 +27,4 @@ export interface PortalUser {
   monitoringAcknowledgedAt?: string | null;
   /** True if this user currently has a temporary password set by an admin. */
   hasTempPassword?: boolean;
-  /** True if this user has any portal-only password (temporary or permanent). False means the user cannot log in without SSO. */
-  hasPassword?: boolean;
-  /** True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password. */
-  mustChangePassword?: boolean;
 }

@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
-import bcrypt from "bcryptjs";
 import archiver from "archiver";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getAuth, createClerkClient } from "@clerk/express";
@@ -126,8 +125,6 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     globalSuperAdmin: Boolean(row.global_super_admin),
     monitoringAcknowledgedAt: iso(row.monitoring_acknowledged_at),
     hasTempPassword: Boolean(row.temp_password),
-    hasPassword: Boolean(row.temp_password) || Boolean(row.password_hash),
-    mustChangePassword: Boolean(row.must_change_password),
   };
 }
 
@@ -2288,13 +2285,11 @@ async function doSeed() {
       on portal_users (company_id, lower(email))
   `);
 
-  // Future objects created by the current DB owner in this schema will also
-  // be accessible to portal_app (e.g. tables added in future seed() iterations).
-  // We omit "for role X" so it applies to the current session user, which works
-  // regardless of whether the DB owner is named "postgres", "neondb_owner", etc.
-  await pool.query(`alter default privileges in schema public grant all on tables to portal_app`);
-  await pool.query(`alter default privileges in schema public grant all on sequences to portal_app`);
-  await pool.query(`alter default privileges in schema public grant execute on functions to portal_app`);
+  // Future objects created by postgres in this schema will also be accessible
+  // to portal_app (e.g. tables added in future seed() iterations).
+  await pool.query(`alter default privileges for role postgres in schema public grant all on tables to portal_app`);
+  await pool.query(`alter default privileges for role postgres in schema public grant all on sequences to portal_app`);
+  await pool.query(`alter default privileges for role postgres in schema public grant execute on functions to portal_app`);
 
   // ── Composite PK migrations for per-company settings tables ────────────
   // These tables were created with single-column PKs before multi-tenancy.
@@ -2367,9 +2362,6 @@ async function doSeed() {
 
   // 0. Add temp_password column for admin-generated one-time passwords.
   await pool.query("alter table portal_users add column if not exists temp_password text");
-  // Add permanent password columns for portal-only users.
-  await pool.query("alter table portal_users add column if not exists password_hash text");
-  await pool.query("alter table portal_users add column if not exists must_change_password boolean not null default false");
 
   // 1. Add global_super_admin flag to portal_users.
   await pool.query("alter table portal_users add column if not exists global_super_admin boolean not null default false");
@@ -2583,93 +2575,36 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
       );
       if (result.rows[0]) { user = userRow(result.rows[0]); freshClerkAuth = true; }
 
-      // 2. Email auto-link (first sign-in) + stale clerk_id recovery.
-      //    Narrow by company when a code was provided to avoid accidentally
-      //    binding to another tenant's row.
+      // 2. Email auto-link (first sign-in). Narrow by company when a code was
+      //    provided to avoid accidentally binding to another tenant's row.
       if (!user) {
-        let primaryEmail: string | undefined;
         try {
           const clerkUser = await getClerkApiClient().users.getUser(auth.userId);
-          primaryEmail = clerkUser.emailAddresses.find(
+          const primaryEmail = clerkUser.emailAddresses.find(
             (e) => e.id === clerkUser.primaryEmailAddressId,
           )?.emailAddress;
-        } catch (err) {
-          logger.warn({ err }, "Clerk user fetch failed during auth");
-        }
-
-        if (primaryEmail) {
-          // 2a. Standard first-login: row exists with clerk_id IS NULL.
-          const linkSql = requestedCompanyId
-            ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
-            : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
-          const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
-          const emailResult = await pool.query(linkSql, linkParams);
-          if (emailResult.rows.length === 1) {
-            await pool.query("update portal_users set clerk_id = $1 where id = $2", [
-              auth.userId,
-              emailResult.rows[0].id,
-            ]);
-            user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
-            freshClerkAuth = true;
-          }
-
-          // 2b. Stale clerk_id recovery: row has a DIFFERENT clerk_id — the old
-          //     Clerk account may have been deleted (e.g. admin wiped & recreated
-          //     the user, or the user accepted a Clerk invitation under a new ID).
-          //     Only re-link when Clerk explicitly confirms the stored ID is gone
-          //     (404 / resource_not_found), not for transient network errors.
-          if (!user) {
-            try {
-              const staleSql = requestedCompanyId
-                ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is not null and clerk_id != $3 and status = 'active'"
-                : "select * from portal_users where email = $1 and clerk_id is not null and clerk_id != $2 and status = 'active'";
-              const staleParams = requestedCompanyId
-                ? [primaryEmail, requestedCompanyId, auth.userId]
-                : [primaryEmail, auth.userId];
-              const staleResult = await pool.query(staleSql, staleParams);
-              if (staleResult.rows.length === 1) {
-                const staleClerkId: string = staleResult.rows[0].clerk_id;
-                let oldUserGone = false;
-                try {
-                  await getClerkApiClient().users.getUser(staleClerkId);
-                } catch (staleErr: any) {
-                  const code: string = staleErr?.errors?.[0]?.code ?? "";
-                  if (staleErr?.status === 404 || code === "resource_not_found") {
-                    oldUserGone = true;
-                  }
-                }
-                if (oldUserGone) {
-                  await pool.query("update portal_users set clerk_id = $1 where id = $2", [
-                    auth.userId,
-                    staleResult.rows[0].id,
-                  ]);
-                  user = userRow({ ...staleResult.rows[0], clerk_id: auth.userId });
-                  freshClerkAuth = true;
-                  logger.info(
-                    { oldClerkId: staleClerkId, newClerkId: auth.userId, userId: staleResult.rows[0].id },
-                    "Re-linked portal user after stale Clerk account detected",
-                  );
-                }
-              }
-            } catch (err) {
-              logger.warn({ err }, "Stale clerk_id recovery check failed");
+          if (primaryEmail) {
+            const linkSql = requestedCompanyId
+              ? "select * from portal_users where email = $1 and company_id = $2 and clerk_id is null and status = 'active'"
+              : "select * from portal_users where email = $1 and clerk_id is null and status = 'active'";
+            const linkParams = requestedCompanyId ? [primaryEmail, requestedCompanyId] : [primaryEmail];
+            const emailResult = await pool.query(linkSql, linkParams);
+            if (emailResult.rows.length === 1) {
+              await pool.query("update portal_users set clerk_id = $1 where id = $2", [
+                auth.userId,
+                emailResult.rows[0].id,
+              ]);
+              user = userRow({ ...emailResult.rows[0], clerk_id: auth.userId });
+              freshClerkAuth = true;
             }
           }
+        } catch (err) {
+          logger.warn({ err }, "Clerk email auto-link failed");
         }
       }
     }
 
     if (!user) {
-      const diag = {
-        path: req.path,
-        hasAuthUserId: Boolean(auth?.userId),
-        authUserId: auth?.userId ?? null,
-        requestedCompanyCode: req.headers["x-company-code"] ?? null,
-        requestedCompanyId: requestedCompanyId ?? null,
-        hasPortalSessionCookie: Boolean((req as any).cookies?.[PORTAL_SESSION_COOKIE]),
-        hasAuthHeader: Boolean(req.headers["authorization"]),
-      };
-      console.error("[AUTH-DIAG] bail 401:", JSON.stringify(diag));
       return { type: "bail", status: 401, message: "Not authenticated for portal" };
     }
 
@@ -3381,34 +3316,22 @@ router.post("/auth/temp-login", async (req, res) => {
   );
 
   const row = userRes.rows[0];
-
-  // ── 1. Check plaintext temp_password (one-time use) ──────────────────────
   const stored = row?.temp_password ?? "";
-  const passLen = Math.max(password.length, stored.length, 1);
+  // Always perform comparison to prevent timing-based user enumeration.
+  const passLen = Math.max(password.length, stored.length);
   const padPass = password.padEnd(passLen, "\0");
   const padStored = stored.padEnd(passLen, "\0");
-  const tempMatch = stored.length > 0 && timingSafeEqual(Buffer.from(padPass), Buffer.from(padStored));
+  const match = stored.length > 0 && timingSafeEqual(Buffer.from(padPass), Buffer.from(padStored));
 
-  // ── 2. Check permanent password_hash (bcrypt) if temp didn't match ───────
-  let permMatch = false;
-  if (!tempMatch && row?.password_hash) {
-    permMatch = await bcrypt.compare(password, row.password_hash);
-  } else if (!tempMatch) {
-    // Dummy compare to normalise timing when no hash exists, preventing user enumeration.
-    await bcrypt.compare(password, "$2b$12$dummyhashfortimingnopexxx000000000000000000");
-  }
-
-  if (!row || (!tempMatch && !permMatch)) {
-    res.status(401).json({ message: "Invalid email or password" });
+  if (!row || !match) {
+    res.status(401).json({ message: "Invalid email or temporary password" });
     return;
   }
 
-  if (tempMatch) {
-    // One-time temp password consumed — clear it and require a permanent password to be set.
-    await withAdminContext(() =>
-      pool.query("update portal_users set temp_password = null, must_change_password = true where id = $1", [row.id]),
-    );
-  }
+  // Clear temp_password so it can only be used once.
+  await withAdminContext(() =>
+    pool.query("update portal_users set temp_password = null where id = $1", [row.id]),
+  );
 
   const token = signPortalSession(row.id);
   res.cookie(PORTAL_SESSION_COOKIE, token, {
@@ -3419,17 +3342,15 @@ router.post("/auth/temp-login", async (req, res) => {
     path: "/",
   });
 
-  // Reflect changes (cleared temp_password, updated must_change_password) in the response.
-  const updatedRow = tempMatch
-    ? { ...row, temp_password: null, must_change_password: true }
-    : row;
-  const user = userRow(updatedRow);
-  await withTenantContext(row.company_id, () =>
-    audit(user.id, "login", "user", user.id, `${user.name} signed in via ${tempMatch ? "temporary" : "permanent"} password`),
+  const user = userRow({ ...row, temp_password: null });
+  const permRes = await pool.query<{ permission: string }>(
+    "select permission from role_permissions where role = $1",
+    [user.role],
   );
+  await audit(user.id, "login", "user", user.id, `${user.name} signed in via temporary password`);
   res.json(api.GetSessionResponse.parse({
     user,
-    permissions: rolePermissions[user.role as keyof typeof rolePermissions] ?? [],
+    permissions: permRes.rows.map((r) => r.permission),
     demoAccounts: [],
     impersonatedBy: null,
     gsaViewingCompany: null,
@@ -3442,42 +3363,6 @@ router.post("/auth/temp-logout", (_req, res) => {
 });
 
 router.use(currentUser);
-
-// ── Set permanent password — authenticated portal_session route ──────────────
-// Allows a user authenticated via temp-password (portal_session cookie) to
-// set a bcrypt-hashed permanent password so they can log in without needing
-// an admin-issued temp password in the future.
-router.post("/auth/set-password", async (req: AuthedRequest, res) => {
-  const user = req.portalUser;
-  if (!user) { res.status(401).json({ message: "Not authenticated" }); return; }
-
-  const parsed = z.object({
-    password: z.string().min(8, "Password must be at least 8 characters"),
-    confirmPassword: z.string(),
-  }).safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid request" });
-    return;
-  }
-  const { password, confirmPassword } = parsed.data;
-  if (password !== confirmPassword) {
-    res.status(400).json({ message: "Passwords do not match" });
-    return;
-  }
-
-  const hash = await bcrypt.hash(password, 12);
-  await withAdminContext(() =>
-    pool.query(
-      "update portal_users set password_hash = $1, must_change_password = false, temp_password = null where id = $2",
-      [hash, user.id],
-    ),
-  );
-  await withTenantContext(user.companyId, () =>
-    audit(user.id, "set_password", "user", user.id, `${user.name} set a permanent portal password`),
-  );
-
-  res.json({ ok: true });
-});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Global Super Admin routes — authenticated via currentUser but before
@@ -13834,46 +13719,6 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   res.status(204).end();
 });
 
-router.post("/admin/users/:id/invite", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
-  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can send invitations" }); return; }
-  const userId = req.params.id as string;
-  const result = await pool.query<{ email: string; clerk_id: string | null; company_id: string | null; name: string }>(
-    "select email, clerk_id, company_id, name from portal_users where id = $1",
-    [userId],
-  );
-  if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
-  const target = result.rows[0];
-  if (target.clerk_id) {
-    res.status(403).json({ message: `${target.name} already has an SSO account linked. No invitation needed.` });
-    return;
-  }
-  const companyId = target.company_id ?? req.portalUser!.companyId;
-  const companyResult = await pool.query<{ code: string }>("select code from companies where id = $1", [companyId]);
-  if (!companyResult.rows[0]) { res.status(500).json({ message: "Company not found" }); return; }
-  const origins = (process.env.REPLIT_DOMAINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const domain = origins[0] ?? req.get("host") ?? "localhost";
-  const protocol = origins[0] ? "https" : "http";
-  const redirectUrl = `${protocol}://${domain}/sign-up?code=${companyResult.rows[0].code}`;
-  try {
-    await getClerkApiClient().invitations.createInvitation({ emailAddress: target.email, redirectUrl });
-  } catch (err: any) {
-    req.log.warn({ err, userId }, "Clerk invitation failed");
-    const clerkCode: string = err?.errors?.[0]?.code ?? "";
-    const msg: string = err?.errors?.[0]?.longMessage ?? err?.message ?? "Failed to send invitation";
-    // Map well-known Clerk error codes to appropriate HTTP status codes
-    if (clerkCode === "duplicate_record" || clerkCode === "form_identifier_exists") {
-      res.status(409).json({ message: "An invitation is already pending for this email address." });
-    } else if (clerkCode === "not_allowed_access" || clerkCode === "authorization_invalid") {
-      res.status(403).json({ message: msg });
-    } else {
-      res.status(500).json({ message: msg });
-    }
-    return;
-  }
-  await audit(req.portalUser!.id, "user_invite", "user", userId, `${req.portalUser!.name} sent an SSO invitation to ${target.name}`);
-  res.json({ ok: true });
-});
-
 router.post("/admin/users/:id/reset-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
   const callerRole = req.portalUser!.role;
   if (callerRole !== "super_admin" && callerRole !== "admin") {
@@ -13887,7 +13732,7 @@ router.post("/admin/users/:id/reset-password", requirePermission("manage_users")
   }
   const tempPassword = generateTempPassword();
   const result = await pool.query<{ id: string }>(
-    "update portal_users set temp_password = $1, must_change_password = true where id = $2 returning id",
+    "update portal_users set temp_password = $1 where id = $2 returning id",
     [tempPassword, params.id],
   );
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }

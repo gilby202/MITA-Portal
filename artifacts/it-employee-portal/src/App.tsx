@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { ShieldCheck, Lock } from "lucide-react";
 import { ClerkProvider, SignIn, SignUp, useUser, useAuth } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -8,8 +7,6 @@ import { Toaster } from "@/components/ui/toaster";
 import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
-import { TempPasswordSignIn } from "@/components/temp-password-sign-in";
-import { SetPasswordPage } from "@/components/set-password-page";
 import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
 import { useActivityCapture } from "@/hooks/use-activity-capture";
 import Portal from "@/pages/portal";
@@ -78,45 +75,45 @@ const clerkAppearance = {
     logoImageUrl: `${window.location.origin}${basePath}/logo.svg`,
   },
   variables: {
-    colorPrimary: "#3b82f6",
-    colorBackground: "rgba(10, 18, 40, 0.82)",
-    colorInputBackground: "rgba(255, 255, 255, 0.07)",
-    colorText: "#f1f5f9",
-    colorTextSecondary: "#94a3b8",
-    colorInputText: "#f1f5f9",
-    colorNeutral: "#334155",
-    borderRadius: "0.5rem",
+    colorPrimary: "hsl(221, 83%, 53%)",
+    colorBackground: "hsl(0, 0%, 100%)",
+    colorInputBackground: "hsl(214, 32%, 91%)",
+    colorText: "hsl(222, 47%, 11%)",
+    colorTextSecondary: "hsl(215.4, 16.3%, 46.9%)",
+    colorInputText: "hsl(222, 47%, 11%)",
+    colorNeutral: "hsl(214, 32%, 91%)",
+    borderRadius: "0.375rem",
     fontFamily: "'Inter', sans-serif",
     fontFamilyButtons: "'Inter', sans-serif",
     fontSize: "14px",
   },
   elements: {
     rootBox: "w-full",
-    cardBox: "rounded-xl w-full overflow-hidden shadow-2xl border border-white/10 backdrop-blur-md",
-    card: "!shadow-none !border-0 !bg-transparent !rounded-none",
+    cardBox: "rounded-lg w-full overflow-hidden shadow-lg border border-gray-200",
+    card: "!shadow-none !border-0 !bg-white !rounded-none",
     footer: "!shadow-none !border-0 !bg-transparent !rounded-none",
-    headerTitle: { color: "#f1f5f9" },
-    headerSubtitle: { color: "#94a3b8" },
-    socialButtonsBlockButtonText: { color: "#f1f5f9" },
-    formFieldLabel: { color: "#cbd5e1" },
-    footerActionLink: { color: "#60a5fa" },
-    footerActionText: { color: "#94a3b8" },
-    dividerText: { color: "#64748b" },
-    identityPreviewEditButton: { color: "#60a5fa" },
-    formFieldSuccessText: { color: "#34d399" },
-    alertText: { color: "#fca5a5" },
+    headerTitle: { color: "hsl(222, 47%, 11%)" },
+    headerSubtitle: { color: "hsl(215.4, 16.3%, 46.9%)" },
+    socialButtonsBlockButtonText: { color: "hsl(222, 47%, 11%)" },
+    formFieldLabel: { color: "hsl(222, 47%, 11%)" },
+    footerActionLink: { color: "hsl(221, 83%, 53%)" },
+    footerActionText: { color: "hsl(215.4, 16.3%, 46.9%)" },
+    dividerText: { color: "hsl(215.4, 16.3%, 46.9%)" },
+    identityPreviewEditButton: { color: "hsl(221, 83%, 53%)" },
+    formFieldSuccessText: { color: "hsl(160, 60%, 45%)" },
+    alertText: { color: "hsl(0, 84.2%, 60.2%)" },
     logoBox: "h-12 w-auto mx-auto mb-4",
     logoImage: "h-12 w-auto",
-    socialButtonsBlockButton: "border border-white/10 bg-white/5 hover:bg-white/10",
+    socialButtonsBlockButton: "border border-gray-200 hover:bg-gray-50",
     socialButtonsBlockButton__google: { display: "none" },
-    formButtonPrimary: "bg-blue-600 hover:bg-blue-500 text-white",
-    formFieldInput: "border border-white/15 bg-white/8 text-white placeholder:text-slate-500 focus:border-blue-400",
+    formButtonPrimary: "bg-primary hover:bg-primary/90 text-white",
+    formFieldInput: "border border-gray-300 bg-gray-100 text-gray-900 placeholder:text-gray-400 focus:border-blue-500",
     footerAction: { display: "none" },
-    dividerLine: { background: "rgba(255,255,255,0.1)" },
+    dividerLine: "bg-gray-200",
     dividerRow: { display: "none" },
     badge: { display: "none" },
-    alert: { background: "rgba(127,29,29,0.35)", border: "1px solid rgba(239,68,68,0.2)" },
-    otpCodeFieldInput: { borderColor: "rgba(255,255,255,0.15)", background: "rgba(255,255,255,0.07)", color: "#f1f5f9" },
+    alert: "bg-red-50 border-red-200",
+    otpCodeFieldInput: "border-gray-200 bg-white",
     formFieldRow: "mb-4",
     main: "p-6",
   },
@@ -182,7 +179,6 @@ function ClerkTokenSetup() {
 function SignInPage() {
   const [, setLocation] = useLocation();
   const [companyName, setCompanyName] = useState<string | null>(null);
-  const [companyCode, setCompanyCode] = useState<string | null>(null);
   const [companyChecked, setCompanyChecked] = useState(false);
 
   // The pre-login flow always lands here with `?code=XXX`. Validate the
@@ -208,7 +204,6 @@ function SignInPage() {
         if (cancelled) return;
         try { window.localStorage.setItem("portalCompanyCode", code); } catch { /* ignore */ }
         setCompanyName(r.name);
-        setCompanyCode(code);
         setCompanyChecked(true);
       })
       .catch(() => {
@@ -244,51 +239,13 @@ function SignInPage() {
           Signing in to <span className="font-semibold text-white">{companyName}</span>
         </div>
       )}
-      {/* Primary SSO section */}
-      <div className="relative w-full max-w-md flex flex-col items-center">
-        <SignIn
-          routing="path"
-          path={`${basePath}/sign-in`}
-          signUpUrl={`${basePath}/sign-up`}
-          fallbackRedirectUrl={`${basePath}/portal`}
-          forceRedirectUrl={undefined}
-        />
-        {companyCode && (
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-slate-400">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-            <span>Recommended · Sign in with your company account or Google</span>
-          </div>
-        )}
-      </div>
-
-      {/* Secondary portal-only section */}
-      {companyCode && (
-        <div className="relative w-full max-w-md">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="flex-1 h-px bg-white/10" />
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full border border-white/10 bg-white/5">
-              <Lock className="h-3 w-3 text-slate-500" />
-              <span className="text-xs text-slate-500 whitespace-nowrap">Portal-only access</span>
-            </div>
-            <div className="flex-1 h-px bg-white/10" />
-          </div>
-          <div className="rounded-xl bg-slate-900/70 backdrop-blur-sm border border-slate-700/70 p-5">
-            <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">
-              No SSO account?
-            </p>
-            <p className="text-sm text-slate-400 mb-4">
-              Sign in with your email and password — for accounts without company SSO.
-            </p>
-            <TempPasswordSignIn
-              companyCode={companyCode}
-              onSuccess={() => {
-                queryClient.clear();
-                setLocation("/portal");
-              }}
-            />
-          </div>
-        </div>
-      )}
+      <SignIn
+        routing="path"
+        path={`${basePath}/sign-in`}
+        signUpUrl={`${basePath}/sign-up`}
+        fallbackRedirectUrl={`${basePath}/portal`}
+        forceRedirectUrl={undefined}
+      />
     </div>
   );
 }
@@ -369,26 +326,16 @@ function SignUpPage() {
 
 function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
-  // Only probe for a portal_session when Clerk is loaded and not signed in,
-  // to avoid unnecessary 401s for Clerk-authenticated users.
-  // Use isPending (not isLoading) so we hold the null render from the moment
-  // `enabled` flips to true through the full first fetch, preventing a flash
-  // of <Landing /> before the session check resolves.
-  const { data: session, isPending: sessionPending } = useGetSession({
-    query: { enabled: isLoaded && !isSignedIn },
-  });
   const [, setLocation] = useLocation();
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
       setLocation("/portal", { replace: true });
-    } else if (isLoaded && !isSignedIn && !sessionPending && session?.user) {
-      setLocation("/portal", { replace: true });
     }
-  }, [isLoaded, isSignedIn, sessionPending, session, setLocation]);
+  }, [isLoaded, isSignedIn, setLocation]);
 
-  if (!isLoaded || (!isSignedIn && sessionPending)) return null;
-  if (isSignedIn || session?.user) return null;
+  if (!isLoaded) return null;
+  if (isSignedIn) return null;
 
   return <Landing />;
 }
@@ -426,74 +373,9 @@ function ActivityMonitoringMount() {
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
-  const { getToken } = useAuth();
-  // Wait for Clerk to mint a JWT before mounting Layout. `useUser().isSignedIn`
-  // can flip to `true` from a cached session before `getToken()` is able to
-  // return a non-null bearer token. If we mount Layout too early, its first
-  // wave of API calls fires without an Authorization header, the backend 401s,
-  // and the unauthorized handler bounces the user back to the landing page.
-  // Polling getToken() until it resolves to a token closes that race.
-  const [tokenReady, setTokenReady] = useState(false);
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) {
-      setTokenReady(false);
-      return;
-    }
-    let cancelled = false;
-    let attempts = 0;
-    const tick = async () => {
-      while (!cancelled && attempts < 40) {
-        attempts += 1;
-        try {
-          const t = await getToken();
-          if (!cancelled && t) {
-            setTokenReady(true);
-            return;
-          }
-        } catch {
-          // ignore; will retry below
-        }
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      if (!cancelled) {
-        // Give up after ~4s; allow Layout to mount so the user at least sees
-        // the UI rather than a blank screen indefinitely.
-        setTokenReady(true);
-      }
-    };
-    void tick();
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoaded, isSignedIn, getToken]);
-
-  // Only check the portal session when Clerk has loaded and says "not signed in".
-  // Enabling this query for Clerk-authenticated users causes a race: the first
-  // GET /api/session fires before the Clerk JWT is attached, returns 401, and the
-  // module-level _unauthorizedHandler (set by Layout) signs the user back out.
-  const { data: session, isPending: sessionPending } = useGetSession({
-    query: { enabled: isLoaded && !isSignedIn },
-  });
 
   if (!isLoaded) return null;
-  if (isSignedIn) {
-    if (!tokenReady) return null;
-    return (
-      <Layout>
-        <Component />
-        <ActivityMonitoringMount />
-      </Layout>
-    );
-  }
-  // Clerk not signed in — check for portal_session cookie auth (temp-password login).
-  // Use isPending (not isLoading) to cover the brief window between the `enabled` flag
-  // flipping true and the first fetch actually starting (where isLoading would be false
-  // but data is still undefined, causing a spurious redirect to /sign-in).
-  if (sessionPending) return null;
-  if (!session?.user) return <Redirect to="/sign-in" />;
-
-  // Force password-change screen before the user can access any protected page.
-  if (session.user.mustChangePassword) return <SetPasswordPage />;
+  if (!isSignedIn) return <Redirect to="/sign-in" />;
 
   return (
     <Layout>

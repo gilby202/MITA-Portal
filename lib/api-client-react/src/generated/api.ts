@@ -102,7 +102,6 @@ import type {
   GlobalSearchParams,
   GlobalSearchResults,
   HealthStatus,
-  InviteResult,
   LeaderboardExclusion,
   LeaderboardExclusionInput,
   LeaderboardSettings,
@@ -167,8 +166,6 @@ import type {
   RoleProfilePermissions,
   RoleProfilePermissionsInput,
   SessionResponse,
-  SetPasswordInput,
-  SetPasswordResult,
   SlaLevel,
   SlaLevelInput,
   Sop,
@@ -13800,90 +13797,6 @@ export function useGetUserTempPassword<
 }
 
 /**
- * @summary Send a Clerk invitation email to a portal user (super_admin only)
- */
-export const getInviteUserUrl = (id: string) => {
-  return `/api/admin/users/${id}/invite`;
-};
-
-export const inviteUser = async (
-  id: string,
-  options?: RequestInit,
-): Promise<InviteResult> => {
-  return customFetch<InviteResult>(getInviteUserUrl(id), {
-    ...options,
-    method: "POST",
-  });
-};
-
-export const getInviteUserMutationOptions = <
-  TError = ErrorType<void>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof inviteUser>>,
-    TError,
-    { id: string },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof inviteUser>>,
-  TError,
-  { id: string },
-  TContext
-> => {
-  const mutationKey = ["inviteUser"];
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof inviteUser>>,
-    { id: string }
-  > = (props) => {
-    const { id } = props ?? {};
-
-    return inviteUser(id, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type InviteUserMutationResult = NonNullable<
-  Awaited<ReturnType<typeof inviteUser>>
->;
-
-export type InviteUserMutationError = ErrorType<void>;
-
-/**
- * @summary Send a Clerk invitation email to a portal user (super_admin only)
- */
-export const useInviteUser = <
-  TError = ErrorType<void>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof inviteUser>>,
-    TError,
-    { id: string },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationResult<
-  Awaited<ReturnType<typeof inviteUser>>,
-  TError,
-  { id: string },
-  TContext
-> => {
-  return useMutation(getInviteUserMutationOptions(options));
-};
-
-/**
  * @summary Log in with a temporary password (no Clerk account required)
  */
 export const getTempLoginUrl = () => {
@@ -13967,92 +13880,6 @@ export const useTempLogin = <
   TContext
 > => {
   return useMutation(getTempLoginMutationOptions(options));
-};
-
-/**
- * @summary Set a permanent password for a portal-session user (called after first temp-password login)
- */
-export const getSetPortalPasswordUrl = () => {
-  return `/api/auth/set-password`;
-};
-
-export const setPortalPassword = async (
-  setPasswordInput: SetPasswordInput,
-  options?: RequestInit,
-): Promise<SetPasswordResult> => {
-  return customFetch<SetPasswordResult>(getSetPortalPasswordUrl(), {
-    ...options,
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...options?.headers },
-    body: JSON.stringify(setPasswordInput),
-  });
-};
-
-export const getSetPortalPasswordMutationOptions = <
-  TError = ErrorType<void>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof setPortalPassword>>,
-    TError,
-    { data: BodyType<SetPasswordInput> },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof setPortalPassword>>,
-  TError,
-  { data: BodyType<SetPasswordInput> },
-  TContext
-> => {
-  const mutationKey = ["setPortalPassword"];
-  const { mutation: mutationOptions, request: requestOptions } = options
-    ? options.mutation &&
-      "mutationKey" in options.mutation &&
-      options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, request: undefined };
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof setPortalPassword>>,
-    { data: BodyType<SetPasswordInput> }
-  > = (props) => {
-    const { data } = props ?? {};
-
-    return setPortalPassword(data, requestOptions);
-  };
-
-  return { mutationFn, ...mutationOptions };
-};
-
-export type SetPortalPasswordMutationResult = NonNullable<
-  Awaited<ReturnType<typeof setPortalPassword>>
->;
-export type SetPortalPasswordMutationBody = BodyType<SetPasswordInput>;
-export type SetPortalPasswordMutationError = ErrorType<void>;
-
-/**
- * @summary Set a permanent password for a portal-session user (called after first temp-password login)
- */
-export const useSetPortalPassword = <
-  TError = ErrorType<void>,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof setPortalPassword>>,
-    TError,
-    { data: BodyType<SetPasswordInput> },
-    TContext
-  >;
-  request?: SecondParameter<typeof customFetch>;
-}): UseMutationResult<
-  Awaited<ReturnType<typeof setPortalPassword>>,
-  TError,
-  { data: BodyType<SetPasswordInput> },
-  TContext
-> => {
-  return useMutation(getSetPortalPasswordMutationOptions(options));
 };
 
 /**

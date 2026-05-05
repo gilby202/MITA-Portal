@@ -61,9 +61,3 @@ WHERE
   AND coalesce(main_contact_first, '') = ''
   AND coalesce(main_contact_last, '') = '';
 SQL
-
-# Add permanent password columns for portal-only users (Task #237).
-psql "$DATABASE_URL" <<'SQL'
-ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS password_hash TEXT;
-ALTER TABLE portal_users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
-SQL
