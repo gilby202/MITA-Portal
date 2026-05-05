@@ -25,7 +25,7 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
       await tempLogin({ email: email.trim(), password, companyCode });
       onSuccess();
     } catch {
-      setError("Invalid email or temporary password. Please check your credentials and try again.");
+      setError("Invalid email or password. Please check your credentials and try again.");
     } finally {
       setIsLoading(false);
     }

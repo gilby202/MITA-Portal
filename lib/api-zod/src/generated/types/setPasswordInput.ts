@@ -7,5 +7,7 @@
  */
 
 export interface SetPasswordInput {
-  newPassword: string;
+  /** @minLength 8 */
+  password: string;
+  confirmPassword: string;
 }

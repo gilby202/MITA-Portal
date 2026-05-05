@@ -167,6 +167,7 @@ import type {
   RoleProfilePermissionsInput,
   SessionResponse,
   SetPasswordInput,
+  SetPasswordResult,
   SlaLevel,
   SlaLevelInput,
   Sop,
@@ -13893,8 +13894,8 @@ export const getSetPortalPasswordUrl = () => {
 export const setPortalPassword = async (
   setPasswordInput: SetPasswordInput,
   options?: RequestInit,
-): Promise<SessionResponse> => {
-  return customFetch<SessionResponse>(getSetPortalPasswordUrl(), {
+): Promise<SetPasswordResult> => {
+  return customFetch<SetPasswordResult>(getSetPortalPasswordUrl(), {
     ...options,
     method: "POST",
     headers: { "Content-Type": "application/json", ...options?.headers },

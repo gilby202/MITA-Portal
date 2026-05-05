@@ -5396,118 +5396,15 @@ export const TempLoginResponse = zod.object({
 /**
  * @summary Set a permanent password for a portal-session user (called after first temp-password login)
  */
+export const setPortalPasswordBodyPasswordMin = 8;
+
 export const SetPortalPasswordBody = zod.object({
-  newPassword: zod.string(),
+  password: zod.string().min(setPortalPasswordBodyPasswordMin),
+  confirmPassword: zod.string(),
 });
 
 export const SetPortalPasswordResponse = zod.object({
-  user: zod.object({
-    id: zod.string(),
-    name: zod.string(),
-    email: zod.string(),
-    role: zod.enum([
-      "super_admin",
-      "admin",
-      "manager",
-      "technician",
-      "dispatcher",
-      "sales",
-      "billing",
-      "read_only",
-    ]),
-    department: zod.string(),
-    managerId: zod.string().nullish(),
-    status: zod.enum(["active", "disabled"]),
-    lastLoginAt: zod.string().nullish(),
-    lastSeenAt: zod.string().nullish(),
-    isOnline: zod.boolean(),
-    ptoBalanceHours: zod.number(),
-    avatarUrl: zod.string().nullish(),
-    globalSuperAdmin: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if this user has Global Super Admin access (above all per-company roles).",
-      ),
-    monitoringAcknowledgedAt: zod
-      .string()
-      .nullish()
-      .describe(
-        "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
-      ),
-    hasTempPassword: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if this user currently has a temporary password set by an admin.",
-      ),
-    mustChangePassword: zod
-      .boolean()
-      .optional()
-      .describe(
-        "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
-      ),
-  }),
-  permissions: zod.array(zod.string()),
-  demoAccounts: zod.array(
-    zod.object({
-      id: zod.string(),
-      name: zod.string(),
-      email: zod.string(),
-      role: zod.enum([
-        "super_admin",
-        "admin",
-        "manager",
-        "technician",
-        "dispatcher",
-        "sales",
-        "billing",
-        "read_only",
-      ]),
-      department: zod.string(),
-      managerId: zod.string().nullish(),
-      status: zod.enum(["active", "disabled"]),
-      lastLoginAt: zod.string().nullish(),
-      lastSeenAt: zod.string().nullish(),
-      isOnline: zod.boolean(),
-      ptoBalanceHours: zod.number(),
-      avatarUrl: zod.string().nullish(),
-      globalSuperAdmin: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if this user has Global Super Admin access (above all per-company roles).",
-        ),
-      monitoringAcknowledgedAt: zod
-        .string()
-        .nullish()
-        .describe(
-          "Timestamp at which the user acknowledged the activity-monitoring banner. Null if the user has not yet acknowledged.",
-        ),
-      hasTempPassword: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if this user currently has a temporary password set by an admin.",
-        ),
-      mustChangePassword: zod
-        .boolean()
-        .optional()
-        .describe(
-          "True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.",
-        ),
-    }),
-  ),
-  impersonatedBy: zod.string().nullish(),
-  gsaViewingCompany: zod
-    .object({
-      id: zod.string(),
-      name: zod.string(),
-    })
-    .nullish()
-    .describe(
-      "Set when a Global Super Admin is viewing a different company via its code.",
-    ),
+  ok: zod.boolean(),
 });
 
 /**

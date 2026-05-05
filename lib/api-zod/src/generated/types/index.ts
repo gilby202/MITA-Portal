@@ -252,6 +252,7 @@ export * from "./searchResultType";
 export * from "./sessionResponse";
 export * from "./sessionResponseGsaViewingCompany";
 export * from "./setPasswordInput";
+export * from "./setPasswordResult";
 export * from "./slaLevel";
 export * from "./slaLevelInput";
 export * from "./sop";

@@ -3385,21 +3385,29 @@ router.post("/auth/temp-logout", (_req, res) => {
 
 router.use(currentUser);
 
-// ── Set permanent password (must_change_password flow) ────────────────────
+// ── Set permanent password — authenticated portal_session route ──────────────
+// Allows a user authenticated via temp-password (portal_session cookie) to
+// set a bcrypt-hashed permanent password so they can log in without needing
+// an admin-issued temp password in the future.
 router.post("/auth/set-password", async (req: AuthedRequest, res) => {
   const user = req.portalUser;
   if (!user) { res.status(401).json({ message: "Not authenticated" }); return; }
 
-  const parsed = z.object({ newPassword: z.string() }).safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: "Invalid request" }); return; }
-  const { newPassword } = parsed.data;
-
-  if (newPassword.length < 8) {
-    res.status(400).json({ message: "Password must be at least 8 characters." });
+  const parsed = z.object({
+    password: z.string().min(8, "Password must be at least 8 characters"),
+    confirmPassword: z.string(),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid request" });
+    return;
+  }
+  const { password, confirmPassword } = parsed.data;
+  if (password !== confirmPassword) {
+    res.status(400).json({ message: "Passwords do not match" });
     return;
   }
 
-  const hash = await bcrypt.hash(newPassword, 12);
+  const hash = await bcrypt.hash(password, 12);
   await withAdminContext(() =>
     pool.query(
       "update portal_users set password_hash = $1, must_change_password = false, temp_password = null where id = $2",
@@ -3407,21 +3415,10 @@ router.post("/auth/set-password", async (req: AuthedRequest, res) => {
     ),
   );
   await withTenantContext(user.companyId, () =>
-    audit(user.id, "set_password", "user", user.id, `${user.name} set a permanent password`),
+    audit(user.id, "set_password", "user", user.id, `${user.name} set a permanent portal password`),
   );
 
-  // Return the updated session so the frontend can see mustChangePassword = false.
-  const rowRes = await withAdminContext(() =>
-    pool.query("select * from portal_users where id = $1", [user.id]),
-  );
-  const updatedUser = userRow(rowRes.rows[0]);
-  res.json(api.GetSessionResponse.parse({
-    user: updatedUser,
-    permissions: rolePermissions[updatedUser.role as keyof typeof rolePermissions] ?? [],
-    demoAccounts: [],
-    impersonatedBy: null,
-    gsaViewingCompany: null,
-  }));
+  res.json({ ok: true });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

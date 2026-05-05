@@ -2783,12 +2783,12 @@ paths:
               $ref: "#/components/schemas/SetPasswordInput"
       responses:
         "200":
-          description: Password set — returns updated session
+          description: Password saved
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SessionResponse"
-        "400": { description: Password too short }
+                $ref: "#/components/schemas/SetPasswordResult"
+        "400": { description: Password too short or passwords do not match }
         "401": { description: Not authenticated }
   /auth/temp-logout:
     post:
@@ -6232,8 +6232,14 @@ components:
     SetPasswordInput:
       type: object
       properties:
-        newPassword: { type: string }
-      required: [newPassword]
+        password: { type: string, minLength: 8 }
+        confirmPassword: { type: string }
+      required: [password, confirmPassword]
+    SetPasswordResult:
+      type: object
+      properties:
+        ok: { type: boolean }
+      required: [ok]
     SearchResultType:
       type: string
       enum:

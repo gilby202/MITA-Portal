@@ -50,6 +50,7 @@ import { TimeClockWidget } from "@/components/time-clock-widget";
 import { ActivityMonitoringIndicator } from "@/components/activity-monitoring-indicator";
 import { ActivityCheckModal } from "@/components/activity-check-modal";
 import { ScheduleBanner } from "@/components/schedule-banner";
+import { SetPermanentPasswordDialog } from "@/components/set-permanent-password-dialog";
 import {
   useGetBranding,
   useGetMyCompany,
@@ -139,6 +140,7 @@ function SidebarGroup({
 export function Layout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [setPasswordOpen, setSetPasswordOpen] = useState(false);
   const { user } = useUser();
   const { signOut } = useClerk();
   const logout = useLogout();
@@ -747,21 +749,35 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 You&apos;re signed in with a <strong>temporary password</strong>. Set up permanent access to keep using the portal.
               </span>
             </div>
-            <button
-              onClick={() => {
-                const code = (() => {
-                  try { return window.localStorage.getItem("portalCompanyCode") ?? ""; } catch { return ""; }
-                })();
-                const url = code ? `/sign-in?code=${encodeURIComponent(code)}` : "/sign-in";
-                setLocation(url);
-              }}
-              className="shrink-0 text-xs font-semibold px-3 py-1 rounded-md bg-blue-200 hover:bg-blue-300 dark:bg-blue-800 dark:hover:bg-blue-700 text-blue-900 dark:text-blue-100 transition-colors whitespace-nowrap"
-              data-testid="button-temp-access-link-account"
-            >
-              Set up permanent access
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                onClick={() => setSetPasswordOpen(true)}
+                className="text-xs font-semibold px-3 py-1 rounded-md bg-blue-200 hover:bg-blue-300 dark:bg-blue-800 dark:hover:bg-blue-700 text-blue-900 dark:text-blue-100 transition-colors whitespace-nowrap"
+                data-testid="button-temp-access-set-password"
+              >
+                Set password
+              </button>
+              <button
+                onClick={() => {
+                  const code = (() => {
+                    try { return window.localStorage.getItem("portalCompanyCode") ?? ""; } catch { return ""; }
+                  })();
+                  const url = code ? `/sign-in?code=${encodeURIComponent(code)}` : "/sign-in";
+                  setLocation(url);
+                }}
+                className="text-xs font-semibold px-3 py-1 rounded-md bg-blue-100 hover:bg-blue-200 dark:bg-blue-900 dark:hover:bg-blue-800 text-blue-900 dark:text-blue-100 transition-colors whitespace-nowrap"
+                data-testid="button-temp-access-link-account"
+              >
+                Link SSO account
+              </button>
+            </div>
           </div>
         )}
+
+        <SetPermanentPasswordDialog
+          open={setPasswordOpen}
+          onOpenChange={setSetPasswordOpen}
+        />
 
         <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-gray-50 dark:bg-gray-900 p-3 sm:p-6 lg:p-8">
           <div className="mx-auto w-full min-w-0 max-w-[1400px]">

@@ -2434,7 +2434,13 @@ export interface TempLoginInput {
 }
 
 export interface SetPasswordInput {
-  newPassword: string;
+  /** @minLength 8 */
+  password: string;
+  confirmPassword: string;
+}
+
+export interface SetPasswordResult {
+  ok: boolean;
 }
 
 export type SearchResultType =
