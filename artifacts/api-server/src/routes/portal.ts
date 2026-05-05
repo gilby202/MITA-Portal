@@ -2585,6 +2585,23 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   const auth = getAuth(req);
   const testBypassUserId = readTestBypassUserId(req);
 
+  // Dev-only diagnostic to correlate frontend [AUTH-DIAG] logs with what
+  // the backend actually sees. Helps debug "isSignedIn=true but getToken
+  // returns null" windows where customFetch sends no Authorization header.
+  if (process.env.NODE_ENV !== "production") {
+    const authHeader = req.header("authorization") ?? "";
+    req.log.info(
+      {
+        url: req.url?.split("?")[0],
+        hasAuthHeader: authHeader.startsWith("Bearer "),
+        bearerLen: authHeader.startsWith("Bearer ") ? authHeader.length - 7 : 0,
+        clerkUserId: auth?.userId ?? null,
+        companyCode: req.header("x-company-code") ?? null,
+      },
+      "[AUTH-DIAG] currentUser entry",
+    );
+  }
+
   // All DB queries in currentUser run before tenantClient middleware sets a
   // company GUC. We use withAdminContext so the admin_mode RLS bypass lets us
   // read across all companies (needed for global clerk_id lookup and Kyle GSA).
