@@ -2660,18 +2660,16 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
     }
 
     if (!user) {
-      logger.warn(
-        {
-          path: req.path,
-          hasAuthUserId: Boolean(auth?.userId),
-          authUserId: auth?.userId ?? null,
-          requestedCompanyCode: req.headers["x-company-code"] ?? null,
-          requestedCompanyId: requestedCompanyId ?? null,
-          hasPortalSessionCookie: Boolean((req as any).cookies?.[PORTAL_SESSION_COOKIE]),
-          hasAuthHeader: Boolean(req.headers["authorization"]),
-        },
-        "Auth bail 401: no portal user found",
-      );
+      const diag = {
+        path: req.path,
+        hasAuthUserId: Boolean(auth?.userId),
+        authUserId: auth?.userId ?? null,
+        requestedCompanyCode: req.headers["x-company-code"] ?? null,
+        requestedCompanyId: requestedCompanyId ?? null,
+        hasPortalSessionCookie: Boolean((req as any).cookies?.[PORTAL_SESSION_COOKIE]),
+        hasAuthHeader: Boolean(req.headers["authorization"]),
+      };
+      console.error("[AUTH-DIAG] bail 401:", JSON.stringify(diag));
       return { type: "bail", status: 401, message: "Not authenticated for portal" };
     }
 
