@@ -371,6 +371,8 @@ export interface PortalUser {
   monitoringAcknowledgedAt?: string | null;
   /** True if this user currently has a temporary password set by an admin. */
   hasTempPassword?: boolean;
+  /** True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password. */
+  mustChangePassword?: boolean;
 }
 
 /**
@@ -2429,6 +2431,10 @@ export interface TempLoginInput {
   email: string;
   password: string;
   companyCode?: string;
+}
+
+export interface SetPasswordInput {
+  newPassword: string;
 }
 
 export type SearchResultType =

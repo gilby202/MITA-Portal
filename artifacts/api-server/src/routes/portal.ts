@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Readable } from "node:stream";
 import { createHmac, timingSafeEqual, randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
 import archiver from "archiver";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { getAuth, createClerkClient } from "@clerk/express";
@@ -125,6 +126,7 @@ function userRow(row: any, timeoutMinutes = 5): PortalUser {
     globalSuperAdmin: Boolean(row.global_super_admin),
     monitoringAcknowledgedAt: iso(row.monitoring_acknowledged_at),
     hasTempPassword: Boolean(row.temp_password),
+    mustChangePassword: Boolean(row.must_change_password),
   };
 }
 
@@ -2364,6 +2366,9 @@ async function doSeed() {
 
   // 0. Add temp_password column for admin-generated one-time passwords.
   await pool.query("alter table portal_users add column if not exists temp_password text");
+  // Add permanent password columns for portal-only users.
+  await pool.query("alter table portal_users add column if not exists password_hash text");
+  await pool.query("alter table portal_users add column if not exists must_change_password boolean not null default false");
 
   // 1. Add global_super_admin flag to portal_users.
   await pool.query("alter table portal_users add column if not exists global_super_admin boolean not null default false");
@@ -3318,22 +3323,34 @@ router.post("/auth/temp-login", async (req, res) => {
   );
 
   const row = userRes.rows[0];
+
+  // ── 1. Check plaintext temp_password (one-time use) ──────────────────────
   const stored = row?.temp_password ?? "";
-  // Always perform comparison to prevent timing-based user enumeration.
-  const passLen = Math.max(password.length, stored.length);
+  const passLen = Math.max(password.length, stored.length, 1);
   const padPass = password.padEnd(passLen, "\0");
   const padStored = stored.padEnd(passLen, "\0");
-  const match = stored.length > 0 && timingSafeEqual(Buffer.from(padPass), Buffer.from(padStored));
+  const tempMatch = stored.length > 0 && timingSafeEqual(Buffer.from(padPass), Buffer.from(padStored));
 
-  if (!row || !match) {
-    res.status(401).json({ message: "Invalid email or temporary password" });
+  // ── 2. Check permanent password_hash (bcrypt) if temp didn't match ───────
+  let permMatch = false;
+  if (!tempMatch && row?.password_hash) {
+    permMatch = await bcrypt.compare(password, row.password_hash);
+  } else if (!tempMatch) {
+    // Dummy compare to normalise timing when no hash exists, preventing user enumeration.
+    await bcrypt.compare(password, "$2b$12$dummyhashfortimingnopexxx000000000000000000");
+  }
+
+  if (!row || (!tempMatch && !permMatch)) {
+    res.status(401).json({ message: "Invalid email or password" });
     return;
   }
 
-  // Clear temp_password so it can only be used once.
-  await withAdminContext(() =>
-    pool.query("update portal_users set temp_password = null where id = $1", [row.id]),
-  );
+  if (tempMatch) {
+    // One-time temp password consumed — clear it and require a permanent password to be set.
+    await withAdminContext(() =>
+      pool.query("update portal_users set temp_password = null, must_change_password = true where id = $1", [row.id]),
+    );
+  }
 
   const token = signPortalSession(row.id);
   res.cookie(PORTAL_SESSION_COOKIE, token, {
@@ -3344,9 +3361,13 @@ router.post("/auth/temp-login", async (req, res) => {
     path: "/",
   });
 
-  const user = userRow({ ...row, temp_password: null });
+  // Reflect changes (cleared temp_password, updated must_change_password) in the response.
+  const updatedRow = tempMatch
+    ? { ...row, temp_password: null, must_change_password: true }
+    : row;
+  const user = userRow(updatedRow);
   await withTenantContext(row.company_id, () =>
-    audit(user.id, "login", "user", user.id, `${user.name} signed in via temporary password`),
+    audit(user.id, "login", "user", user.id, `${user.name} signed in via ${tempMatch ? "temporary" : "permanent"} password`),
   );
   res.json(api.GetSessionResponse.parse({
     user,
@@ -3363,6 +3384,45 @@ router.post("/auth/temp-logout", (_req, res) => {
 });
 
 router.use(currentUser);
+
+// ── Set permanent password (must_change_password flow) ────────────────────
+router.post("/auth/set-password", async (req: AuthedRequest, res) => {
+  const user = req.portalUser;
+  if (!user) { res.status(401).json({ message: "Not authenticated" }); return; }
+
+  const parsed = z.object({ newPassword: z.string() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: "Invalid request" }); return; }
+  const { newPassword } = parsed.data;
+
+  if (newPassword.length < 8) {
+    res.status(400).json({ message: "Password must be at least 8 characters." });
+    return;
+  }
+
+  const hash = await bcrypt.hash(newPassword, 12);
+  await withAdminContext(() =>
+    pool.query(
+      "update portal_users set password_hash = $1, must_change_password = false, temp_password = null where id = $2",
+      [hash, user.id],
+    ),
+  );
+  await withTenantContext(user.companyId, () =>
+    audit(user.id, "set_password", "user", user.id, `${user.name} set a permanent password`),
+  );
+
+  // Return the updated session so the frontend can see mustChangePassword = false.
+  const rowRes = await withAdminContext(() =>
+    pool.query("select * from portal_users where id = $1", [user.id]),
+  );
+  const updatedUser = userRow(rowRes.rows[0]);
+  res.json(api.GetSessionResponse.parse({
+    user: updatedUser,
+    permissions: rolePermissions[updatedUser.role as keyof typeof rolePermissions] ?? [],
+    demoAccounts: [],
+    impersonatedBy: null,
+    gsaViewingCompany: null,
+  }));
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Global Super Admin routes — authenticated via currentUser but before
@@ -13732,7 +13792,7 @@ router.post("/admin/users/:id/reset-password", requirePermission("manage_users")
   }
   const tempPassword = generateTempPassword();
   const result = await pool.query<{ id: string }>(
-    "update portal_users set temp_password = $1 where id = $2 returning id",
+    "update portal_users set temp_password = $1, must_change_password = true where id = $2 returning id",
     [tempPassword, params.id],
   );
   if (!result.rows[0]) { res.status(404).json({ message: "User not found" }); return; }

@@ -2770,6 +2770,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SessionResponse"
+  /auth/set-password:
+    post:
+      operationId: setPortalPassword
+      tags: [portal]
+      summary: Set a permanent password for a portal-session user (called after first temp-password login)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPasswordInput"
+      responses:
+        "200":
+          description: Password set — returns updated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400": { description: Password too short }
+        "401": { description: Not authenticated }
   /auth/temp-logout:
     post:
       operationId: tempLogout
@@ -4053,6 +4073,9 @@ components:
         hasTempPassword:
           type: boolean
           description: True if this user currently has a temporary password set by an admin.
+        mustChangePassword:
+          type: boolean
+          description: True if the user must set a permanent password before accessing the portal. Set automatically after first login with an admin-issued temp password.
       required: [id, name, email, role, department, status, ptoBalanceHours, isOnline]
     SessionResponse:
       type: object
@@ -6206,6 +6229,11 @@ components:
         password: { type: string }
         companyCode: { type: string }
       required: [email, password]
+    SetPasswordInput:
+      type: object
+      properties:
+        newPassword: { type: string }
+      required: [newPassword]
     SearchResultType:
       type: string
       enum:

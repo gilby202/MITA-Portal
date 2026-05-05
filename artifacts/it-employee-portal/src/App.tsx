@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/components/theme-provider";
 
 import { Layout } from "@/components/layout";
 import { TempPasswordSignIn } from "@/components/temp-password-sign-in";
+import { SetPasswordPage } from "@/components/set-password-page";
 import { NotificationsRealtimeProvider } from "@/components/notifications-realtime-provider";
 import { useActivityCapture } from "@/hooks/use-activity-capture";
 import Portal from "@/pages/portal";
@@ -255,13 +256,13 @@ function SignInPage() {
           <div className="flex items-center gap-3 mb-4">
             <div className="flex-1 h-px bg-white/25" />
             <span className="text-xs text-slate-400 whitespace-nowrap">
-              or sign in with a temporary password
+              or sign in with email &amp; password
             </span>
             <div className="flex-1 h-px bg-white/25" />
           </div>
           <div className="rounded-lg bg-white shadow-lg border border-gray-200 p-6">
             <p className="text-sm text-gray-500 mb-4">
-              If your account was created by an admin and you received a temporary password, enter it here.
+              Sign in with your email and password. First-time users should use the temporary password their admin provided.
             </p>
             <TempPasswordSignIn
               companyCode={companyCode}
@@ -411,7 +412,7 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
   // Enabling this query for Clerk-authenticated users causes a race: the first
   // GET /api/session fires before the Clerk JWT is attached, returns 401, and the
   // module-level _unauthorizedHandler (set by Layout) signs the user back out.
-  const { data: session, isLoading: sessionLoading } = useGetSession({
+  const { data: session, isPending: sessionPending } = useGetSession({
     query: { enabled: isLoaded && !isSignedIn },
   });
 
@@ -424,9 +425,15 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
       </Layout>
     );
   }
-  // Clerk not signed in — check for portal_session cookie auth (temp-password login)
-  if (sessionLoading) return null;
+  // Clerk not signed in — check for portal_session cookie auth (temp-password login).
+  // Use isPending (not isLoading) to cover the brief window between the `enabled` flag
+  // flipping true and the first fetch actually starting (where isLoading would be false
+  // but data is still undefined, causing a spurious redirect to /sign-in).
+  if (sessionPending) return null;
   if (!session?.user) return <Redirect to="/sign-in" />;
+
+  // Force password-change screen before the user can access any protected page.
+  if (session.user.mustChangePassword) return <SetPasswordPage />;
 
   return (
     <Layout>

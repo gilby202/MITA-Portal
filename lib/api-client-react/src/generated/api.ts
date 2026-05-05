@@ -166,6 +166,7 @@ import type {
   RoleProfilePermissions,
   RoleProfilePermissionsInput,
   SessionResponse,
+  SetPasswordInput,
   SlaLevel,
   SlaLevelInput,
   Sop,
@@ -13880,6 +13881,92 @@ export const useTempLogin = <
   TContext
 > => {
   return useMutation(getTempLoginMutationOptions(options));
+};
+
+/**
+ * @summary Set a permanent password for a portal-session user (called after first temp-password login)
+ */
+export const getSetPortalPasswordUrl = () => {
+  return `/api/auth/set-password`;
+};
+
+export const setPortalPassword = async (
+  setPasswordInput: SetPasswordInput,
+  options?: RequestInit,
+): Promise<SessionResponse> => {
+  return customFetch<SessionResponse>(getSetPortalPasswordUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(setPasswordInput),
+  });
+};
+
+export const getSetPortalPasswordMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setPortalPassword>>,
+    TError,
+    { data: BodyType<SetPasswordInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setPortalPassword>>,
+  TError,
+  { data: BodyType<SetPasswordInput> },
+  TContext
+> => {
+  const mutationKey = ["setPortalPassword"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setPortalPassword>>,
+    { data: BodyType<SetPasswordInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return setPortalPassword(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetPortalPasswordMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setPortalPassword>>
+>;
+export type SetPortalPasswordMutationBody = BodyType<SetPasswordInput>;
+export type SetPortalPasswordMutationError = ErrorType<void>;
+
+/**
+ * @summary Set a permanent password for a portal-session user (called after first temp-password login)
+ */
+export const useSetPortalPassword = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setPortalPassword>>,
+    TError,
+    { data: BodyType<SetPasswordInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof setPortalPassword>>,
+  TError,
+  { data: BodyType<SetPasswordInput> },
+  TContext
+> => {
+  return useMutation(getSetPortalPasswordMutationOptions(options));
 };
 
 /**

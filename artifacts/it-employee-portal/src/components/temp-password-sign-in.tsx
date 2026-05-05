@@ -51,14 +51,14 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
 
       <div className="space-y-1.5">
         <Label htmlFor="tmp-password" className="text-sm font-medium text-gray-700">
-          Temporary password
+          Password
         </Label>
         <div className="relative">
           <Input
             id="tmp-password"
             type={showPassword ? "text" : "password"}
             autoComplete="current-password"
-            placeholder="Enter your temporary password"
+            placeholder="Enter your password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
@@ -88,7 +88,7 @@ export function TempPasswordSignIn({ companyCode, onSuccess }: Props) {
         disabled={isLoading}
       >
         <LogIn className="h-4 w-4 mr-2" />
-        {isLoading ? "Signing in…" : "Sign in with temporary password"}
+        {isLoading ? "Signing in…" : "Sign in"}
       </Button>
     </form>
   );
