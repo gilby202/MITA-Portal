@@ -356,7 +356,10 @@ function HomeRedirect() {
   const { isLoaded, isSignedIn } = useUser();
   // Only probe for a portal_session when Clerk is loaded and not signed in,
   // to avoid unnecessary 401s for Clerk-authenticated users.
-  const { data: session, isLoading: sessionLoading } = useGetSession({
+  // Use isPending (not isLoading) so we hold the null render from the moment
+  // `enabled` flips to true through the full first fetch, preventing a flash
+  // of <Landing /> before the session check resolves.
+  const { data: session, isPending: sessionPending } = useGetSession({
     query: { enabled: isLoaded && !isSignedIn },
   });
   const [, setLocation] = useLocation();
@@ -364,12 +367,12 @@ function HomeRedirect() {
   useEffect(() => {
     if (isLoaded && isSignedIn) {
       setLocation("/portal", { replace: true });
-    } else if (isLoaded && !isSignedIn && !sessionLoading && session?.user) {
+    } else if (isLoaded && !isSignedIn && !sessionPending && session?.user) {
       setLocation("/portal", { replace: true });
     }
-  }, [isLoaded, isSignedIn, sessionLoading, session, setLocation]);
+  }, [isLoaded, isSignedIn, sessionPending, session, setLocation]);
 
-  if (!isLoaded || (!isSignedIn && sessionLoading)) return null;
+  if (!isLoaded || (!isSignedIn && sessionPending)) return null;
   if (isSignedIn || session?.user) return null;
 
   return <Landing />;
