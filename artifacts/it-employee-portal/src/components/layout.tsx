@@ -35,6 +35,7 @@ import {
   Award,
   Eye,
   Settings,
+  KeyRound,
   type LucideIcon,
 } from "lucide-react";
 import { useState, useEffect } from "react";
@@ -729,6 +730,35 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className="shrink-0 text-xs font-semibold px-3 py-1 rounded-md bg-amber-200 hover:bg-amber-300 dark:bg-amber-800 dark:hover:bg-amber-700 text-amber-900 dark:text-amber-100 transition-colors"
             >
               Exit
+            </button>
+          </div>
+        )}
+
+        {/* Temporary-access banner — shown when the user is signed in via temp
+            password (portal_session cookie) rather than a full Clerk account. */}
+        {!user && session?.user && (
+          <div
+            className="flex items-center justify-between gap-3 px-4 py-2 bg-blue-50 border-b border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 shrink-0"
+            data-testid="banner-temp-access"
+          >
+            <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300 text-sm font-medium min-w-0">
+              <KeyRound className="h-4 w-4 shrink-0" />
+              <span className="truncate">
+                You&apos;re signed in with a <strong>temporary password</strong>. Set up permanent access to keep using the portal.
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                const code = (() => {
+                  try { return window.localStorage.getItem("portalCompanyCode") ?? ""; } catch { return ""; }
+                })();
+                const url = code ? `/sign-in?code=${encodeURIComponent(code)}` : "/sign-in";
+                setLocation(url);
+              }}
+              className="shrink-0 text-xs font-semibold px-3 py-1 rounded-md bg-blue-200 hover:bg-blue-300 dark:bg-blue-800 dark:hover:bg-blue-700 text-blue-900 dark:text-blue-100 transition-colors whitespace-nowrap"
+              data-testid="button-temp-access-link-account"
+            >
+              Set up permanent access
             </button>
           </div>
         )}

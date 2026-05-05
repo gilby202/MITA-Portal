@@ -6,6 +6,7 @@ import {
   stopTicketWork,
   listTickets,
   logoutSession,
+  tempLogout,
   getGetTimeClockStatusQueryKey,
 } from "@workspace/api-client-react";
 
@@ -37,6 +38,16 @@ export function useLogout() {
         await logoutSession();
       } catch {
         /* best effort — audit row is non-critical */
+      }
+
+      // Clear the portal_session cookie for temp-password logins. This is a
+      // no-op for Clerk-authenticated users since they have no portal cookie.
+      if (!isSignedIn) {
+        try {
+          await tempLogout();
+        } catch {
+          /* best effort */
+        }
       }
 
       qc.invalidateQueries({ queryKey: getGetTimeClockStatusQueryKey() });
