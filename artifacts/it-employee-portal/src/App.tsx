@@ -426,6 +426,47 @@ function ActivityMonitoringMount() {
 
 function ProtectedRoute({ component: Component }: { component: React.ComponentType<any> }) {
   const { isLoaded, isSignedIn } = useUser();
+  const { getToken } = useAuth();
+  // Wait for Clerk to mint a JWT before mounting Layout. `useUser().isSignedIn`
+  // can flip to `true` from a cached session before `getToken()` is able to
+  // return a non-null bearer token. If we mount Layout too early, its first
+  // wave of API calls fires without an Authorization header, the backend 401s,
+  // and the unauthorized handler bounces the user back to the landing page.
+  // Polling getToken() until it resolves to a token closes that race.
+  const [tokenReady, setTokenReady] = useState(false);
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) {
+      setTokenReady(false);
+      return;
+    }
+    let cancelled = false;
+    let attempts = 0;
+    const tick = async () => {
+      while (!cancelled && attempts < 40) {
+        attempts += 1;
+        try {
+          const t = await getToken();
+          if (!cancelled && t) {
+            setTokenReady(true);
+            return;
+          }
+        } catch {
+          // ignore; will retry below
+        }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      if (!cancelled) {
+        // Give up after ~4s; allow Layout to mount so the user at least sees
+        // the UI rather than a blank screen indefinitely.
+        setTokenReady(true);
+      }
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, isSignedIn, getToken]);
+
   // Only check the portal session when Clerk has loaded and says "not signed in".
   // Enabling this query for Clerk-authenticated users causes a race: the first
   // GET /api/session fires before the Clerk JWT is attached, returns 401, and the
@@ -436,6 +477,7 @@ function ProtectedRoute({ component: Component }: { component: React.ComponentTy
 
   if (!isLoaded) return null;
   if (isSignedIn) {
+    if (!tokenReady) return null;
     return (
       <Layout>
         <Component />

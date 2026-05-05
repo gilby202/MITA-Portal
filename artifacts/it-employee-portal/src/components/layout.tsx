@@ -141,7 +141,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [setPasswordOpen, setSetPasswordOpen] = useState(false);
-  const { user } = useUser();
+  const { user, isSignedIn } = useUser();
   const { signOut } = useClerk();
   const logout = useLogout();
   const { data: session } = useGetSession();
@@ -175,10 +175,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      // If Clerk says we're signed in but the backend returned 401, this is
+      // most likely a startup race (the bearer token wasn't ready yet) or a
+      // real backend lookup miss — NOT a session expiration. Aggressively
+      // signing out here causes a redirect loop where the user can never
+      // reach the portal. Let the user stay on the page so the failing query
+      // can retry once getToken() is available, and so we can surface the
+      // real error instead of bouncing back to the landing page.
+      if (isSignedIn) return;
       signOut(() => setLocation("/"));
     });
     return () => setUnauthorizedHandler(null);
-  }, [signOut, setLocation]);
+  }, [signOut, setLocation, isSignedIn]);
 
   // Auto-close the mobile drawer when the viewport reaches the desktop
   // breakpoint, so the sidebarOpen state doesn't linger after a resize and
