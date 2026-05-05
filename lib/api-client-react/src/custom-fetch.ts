@@ -382,10 +382,12 @@ export async function customFetch<T = unknown>(
 
   // Attach bearer token when an auth getter is configured and no
   // Authorization header has been explicitly provided.
-  if (_authTokenGetter && !headers.has("authorization")) {
+  let attachedAuth = headers.has("authorization");
+  if (_authTokenGetter && !attachedAuth) {
     const token = await _authTokenGetter();
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
+      attachedAuth = true;
     }
   }
 
@@ -394,7 +396,16 @@ export async function customFetch<T = unknown>(
   const response = await fetch(input, { ...init, method, headers });
 
   if (!response.ok) {
-    if (response.status === 401 && _unauthorizedHandler) {
+    // Only treat a 401 as "session expired" — and trigger the global
+    // sign-out handler — when we actually presented credentials. A 401
+    // on a request that carried no Authorization header just means we
+    // weren't ready to authenticate yet (e.g. Clerk is still bootstrapping
+    // and getToken() returned null even though useUser().isSignedIn
+    // briefly reads true). Firing the handler in that window causes a
+    // sign-in/sign-out loop because the handler navigates to "/" while
+    // Clerk's client state still says signed-in, so HomeRedirect bounces
+    // straight back into the protected route and re-issues the same 401.
+    if (response.status === 401 && _unauthorizedHandler && attachedAuth) {
       _unauthorizedHandler();
     }
     const errorData = await parseErrorBody(response, method);

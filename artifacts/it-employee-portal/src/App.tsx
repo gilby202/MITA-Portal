@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ClerkProvider, SignIn, SignUp, useUser, useAuth } from "@clerk/react";
 import { Switch, Route, useLocation, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -128,11 +128,33 @@ const clerkAppearance = {
  * using CLERK_SECRET_KEY regardless of environment.
  */
 function ClerkTokenSetup() {
-  const { getToken } = useAuth();
+  const auth = useAuth();
+  // Hold the live `useAuth()` snapshot in a ref so the registered getter
+  // always reads the current values without needing to re-register on every
+  // Clerk state change. Without this, a stale closure would keep returning
+  // null after sign-in until the effect re-ran on the next render — the
+  // exact window in which customFetch fires its first authed query and
+  // (under the old behaviour) tripped the unauthorized handler into a
+  // sign-in/sign-out loop.
+  const authRef = useRef(auth);
+  authRef.current = auth;
+
   useEffect(() => {
-    setAuthTokenGetter(getToken);
+    setAuthTokenGetter(async () => {
+      const a = authRef.current;
+      // Don't ask Clerk for a token before it has finished bootstrapping or
+      // when no session exists. getToken() returns null in those windows
+      // anyway, but skipping the call avoids needless network round-trips
+      // and any chance of throwing.
+      if (!a.isLoaded || !a.isSignedIn) return null;
+      try {
+        return await a.getToken();
+      } catch {
+        return null;
+      }
+    });
     return () => { setAuthTokenGetter(null); };
-  }, [getToken]);
+  }, []);
 
   // Clerk renders a "Development mode" badge in dev key environments.
   // Hide it via a MutationObserver — walk up from the text node until we
