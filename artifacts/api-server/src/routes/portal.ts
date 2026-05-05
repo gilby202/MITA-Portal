@@ -2470,11 +2470,16 @@ async function doSeed() {
   // This block is idempotent: after the first boot all non-demo companies are
   // already gone and the Clerk account already linked, so subsequent runs are
   // no-ops. Runs only in NODE_ENV=production so dev data is never touched.
+  //
+  // FAIL-FAST: tenant cleanup failures are collected and thrown at the end so
+  // `seeded = true` is never set while extra tenants/users remain. This
+  // matches the same pattern used by the seedCompanyDefaults backfill above.
   if (process.env.NODE_ENV === "production") {
     // 1. Wipe every company that isn't the home tenant.
     const extraCompanies = await _origPoolQuery<{ id: string }>(
       "select id from companies where id != 'co-demo'",
     );
+    const cleanSlateFailures: string[] = [];
     for (const { id: companyId } of extraCompanies.rows) {
       try {
         // wipeTenantData deletes all tenant rows in FK-safe order.
@@ -2485,10 +2490,25 @@ async function doSeed() {
         logger.info({ companyId }, "production-clean-slate: removed tenant");
       } catch (err) {
         logger.error({ err, companyId }, "production-clean-slate: failed to remove tenant");
+        cleanSlateFailures.push(companyId);
       }
+    }
+    // Safety net: also delete any portal_users that still belong to a
+    // non-co-demo company (e.g. if a previous wipeTenantData partially
+    // succeeded but left orphan rows). Runs under admin context to bypass RLS.
+    await withAdminContext(() =>
+      pool.query("delete from portal_users where company_id != 'co-demo'"),
+    );
+    // Fail-fast: do not set seeded=true if any tenant cleanup failed.
+    if (cleanSlateFailures.length > 0) {
+      throw new Error(
+        `production-clean-slate: failed to remove ${cleanSlateFailures.length} tenant(s): ${cleanSlateFailures.join(", ")} — next boot will retry`,
+      );
     }
 
     // 2. Provision Kyle's Clerk account and link it to the u-super DB row.
+    // Best-effort: a Clerk outage during boot must not prevent the server
+    // from starting, but the failure is logged prominently so it surfaces.
     const adminPassword = process.env.PRODUCTION_ADMIN_PASSWORD;
     if (adminPassword && process.env.CLERK_SECRET_KEY) {
       try {
@@ -2515,7 +2535,7 @@ async function doSeed() {
           logger.info({ clerkUserId }, "production-clean-slate: created Clerk account for Kyle");
         }
 
-        // Link the Clerk ID to Kyle's portal_users row (idempotent via ON CONFLICT).
+        // Link the Clerk ID to Kyle's portal_users row.
         await withAdminContext(() =>
           pool.query(
             "update portal_users set clerk_id = $1 where id = 'u-super' and (clerk_id is null or clerk_id != $1)",
@@ -2524,9 +2544,9 @@ async function doSeed() {
         );
         logger.info({ clerkUserId }, "production-clean-slate: clerk_id linked to u-super");
       } catch (err) {
-        // Log but don't fail the whole seed — the app still works; Kyle just
-        // needs his Clerk account linked manually if this fails.
-        logger.error({ err }, "production-clean-slate: failed to provision Kyle Clerk account");
+        // Log prominently but don't prevent startup — Kyle can be linked
+        // manually via Clerk dashboard if this fails. Next boot retries.
+        logger.error({ err }, "production-clean-slate: WARN — failed to provision Kyle Clerk account; login may not work until resolved");
       }
     } else {
       logger.warn(
