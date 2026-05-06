@@ -2283,11 +2283,21 @@ async function doSeed() {
       on portal_users (company_id, lower(email))
   `);
 
-  // Future objects created by postgres in this schema will also be accessible
-  // to portal_app (e.g. tables added in future seed() iterations).
-  await pool.query(`alter default privileges for role postgres in schema public grant all on tables to portal_app`);
-  await pool.query(`alter default privileges for role postgres in schema public grant all on sequences to portal_app`);
-  await pool.query(`alter default privileges for role postgres in schema public grant execute on functions to portal_app`);
+  // Future objects created in this schema will also be accessible to portal_app.
+  // Apply for the current connecting role (works in all environments).
+  await pool.query(`alter default privileges in schema public grant all on tables to portal_app`);
+  await pool.query(`alter default privileges in schema public grant all on sequences to portal_app`);
+  await pool.query(`alter default privileges in schema public grant execute on functions to portal_app`);
+  // Also apply for the `postgres` superuser role if it exists (dev/local only).
+  await pool.query(`
+    do $$ begin
+      if exists (select from pg_roles where rolname = 'postgres') then
+        execute 'alter default privileges for role postgres in schema public grant all on tables to portal_app';
+        execute 'alter default privileges for role postgres in schema public grant all on sequences to portal_app';
+        execute 'alter default privileges for role postgres in schema public grant execute on functions to portal_app';
+      end if;
+    end $$
+  `);
 
   // ── Composite PK migrations for per-company settings tables ────────────
   // These tables were created with single-column PKs before multi-tenancy.
