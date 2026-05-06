@@ -72,20 +72,26 @@ function generateRandomPassword(): string {
   const digits = "0123456789";
   const symbols = "!@#$%^&*-_=+";
   const all = upper + lower + digits + symbols;
-  const arr = new Uint8Array(16);
-  crypto.getRandomValues(arr);
-  // Guarantee at least one of each character class in the first 4 positions.
+
+  // Guarantee at least one character from each class in the first 4 slots,
+  // then fill the rest from the full alphabet.
+  const charBuf = new Uint8Array(12);
+  crypto.getRandomValues(charBuf);
   const required = [
-    upper[arr[0] % upper.length],
-    lower[arr[1] % lower.length],
-    digits[arr[2] % digits.length],
-    symbols[arr[3] % symbols.length],
+    upper[charBuf[0] % upper.length],
+    lower[charBuf[1] % lower.length],
+    digits[charBuf[2] % digits.length],
+    symbols[charBuf[3] % symbols.length],
   ];
-  const rest = Array.from(arr.slice(4)).map((b) => all[b % all.length]);
-  // Shuffle the combined array using the remaining random bytes.
+  const rest = Array.from(charBuf.slice(4)).map((b) => all[b % all.length]);
   const combined = [...required, ...rest];
+
+  // Fisher-Yates shuffle with a fresh random byte per swap to avoid index bias.
+  const shuffleBuf = new Uint32Array(combined.length);
+  crypto.getRandomValues(shuffleBuf);
   for (let i = combined.length - 1; i > 0; i--) {
-    const j = arr[(i * 3) % arr.length] % (i + 1);
+    // Use 32-bit random values for each swap; modulo bias is negligible for n ≤ 16.
+    const j = shuffleBuf[i] % (i + 1);
     [combined[i], combined[j]] = [combined[j], combined[i]];
   }
   return combined.join("");

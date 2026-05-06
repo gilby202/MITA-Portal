@@ -13765,10 +13765,18 @@ router.post("/admin/users/:id/set-password", requirePermission("manage_users"), 
       await pool.query("update portal_users set clerk_id = $1 where id = $2", [newClerkId, params.id]);
     }
   } catch (err: any) {
-    // Clerk surfaces password policy violations as errors with a message we can forward.
-    const clerkMsg: string | undefined = err?.errors?.[0]?.longMessage ?? err?.errors?.[0]?.message ?? err?.message;
-    logger.warn({ err, targetUserId: params.id }, "set-password: Clerk rejected request");
-    res.status(422).json({ message: clerkMsg ?? "Clerk rejected the password. It may be too weak or otherwise invalid." });
+    // Distinguish Clerk validation errors (policy violations, weak passwords) from
+    // operational/infrastructure failures (network timeout, Clerk 5xx).
+    // Clerk validation errors always populate err.errors[] with structured items.
+    const hasClerkValidationErrors = Array.isArray(err?.errors) && err.errors.length > 0;
+    if (hasClerkValidationErrors) {
+      const clerkMsg: string = err.errors[0].longMessage ?? err.errors[0].message ?? "Clerk rejected the password. It may be too weak or otherwise invalid.";
+      logger.warn({ err, targetUserId: params.id }, "set-password: Clerk rejected password (policy violation)");
+      res.status(422).json({ message: clerkMsg });
+    } else {
+      logger.error({ err, targetUserId: params.id }, "set-password: Clerk service error");
+      res.status(502).json({ message: "Could not reach the authentication service. Please try again." });
+    }
     return;
   }
 
