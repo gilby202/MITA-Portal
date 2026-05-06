@@ -41,7 +41,7 @@ import {
 import { decryptVaultBody, encryptVaultBody, type VaultBody } from "../lib/vault-crypto";
 import { getAnthropic, isAnthropicConfigured } from "@workspace/integrations-anthropic-ai";
 import { ObjectStorageService, ObjectNotFoundError, objectStorageClient } from "../lib/objectStorage";
-import { assertUploadAllowed } from "../lib/uploadPolicy";
+import { assertUploadAllowed, safeDownloadContentType } from "../lib/uploadPolicy";
 import { z } from "zod";
 import { stripNaEntries, cleanupNaPermissions } from "../lib/permissionsMatrix";
 import {
@@ -3711,10 +3711,14 @@ function rowsToCsv(rows: Record<string, unknown>[]): string {
   const escape = (v: unknown): string => {
     if (v === null || v === undefined) return "";
     const s = v instanceof Date ? v.toISOString() : String(v);
-    if (s.includes('"') || s.includes(",") || s.includes("\n") || s.includes("\r")) {
-      return `"${s.replace(/"/g, '""')}"`;
+    // Neutralize spreadsheet formula injection (Task #260): values that begin
+    // with a formula trigger character are prefixed with a single quote so
+    // Excel / LibreOffice treat the cell as plain text.
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+    if (safe.includes('"') || safe.includes(",") || safe.includes("\n") || safe.includes("\r")) {
+      return `"${safe.replace(/"/g, '""')}"`;
     }
-    return s;
+    return safe;
   };
   const header = headers.map(escape).join(",");
   const body = rows.map((row) => headers.map((h) => escape(row[h])).join(",")).join("\n");
@@ -5237,6 +5241,21 @@ router.get("/activity-screenshots/:id/file", async (req: AuthedRequest, res) => 
     const response = await objectStorageService.downloadObject(file);
     res.status(response.status);
     response.headers.forEach((value, key) => res.setHeader(key, value));
+    // Defense-in-depth (Task #260): override any stored Content-Type so
+    // attacker-uploaded active content (HTML/SVG) cannot execute at the
+    // portal origin if it somehow reached an activity_screenshots row.
+    // Disable MIME sniffing unconditionally.
+    //
+    // Note: we intentionally do NOT force Content-Disposition: attachment here
+    // because screenshots must render inline in the lightbox/review UI. The
+    // upload allowlist (assertUploadAllowed) already prevents non-image MIME
+    // types from being stored, and safeDownloadContentType collapses any
+    // residual dangerous type to application/octet-stream — which browsers
+    // will not render inline — so inline display remains safe for the allowed
+    // image formats (image/jpeg, image/png, image/webp, etc.).
+    const storedType = response.headers.get("Content-Type");
+    res.setHeader("Content-Type", safeDownloadContentType(storedType));
+    res.setHeader("X-Content-Type-Options", "nosniff");
     if (response.body) {
       const nodeStream = Readable.fromWeb(response.body as ReadableStream<Uint8Array>);
       nodeStream.pipe(res);
@@ -11805,10 +11824,14 @@ function parseImportDate(raw: string | null | undefined): { value: string | null
 function csvEscape(value: unknown): string {
   if (value === null || value === undefined) return "";
   const s = String(value);
-  if (/[",\n\r]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
+  // Neutralize spreadsheet formula injection (Task #260): prefix values that
+  // start with a formula trigger character with a single quote so Excel /
+  // LibreOffice treat the cell as plain text rather than a formula.
+  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return s;
+  return safe;
 }
 
 // Same warranty-state copy the Asset Inventory UI shows in the Warranty
