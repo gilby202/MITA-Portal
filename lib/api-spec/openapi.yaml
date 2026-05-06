@@ -4514,7 +4514,7 @@ components:
         phone: { type: string }
         email: { type: string }
         address: { type: string }
-        website: { type: string }
+        website: { type: string, format: uri, pattern: "^https?://" }
         industry: { type: string }
         accountManager: { type: string }
         assignedManagerId: { type: string, nullable: true }
@@ -4533,7 +4533,7 @@ components:
         phone: { type: string }
         email: { type: string }
         address: { type: string }
-        website: { type: string }
+        website: { type: string, format: uri, pattern: "^https?://" }
         industry: { type: string }
         accountManager: { type: string }
         assignedManagerId: { type: string, nullable: true }
@@ -4677,7 +4677,7 @@ components:
       type: object
       properties:
         label: { type: string }
-        url: { type: string }
+        url: { type: string, format: uri, pattern: "^https?://" }
       required: [label, url]
     MyProfileInput:
       type: object

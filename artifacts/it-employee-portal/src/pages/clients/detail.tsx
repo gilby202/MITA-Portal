@@ -104,6 +104,21 @@ function formatWorkedMinutes(mins: number): string {
   return `${m}m`;
 }
 
+function safeHref(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function ContactDialog({
   open,
   clientId,
@@ -483,7 +498,7 @@ export default function ClientDetail() {
                     {editMode ? (
                       <Input value={editForm.website ?? ""} onChange={(e) => setEditForm((f) => ({ ...f, website: e.target.value }))} className="h-7 text-sm" placeholder="https://" />
                     ) : (
-                      <a href={client.website} target="_blank" rel="noreferrer" className="text-primary hover:underline truncate">
+                      <a href={safeHref(client.website) ?? "#"} target="_blank" rel="noreferrer" className="text-primary hover:underline truncate">
                         {client.website?.replace(/^https?:\/\//, "")}
                       </a>
                     )}

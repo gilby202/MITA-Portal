@@ -1283,7 +1283,13 @@ export const CreateClientBody = zod.object({
   phone: zod.string(),
   email: zod.string(),
   address: zod.string(),
-  website: zod.string().optional(),
+  website: zod
+    .string()
+    .optional()
+    .refine(
+      (val) => !val || /^https?:\/\/.+/i.test(val.trim()),
+      { message: "Website must be a valid http or https URL" },
+    ),
   industry: zod.string().optional(),
   accountManager: zod.string().optional(),
   assignedManagerId: zod.string().nullish(),
@@ -1432,7 +1438,13 @@ export const UpdateClientBody = zod.object({
   phone: zod.string().optional(),
   email: zod.string().optional(),
   address: zod.string().optional(),
-  website: zod.string().optional(),
+  website: zod
+    .string()
+    .optional()
+    .refine(
+      (val) => !val || /^https?:\/\/.+/i.test(val.trim()),
+      { message: "Website must be a valid http or https URL" },
+    ),
   industry: zod.string().optional(),
   accountManager: zod.string().optional(),
   assignedManagerId: zod.string().nullish(),
@@ -1855,7 +1867,10 @@ export const UpdateMyProfileBody = zod.object({
     .array(
       zod.object({
         label: zod.string(),
-        url: zod.string(),
+        url: zod.string().refine(
+          (val) => /^https?:\/\/.+/i.test(val.trim()),
+          { message: "Contact link URL must be a valid http or https URL" },
+        ),
       }),
     )
     .optional(),
@@ -1900,7 +1915,10 @@ export const GetUserPublicProfileResponse = zod.object({
     .array(
       zod.object({
         label: zod.string(),
-        url: zod.string(),
+        url: zod.string().refine(
+          (val) => /^https?:\/\/.+/i.test(val.trim()),
+          { message: "Contact link URL must be a valid http or https URL" },
+        ),
       }),
     )
     .optional(),
@@ -1978,7 +1996,10 @@ export const GetUserInternalProfileResponse = zod.object({
     .array(
       zod.object({
         label: zod.string(),
-        url: zod.string(),
+        url: zod.string().refine(
+          (val) => /^https?:\/\/.+/i.test(val.trim()),
+          { message: "Contact link URL must be a valid http or https URL" },
+        ),
       }),
     )
     .optional(),

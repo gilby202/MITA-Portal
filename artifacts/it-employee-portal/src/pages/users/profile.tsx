@@ -959,6 +959,21 @@ function formatStat(key: string, value: number | null | undefined): string {
   return String(Math.round(value));
 }
 
+function safeHref(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // ----------------------------------------------------------------------------
 // Self-only "Work" tab helpers — formerly lived on /pages/profile.tsx, now
 // folded into the unified profile page. Only rendered when the viewer is
@@ -1690,7 +1705,7 @@ function ContactCard({ profile }: { profile: PublicProfile }) {
         {profile.contactLinks?.map((l, i) => (
           <a
             key={i}
-            href={l.url}
+            href={safeHref(l.url) ?? "#"}
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-2 hover:underline truncate"
