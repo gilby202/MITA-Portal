@@ -2394,6 +2394,10 @@ export interface ReportAudit {
   byUser: MetricCard[];
 }
 
+export interface SetPasswordInput {
+  password: string;
+}
+
 export interface UserInput {
   name: string;
   email: string;

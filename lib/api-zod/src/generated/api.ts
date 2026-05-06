@@ -5205,6 +5205,17 @@ export const DeleteUserParams = zod.object({
 });
 
 /**
+ * @summary Set a user's password via Clerk (super_admin only)
+ */
+export const SetUserPasswordParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const SetUserPasswordBody = zod.object({
+  password: zod.string(),
+});
+
+/**
  * @summary Get the global date & time display format (any authenticated user)
  */
 export const GetDateTimeFormatResponse = zod.object({

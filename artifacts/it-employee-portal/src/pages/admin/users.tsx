@@ -4,6 +4,7 @@ import {
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
+  useSetUserPassword,
   useGetTimeClockSettings,
   getListUsersQueryKey,
   type PortalUser,
@@ -21,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Plus, Pencil, Trash2, Search, UserCircle2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Search, UserCircle2, KeyRound, Eye, EyeOff, RefreshCw } from "lucide-react";
 
 const ROLES = Object.values(UserRole) as string[];
 
@@ -64,6 +65,32 @@ function OnlineDot({ isOnline, timeoutMinutes = 30 }: { isOnline: boolean; timeo
   );
 }
 
+/** Generate a cryptographically random password: 16 chars, upper + lower + digits + symbols. */
+function generateRandomPassword(): string {
+  const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const lower = "abcdefghijklmnopqrstuvwxyz";
+  const digits = "0123456789";
+  const symbols = "!@#$%^&*-_=+";
+  const all = upper + lower + digits + symbols;
+  const arr = new Uint8Array(16);
+  crypto.getRandomValues(arr);
+  // Guarantee at least one of each character class in the first 4 positions.
+  const required = [
+    upper[arr[0] % upper.length],
+    lower[arr[1] % lower.length],
+    digits[arr[2] % digits.length],
+    symbols[arr[3] % symbols.length],
+  ];
+  const rest = Array.from(arr.slice(4)).map((b) => all[b % all.length]);
+  // Shuffle the combined array using the remaining random bytes.
+  const combined = [...required, ...rest];
+  for (let i = combined.length - 1; i > 0; i--) {
+    const j = arr[(i * 3) % arr.length] % (i + 1);
+    [combined[i], combined[j]] = [combined[j], combined[i]];
+  }
+  return combined.join("");
+}
+
 type FormData = {
   firstName: string;
   lastName: string;
@@ -76,15 +103,18 @@ type FormData = {
 
 const EMPTY_FORM: FormData = { firstName: "", lastName: "", name: "", email: "", role: "technician", department: "", status: "active" };
 
-export function UsersCard({ currentUserId }: { currentUserId: string }) {
+export function UsersCard({ currentUserId, currentUserRole }: { currentUserId: string; currentUserRole: string }) {
   const { data: users = [], isLoading } = useListUsers();
   const { data: settings } = useGetTimeClockSettings();
   const timeoutMinutes = settings?.sessionTimeoutMinutes ?? 30;
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
   const deleteUser = useDeleteUser();
+  const setUserPassword = useSetUserPassword();
   const qc = useQueryClient();
   const { toast } = useToast();
+
+  const isSuperAdmin = currentUserRole === "super_admin";
 
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -92,8 +122,15 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<PortalUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PortalUser | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<PortalUser | null>(null);
 
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
+
+  // Set Password dialog state
+  const [pwForm, setPwForm] = useState({ password: "", confirm: "" });
+  const [pwVisible, setPwVisible] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [wasGenerated, setWasGenerated] = useState(false);
 
   const filtered = users.filter((u) => {
     const matchSearch =
@@ -115,6 +152,30 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
   function openEdit(u: PortalUser) {
     setForm({ firstName: "", lastName: "", name: u.name, email: u.email, role: u.role, department: u.department, status: u.status });
     setEditTarget(u);
+  }
+
+  function openSetPassword(u: PortalUser) {
+    setPwForm({ password: "", confirm: "" });
+    setPwVisible(false);
+    setPwError("");
+    setWasGenerated(false);
+    setPasswordTarget(u);
+  }
+
+  function closeSetPassword() {
+    setPasswordTarget(null);
+    setPwForm({ password: "", confirm: "" });
+    setPwError("");
+    setWasGenerated(false);
+  }
+
+  function handleGenerate() {
+    const pw = generateRandomPassword();
+    setPwForm({ password: pw, confirm: pw });
+    setPwVisible(true);
+    setPwError("");
+    setWasGenerated(true);
+    navigator.clipboard.writeText(pw).catch(() => {/* clipboard access may be blocked */});
   }
 
   function setField(k: keyof FormData, v: string) {
@@ -166,6 +227,29 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
     } catch (err: any) {
       const msg = err?.data?.message ?? err?.message ?? "Failed to delete user";
       toast({ title: "Could not delete user", description: msg, variant: "destructive" });
+    }
+  }
+
+  async function submitSetPassword() {
+    if (!passwordTarget) return;
+    setPwError("");
+
+    if (!pwForm.password) { setPwError("Please enter a password."); return; }
+    if (pwForm.password.length < 8) { setPwError("Password must be at least 8 characters."); return; }
+    if (pwForm.password !== pwForm.confirm) { setPwError("Passwords do not match."); return; }
+
+    try {
+      await setUserPassword.mutateAsync({ id: passwordTarget.id, data: { password: pwForm.password } });
+      closeSetPassword();
+      toast({
+        title: "Password updated",
+        description: wasGenerated
+          ? `Password for ${passwordTarget.name} has been set. The generated password was copied to your clipboard.`
+          : `Password for ${passwordTarget.name} has been updated.`,
+      });
+    } catch (err: any) {
+      const msg = err?.data?.message ?? err?.message ?? "Failed to set password";
+      setPwError(msg);
     }
   }
 
@@ -281,6 +365,18 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
                       </Select>
                     )}
 
+                    {isSuperAdmin && u.id !== currentUserId && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        onClick={() => openSetPassword(u)}
+                        title="Set password"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+
                     <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => openEdit(u)} title={u.id === currentUserId ? "Edit your email" : "Edit user"}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
@@ -302,6 +398,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
         </CardContent>
       </Card>
 
+      {/* Create user dialog */}
       <Dialog open={createOpen} onOpenChange={(v) => !v && setCreateOpen(false)}>
         <DialogContent>
           <DialogHeader>
@@ -320,6 +417,7 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
         </DialogContent>
       </Dialog>
 
+      {/* Edit user dialog */}
       <Dialog open={!!editTarget} onOpenChange={(v) => !v && setEditTarget(null)}>
         <DialogContent>
           <DialogHeader>
@@ -350,6 +448,84 @@ export function UsersCard({ currentUserId }: { currentUserId: string }) {
         </DialogContent>
       </Dialog>
 
+      {/* Set Password dialog */}
+      <Dialog open={!!passwordTarget} onOpenChange={(v) => !v && closeSetPassword()}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4" />
+              Set Password — {passwordTarget?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Enter a new password or generate a random one. The user will be able to sign in with it immediately.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label>New Password</Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+                  onClick={handleGenerate}
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Generate random
+                </Button>
+              </div>
+              <div className="relative">
+                <Input
+                  type={pwVisible ? "text" : "password"}
+                  value={pwForm.password}
+                  onChange={(e) => { setPwForm((f) => ({ ...f, password: e.target.value })); setPwError(""); setWasGenerated(false); }}
+                  placeholder="Min. 8 characters"
+                  className="pr-9 font-mono"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute right-1 top-1 h-7 w-7 text-muted-foreground"
+                  onClick={() => setPwVisible((v) => !v)}
+                  tabIndex={-1}
+                >
+                  {pwVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                </Button>
+              </div>
+              {wasGenerated && (
+                <p className="text-xs text-muted-foreground">Random password generated and copied to clipboard.</p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Confirm Password</Label>
+              <Input
+                type={pwVisible ? "text" : "password"}
+                value={pwForm.confirm}
+                onChange={(e) => { setPwForm((f) => ({ ...f, confirm: e.target.value })); setPwError(""); }}
+                placeholder="Re-enter password"
+                className="font-mono"
+              />
+            </div>
+
+            {pwError && (
+              <p className="text-sm text-destructive">{pwError}</p>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={closeSetPassword}>Cancel</Button>
+            <Button onClick={submitSetPassword} disabled={setUserPassword.isPending}>
+              {setUserPassword.isPending ? "Setting…" : "Set Password"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete user alert */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

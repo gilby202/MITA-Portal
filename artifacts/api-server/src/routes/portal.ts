@@ -13719,6 +13719,63 @@ router.delete("/admin/users/:id", requirePermission("manage_users"), async (req:
   res.status(204).end();
 });
 
+router.post("/admin/users/:id/set-password", requirePermission("manage_users"), async (req: AuthedRequest, res) => {
+  if (req.portalUser!.role !== "super_admin") { res.status(403).json({ message: "Only super admins can set user passwords" }); return; }
+  const params = api.SetUserPasswordParams.parse(req.params);
+  if (params.id === req.portalUser!.id) { res.status(403).json({ message: "Use the Clerk profile flow to change your own password" }); return; }
+  const { password } = api.SetUserPasswordBody.parse(req.body);
+  if (!password || password.length < 8) { res.status(400).json({ message: "Password must be at least 8 characters" }); return; }
+
+  const target = await pool.query<{ id: string; name: string; email: string; clerk_id: string | null }>(
+    "select id, name, email, clerk_id from portal_users where id = $1",
+    [params.id],
+  );
+  if (!target.rows[0]) { res.status(404).json({ message: "User not found" }); return; }
+
+  const { name: targetName, email: targetEmail, clerk_id: existingClerkId } = target.rows[0];
+  const clerk = getClerkApiClient();
+
+  try {
+    if (existingClerkId) {
+      // User has already signed in and has a Clerk account — just update the password.
+      await clerk.users.updateUser(existingClerkId, { password, skipPasswordChecks: false });
+    } else {
+      // User has never signed in — create their Clerk account now and link it.
+      // Split name best-effort: everything before the first space is the first name.
+      const spaceIdx = targetName.indexOf(" ");
+      const firstName = spaceIdx > -1 ? targetName.slice(0, spaceIdx) : targetName;
+      const lastName = spaceIdx > -1 ? targetName.slice(spaceIdx + 1) : "";
+
+      // Check whether a Clerk account already exists for this email (e.g. from a previous portal).
+      const existing = await clerk.users.getUserList({ emailAddress: [targetEmail] });
+      let newClerkId: string;
+      if (existing.data.length > 0) {
+        newClerkId = existing.data[0].id;
+        await clerk.users.updateUser(newClerkId, { password, skipPasswordChecks: false });
+      } else {
+        const created = await clerk.users.createUser({
+          emailAddress: [targetEmail],
+          password,
+          firstName,
+          lastName: lastName || undefined,
+          skipPasswordChecks: false,
+        });
+        newClerkId = created.id;
+      }
+      await pool.query("update portal_users set clerk_id = $1 where id = $2", [newClerkId, params.id]);
+    }
+  } catch (err: any) {
+    // Clerk surfaces password policy violations as errors with a message we can forward.
+    const clerkMsg: string | undefined = err?.errors?.[0]?.longMessage ?? err?.errors?.[0]?.message ?? err?.message;
+    logger.warn({ err, targetUserId: params.id }, "set-password: Clerk rejected request");
+    res.status(422).json({ message: clerkMsg ?? "Clerk rejected the password. It may be too weak or otherwise invalid." });
+    return;
+  }
+
+  await audit(req.portalUser!.id, "admin_set_password", "user", params.id, `${req.portalUser!.name} set password for ${targetName}`);
+  res.status(204).end();
+});
+
 // Allowed values for the logo size preset. Kept in lock-step with the
 // `LogoSize` enum in the OpenAPI spec.
 const LOGO_SIZE_VALUES = ["small", "medium", "large"] as const;

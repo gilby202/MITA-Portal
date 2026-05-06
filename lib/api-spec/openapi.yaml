@@ -2724,6 +2724,26 @@ paths:
       responses:
         "204":
           description: Deleted
+  /admin/users/{id}/set-password:
+    post:
+      operationId: setUserPassword
+      tags: [portal]
+      summary: Set a user's password via Clerk (super_admin only)
+      parameters:
+        - $ref: "#/components/parameters/IdPath"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetPasswordInput"
+      responses:
+        "204":
+          description: Password set successfully
+        "400": { description: Invalid input }
+        "403": { description: Forbidden — caller is not super_admin or target is self }
+        "404": { description: User not found }
+        "422": { description: Clerk rejected the password (e.g. too weak) }
   /date-time-format:
     get:
       operationId: getDateTimeFormat
@@ -6117,6 +6137,11 @@ components:
         byAction: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
         byUser: { type: array, items: { $ref: "#/components/schemas/MetricCard" } }
       required: [scope, totalActions, byAction, byUser]
+    SetPasswordInput:
+      type: object
+      properties:
+        password: { type: string }
+      required: [password]
     UserInput:
       type: object
       properties:

@@ -166,6 +166,7 @@ import type {
   RoleProfilePermissions,
   RoleProfilePermissionsInput,
   SessionResponse,
+  SetPasswordInput,
   SlaLevel,
   SlaLevelInput,
   Sop,
@@ -13621,6 +13622,93 @@ export const useDeleteUser = <
   TContext
 > => {
   return useMutation(getDeleteUserMutationOptions(options));
+};
+
+/**
+ * @summary Set a user's password via Clerk (super_admin only)
+ */
+export const getSetUserPasswordUrl = (id: string) => {
+  return `/api/admin/users/${id}/set-password`;
+};
+
+export const setUserPassword = async (
+  id: string,
+  setPasswordInput: SetPasswordInput,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getSetUserPasswordUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(setPasswordInput),
+  });
+};
+
+export const getSetUserPasswordMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setUserPassword>>,
+    TError,
+    { id: string; data: BodyType<SetPasswordInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setUserPassword>>,
+  TError,
+  { id: string; data: BodyType<SetPasswordInput> },
+  TContext
+> => {
+  const mutationKey = ["setUserPassword"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setUserPassword>>,
+    { id: string; data: BodyType<SetPasswordInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return setUserPassword(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetUserPasswordMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setUserPassword>>
+>;
+export type SetUserPasswordMutationBody = BodyType<SetPasswordInput>;
+export type SetUserPasswordMutationError = ErrorType<void>;
+
+/**
+ * @summary Set a user's password via Clerk (super_admin only)
+ */
+export const useSetUserPassword = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setUserPassword>>,
+    TError,
+    { id: string; data: BodyType<SetPasswordInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof setUserPassword>>,
+  TError,
+  { id: string; data: BodyType<SetPasswordInput> },
+  TContext
+> => {
+  return useMutation(getSetUserPasswordMutationOptions(options));
 };
 
 /**
