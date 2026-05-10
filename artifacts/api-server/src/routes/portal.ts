@@ -1315,6 +1315,78 @@ async function doSeed() {
   // that `SET LOCAL ROLE portal_app` doesn't throw permission denied (42501).
   await pool.query(`do $$ begin execute format('grant portal_app to %I', current_user); end $$;`);
 
+  // ── Fresh-DB safety net ────────────────────────────────────────────────
+  // The DB on the canonical Replit environment accumulated a number of
+  // tables (features, role_permissions, user_permission_overrides) and a
+  // `company_id text` column on every tenant table through historical
+  // migrations that are no longer present in source control. On a brand-
+  // new local DB created by `drizzle-kit push`, those tables/columns do
+  // not exist yet, and several queries below (sla_levels.sort_order
+  // backfill, tenant_objects markdown rescue, the leaderboards feature
+  // upsert, cleanupNaPermissions on next boot, etc.) crash with
+  // `column "company_id" does not exist` / `relation "features" does
+  // not exist`.
+  //
+  // All three blocks below are idempotent — they no-op on an already-
+  // seeded DB and unblock first boot on a fresh one.
+  await pool.query(`
+    create table if not exists features (
+      id text primary key,
+      key text not null unique,
+      name text not null,
+      description text not null default '',
+      category text not null default 'general'
+    )
+  `);
+  await pool.query(`
+    create table if not exists role_permissions (
+      id text primary key,
+      company_id text,
+      role text not null,
+      feature_key text not null,
+      action text not null,
+      allowed boolean not null default false
+    )
+  `);
+  await pool.query(`
+    create table if not exists user_permission_overrides (
+      id text primary key,
+      user_id text not null,
+      feature_key text not null,
+      action text not null,
+      allowed boolean not null default false,
+      unique (user_id, feature_key, action)
+    )
+  `);
+  await pool.query(`
+    create table if not exists client_contacts (
+      id text primary key,
+      client_id text not null,
+      name text not null default '',
+      title text not null default '',
+      phone text not null default '',
+      email text not null default '',
+      is_primary boolean not null default false,
+      notes text not null default '',
+      created_at timestamptz not null default now()
+    )
+  `);
+  await pool.query(`
+    do $$
+    declare r record;
+    begin
+      for r in
+        select table_name from information_schema.tables
+        where table_schema = 'public' and table_type = 'BASE TABLE'
+      loop
+        execute format(
+          'alter table %I add column if not exists company_id text',
+          r.table_name
+        );
+      end loop;
+    end $$;
+  `);
+
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
   await pool.query("alter table portal_users add column if not exists quiet_hours_enabled boolean not null default false");
   await pool.query("alter table portal_users add column if not exists quiet_hours_start text not null default '20:00'");

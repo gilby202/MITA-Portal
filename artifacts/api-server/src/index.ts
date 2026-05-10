@@ -1,3 +1,8 @@
+// Load .env from the api-server package directory before any other module
+// (notably @workspace/db) is imported — those modules read process.env at
+// module-init time and will throw if vars are missing.
+import "dotenv/config";
+
 import app from "./app";
 import { logger } from "./lib/logger";
 import {
