@@ -102,7 +102,7 @@ export function NotificationsRealtimeProvider({
   const [, setLocation] = useLocation();
   const { data: session } = useGetSession();
   const { getToken } = useAuth();
-  const userId = session?.user.id ?? null;
+  const userId = session?.user?.id ?? null;
 
   // Keep getToken in a ref so the effect below doesn't restart on every
   // render (Clerk returns a new function reference each time) — restarting
