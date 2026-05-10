@@ -1388,6 +1388,7 @@ async function doSeed() {
   `);
 
   await pool.query("alter table portal_users add column if not exists last_seen_at timestamptz");
+  await pool.query("alter table portal_users add column if not exists last_activity_at timestamptz");
   await pool.query("alter table portal_users add column if not exists quiet_hours_enabled boolean not null default false");
   await pool.query("alter table portal_users add column if not exists quiet_hours_start text not null default '20:00'");
   await pool.query("alter table portal_users add column if not exists quiet_hours_end text not null default '08:00'");
@@ -2878,6 +2879,22 @@ async function currentUser(req: AuthedRequest, res: Response, next: NextFunction
   // Act on the collected state OUTSIDE the admin context so next() doesn't
   // inherit the admin-mode tenantCtx store (tenantClient must get a clean slot).
   if (authResult.type === "bail") {
+    // Dev-only diagnostic so we can tell *why* an authed request 401/403s —
+    // without it the request log just shows "GET /api/tickets 401" and we
+    // can't distinguish "no clerk_id on this token", "wrong company code",
+    // "email auto-link race lost", "session expired", etc.
+    if (process.env.NODE_ENV !== "production") {
+      logger.warn(
+        {
+          url: req.originalUrl ?? req.url,
+          status: authResult.status,
+          reason: authResult.message,
+          clerkUserId: auth?.userId ?? null,
+          companyCodeHeader: req.header("x-company-code") ?? null,
+        },
+        "currentUser.bail",
+      );
+    }
     res.status(authResult.status).json({ message: authResult.message });
     return;
   }
